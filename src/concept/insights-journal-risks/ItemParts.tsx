@@ -10,7 +10,7 @@
 import { Fragment, createContext, useContext, useState, type ReactNode } from 'react'
 import { IconBox, IconCircleDot, IconExternalLink, IconFileText, IconTarget, IconTrash, IconUsers, IconX } from '@tabler/icons-react'
 import { Avatar, Button, Card, Chip, EmptyState, IconButton, MetaText, SkeletonList, StatusMark, Tabs, WithTooltip } from '@estiva-app/ui'
-import { QUESTION_COLOUR, TYPE_META, statusOption, wordIcon, wordTone, type ItemType, type Status } from './MarkAs'
+import { MarkChip, QUESTION_COLOUR, TYPE_META, statusOption, type ItemType, type Status } from './MarkAs'
 import { CATEGORIES, PROJECT, type Item, type Source } from './fixtures'
 
 /** True on a page that gathers items from many places (a team, an Initiative): each item then says where it lives. */
@@ -75,15 +75,12 @@ export function AcceptReject({ onAnswer, waitingOn, label = 'Add' }: { onAnswer?
 
 export const acceptedStatus = (item: Pick<Item, 'type'>): Status => (item.type === 'risk' || item.type === 'todo' ? 'open' : 'accepted')
 
-/** An item's tag in its header, as Peek's mark label sits after the name: the type's icon and colour, an Insight's category or the word. */
+/**
+ * An item's word in its header, as Peek's small chip (Katerina, 29 Nov: "the word as Peek's small chip in the Journal —
+ * agree"): its icon and colour; an Insight's chip says its category, as its box always did.
+ */
 export function ItemTag({ item }: { item: Item }) {
-  const word = item.type === 'insight' ? (item.category ?? 'Insight') : item.word
-  return (
-    <span className="flex shrink-0 items-center gap-1 text-caption" style={wordTone(item.word)}>
-      {wordIcon(item.word, 14)}
-      {word}
-    </span>
-  )
+  return <MarkChip word={item.word} {...(item.type === 'insight' ? { label: item.category ?? 'Insight' } : {})} />
 }
 
 /** Who the header names: whoever wrote the words, or typed the item when it has no source. */
@@ -107,7 +104,7 @@ export function ItemEntry({ item, me = 'miky', onOpen, selected }: { item: Item;
     <Card fill="none" hover="fill" quietUntilHover onPress={onOpen} selected={selected}>
       <div className="flex flex-col gap-1 p-2">
         <div className="flex h-6 min-w-0 items-center gap-2">
-          <Avatar name={authorOf(item).name} size={20} />
+          <Avatar name={authorOf(item).name} size={20} {...(authorOf(item).bot ? { bot: true } : {})} />
           <span className="shrink-0 text-body-2 font-medium text-text-primary">{authorOf(item).name}</span>
           <ItemTag item={item} />
           <span className="min-w-0 truncate">
@@ -116,9 +113,10 @@ export function ItemEntry({ item, me = 'miky', onOpen, selected }: { item: Item;
             </MetaText>
           </span>
           <span className="ml-auto flex shrink-0 items-center gap-2">
-            {/* The Journal is a log with no action in it (Miky, 17 Nov): a suggested entry says so, and Add is in its panel. */}
-            {proposed && item.type !== 'journal' ? (
-              <AcceptReject waitingOn={waitingOn} label={item.type === 'insight' ? 'Add' : undefined} onAnswer={(yes) => setStatus(yes ? acceptedStatus(item) : 'rejected')} />
+            {/* The Journal is a log with no action in it (Miky, 17 Nov), but for whoever it names as its decider: they answer it
+                where they read it (the story "Journal, as Katerina"; Jan's build plan of 28 Nov). Jan's words (Q3). */}
+            {proposed && (item.type !== 'journal' || item.decidedBy?.key === me) ? (
+              <AcceptReject waitingOn={item.type === 'journal' ? undefined : waitingOn} label={item.type === 'insight' ? 'Add' : undefined} onAnswer={(yes) => setStatus(yes ? acceptedStatus(item) : 'rejected')} />
             ) : LIVE.includes(status) ? null : (
               <StatusOf item={{ type: item.type, status }} />
             )}
@@ -178,18 +176,22 @@ function Chosen({ decision }: { decision: NonNullable<Item['decision']> }) {
   )
 }
 
-/** An Update's numbers as before → after, the after in green: what changed, readable at a glance. */
+/**
+ * An Update's numbers as before → after, the after in green (finding 21: "design it so it won't break"): the measure in a
+ * column that wraps, the numbers in one that never does, each row's numbers on its first line. The column of numbers is
+ * as wide as its widest row, so the arrows line up; in the wide list it stops at 560px so the eye does not cross a gap.
+ */
 function Measures({ measures }: { measures: NonNullable<Item['measures']> }) {
   return (
-    <div className="flex flex-col gap-1 pt-1">
+    <div className="flex max-w-[560px] flex-col gap-1.5 pt-1">
       <span className="text-caption text-text-muted">{measures.caption}</span>
-      <div className="grid w-fit grid-cols-[auto_auto_auto_auto] items-baseline gap-x-3 gap-y-0.5 text-body-2 tabular-nums">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-baseline gap-x-2 gap-y-1 text-body-2 tabular-nums">
         {measures.rows.map(([label, before, after]) => (
           <Fragment key={label}>
-            <span className="text-text-secondary">{label}</span>
-            <span className="text-right text-text-muted">{before}</span>
+            <span className="min-w-0 text-text-secondary">{label}</span>
+            <span className="whitespace-nowrap text-right text-text-muted">{before}</span>
             <span className="text-text-muted">→</span>
-            <span className="font-medium text-success-default">{after}</span>
+            <span className="whitespace-nowrap font-medium text-success-default">{after}</span>
           </Fragment>
         ))}
       </div>
@@ -303,7 +305,7 @@ export function ListStateView({ state, type, children }: { state: ListState; typ
         message={
           {
             insight: 'No insights yet. Mark a message, a comment or a block as an Insight and it shows here.',
-            journal: 'Nothing in the journal yet. Mark a message, a comment or a block as a Decision or an Update.',
+            journal: 'Nothing in the journal yet. Write the first update or decision above, or mark a message, a comment or a block as one.',
             risk: 'No risks yet. Mark a message, a comment or a block as a Concern or a Question.',
             todo: 'No to-dos yet. Mark a message, a comment or a block as a To-do.',
             highlight: 'Nothing to sort.',

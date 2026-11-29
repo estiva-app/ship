@@ -57,7 +57,7 @@ function InsightBox({ item, me, onOpen, selected }: { item: Item; me: string; on
         </span>
         {item.visual ? <InsightVisual visual={item.visual} /> : item.summary && <span className="line-clamp-3 text-body-2 text-text-secondary">{item.summary}</span>}
         <div className="mt-auto flex min-w-0 items-center gap-2 pt-1">
-          <Person name={face} size={16} />
+          <Person name={face} size={16} {...((fromTool ? item.markedBy : (item.source?.author ?? item.markedBy)).bot ? { bot: true } : {})} />
           <span className="min-w-0 truncate">
             <MetaText tone="muted">{fromTool ? item.source?.place : where(item)}</MetaText>
           </span>
@@ -134,7 +134,7 @@ function RiskRow({ item, me, onOpen, selected, kind = true }: { item: Item; me: 
         {item.summary && <span className="block truncate text-text-secondary">{item.summary}</span>}
       </td>
       <td className={cn(TD, 'text-text-secondary')}>
-        <Person name={author.name} size={16} />
+        <Person name={author.name} size={16} {...(author.bot ? { bot: true } : {})} />
       </td>
       <td className={cn(TD, 'whitespace-nowrap tabular-nums text-text-muted')}>{item.at}</td>
       <td className={TD}>

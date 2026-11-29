@@ -1,139 +1,203 @@
 /**
  * CONCEPT — Insights, Journal and Risks (prototype issue 009bc509). An item's detail, beside its list or on its own
- * page, drawn from the same parts as the list it was opened from (Miky, 16 Nov: the details felt "out of touch"):
- * an Insight's category and its tool's chart or customer quote; an Update's measures and what it leaves open; a
- * Decision's brief; a Question's phase, options and decider; a Blocker's wait; a severity as its icon. Copied
- * unchanged into Leaf.
+ * page, drawn from the same parts as the list it was opened from (Miky, 16 Nov: the details felt "out of touch").
+ *
+ * Ship's panel, redesigned (Katerina, 29 Nov, Q1: "take the inspiration from the Peek and Leaf improvements we made and
+ * bring them into Jan's panel in Ship"): Jan's 27 Nov content, every row of it, laid out as Peek's rebuilt panel is —
+ * - what it is first: the title, a byline in place of the Marked row, its words, then its pickers in one look;
+ * - what waits on you next, in the one notice look: answer it (with when it fades), a loop's change, no source left;
+ * - its details as label and value rows under the kit's section header: who reads it, when it comes up, what replaced it;
+ * - what it holds, kind by kind (a Question's phase and options, a Blocker's wait, a tool's picture, a Journal entry's
+ *   extras), then Used in and History, each a section, not an outlined box. 24px between them.
+ * Peek and Leaf are unchanged.
  */
-import { useState } from 'react'
-import { IconExternalLink, IconSparkles } from '@tabler/icons-react'
-import { AvatarGroup, Button, Card, Link, LinkPickers, LinkRow, MetaText, Property, Select } from '@estiva-app/ui'
+import { useState, type ReactNode } from 'react'
+import { IconArchive, IconExternalLink, IconHourglass, IconSparkles } from '@tabler/icons-react'
+import { AvatarGroup, Button, Card, Link, LinkPickers, LinkRow, Property, Select } from '@estiva-app/ui'
 import { STATUSES, type Status } from './MarkAs'
-import { AcceptReject, ItemTag, JournalExtras, acceptedStatus } from './ItemParts'
-import { DecideDialog, InsightVisual, SeverityMark, needs, waited } from './ItemKinds'
-import { Group, ItemTrail, Marked, NeedsYou, Readers, Replaced, comesUp } from './Memory'
+import { AcceptReject, JournalExtras, acceptedStatus } from './ItemParts'
+import { DecideDialog, InsightVisual, needs, waited } from './ItemKinds'
+import { FADE_DAYS, History, NeedsYou, Readers, Replaced, Uses, bylineOf, comesUp, fadesIn } from './Memory'
+import { HighlightNotice, PanelSection, Quiet } from './PanelParts'
 import { CATEGORIES, SEVERITIES, PEOPLE, type Item } from './fixtures'
 
 /** An Insight sent by another tool on the protocol: its chart or quote is the source, live. */
 export const fromTool = (item: Item) => item.source?.app === 'PostHog' || item.source?.app === 'Intercom'
 
-/** What the detail is, as the list labels it: the word or category with its icon, and a risk's severity icon before it. */
-export function ItemIdentity({ item }: { item: Item }) {
+/** An item's words under its title: its summary, then its details (an Update's measures stand for its summary). */
+export function ItemWords({ item }: { item: Item }) {
+  const quote = item.visual?.kind === 'quote'
   return (
-    <span className="flex items-center gap-2">
-      {item.type === 'risk' && item.word !== 'Blocker' && <SeverityMark severity={item.severity} />}
-      <ItemTag item={item} />
-    </span>
+    <>
+      {item.summary && !quote && !(item.word === 'Update' && item.details) && <span className="text-body-2 text-text-secondary">{item.summary}</span>}
+      {item.details && <span className="whitespace-pre-line text-body-2 text-text-secondary">{item.details}</span>}
+    </>
   )
 }
 
 /**
- * An item's fields, each where the list showed it: the status with its type's words; the person a kind turns on (who
- * decided a Decision, who decides a Question, who a Blocker waits on); an Insight's category; a Concern's or a
- * Question's severity. Then one quiet line of where it lives and who marked it.
+ * While it is Proposed (Jan's "Waiting for your answer" and his "Fades in … · Still useful", one notice as Peek's): when
+ * it fades, then Jan's answer — or whom it waits for. "Still useful" starts its time again. Once faded: Restore.
  */
-export function ItemFields({ item, me = 'miky' }: { item: Item; me?: string }) {
+function Proposed({ item, waitingOn, onAnswer }: { item: Item; waitingOn?: string; onAnswer: (accept: boolean) => void }) {
+  const [kept, setKept] = useState(false)
+  const left = kept ? FADE_DAYS : fadesIn(item)
+  if (left <= 0)
+    return (
+      <HighlightNotice
+        icon={<IconArchive size={16} stroke={1.5} />}
+        title={`Faded ${-left} days ago`}
+        action={
+          <Button variant="outlined" size="small" onClick={() => setKept(true)}>
+            Restore
+          </Button>
+        }
+      >
+        <span className="text-caption text-text-muted">{`Nobody used or added it in ${FADE_DAYS} days, so agents no longer read it.`}</span>
+      </HighlightNotice>
+    )
+  return (
+    <HighlightNotice
+      icon={<IconHourglass size={16} stroke={1.5} />}
+      title={kept ? `Kept: fades in ${left} days` : `Fades in ${left} days`}
+      {...(kept
+        ? {}
+        : {
+            action: (
+              <Button variant="muted" size="small" onClick={() => setKept(true)}>
+                Still useful
+              </Button>
+            ),
+          })}
+    >
+      {waitingOn ? (
+        <span className="text-caption text-text-muted">Waiting for {waitingOn} to add it</span>
+      ) : (
+        // Jan's answer, as the list draws it: his words and his pair (Katerina, 29 Nov, Q3: no change).
+        <span className="mt-2 flex">
+          <AcceptReject label={item.type === 'insight' ? 'Add' : undefined} onAnswer={onAnswer} />
+        </span>
+      )}
+    </HighlightNotice>
+  )
+}
+
+/**
+ * An item's head, what waits on you, and its details (Katerina, 29 Nov: layout, spacing and hierarchy, as Peek's). The
+ * page passes no title (its own header draws it); the panel passes the title at h4 and the words.
+ */
+export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; title?: ReactNode; words?: ReactNode; me?: string }) {
   const [status, setStatus] = useState<Status>(item.status)
   const person = item.word === 'Decision' ? { p: item.decidedBy, label: 'Decided by' } : item.word === 'Question' ? { p: item.decider, label: 'Decides' } : item.word === 'Blocker' ? { p: item.waitingOn, label: 'Waiting on' } : undefined
   const [who, setWho] = useState(person?.p?.key)
   const [category, setCategory] = useState<string>(item.category ?? '')
   const [severity, setSeverity] = useState<string>(item.severity ?? '')
-  const people = PEOPLE.map((p) => ({ value: p.key, label: p.name }))
+  const people = PEOPLE.map((p) => ({ value: p.key, label: p.name, ...(p.bot ? { bot: true } : {}) }))
   const waitingOn = status === 'proposed' && item.decidedBy && item.decidedBy.key !== me ? item.decidedBy.name : undefined
   const when = comesUp(item)
   return (
-    <div className="flex flex-col gap-2">
-      {/* What waits on you first: a suggestion to answer (review, 17 Nov), a loop's change, a lost source. */}
-      {status === 'proposed' && !waitingOn && (
-        <Card fill="inset" className="flex items-center justify-between gap-3 px-3 py-2">
-          <span className="text-body-2 text-text-primary">Waiting for your answer</span>
-          <AcceptReject onAnswer={(yes) => setStatus(yes ? acceptedStatus(item) : 'rejected')} />
-        </Card>
-      )}
-      {waitingOn && <MetaText tone="muted">Waiting for {waitingOn} to add it</MetaText>}
-      <NeedsYou item={item} />
-      {/* Its properties in one card, a label column and a value column, as Linear's sidebar (Miky, 27 Nov). */}
-      <Group title="Properties">
+    <div className="flex flex-col gap-6">
+      {/* What it is: the title, who marked it and when, its words, its pickers. */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          {title}
+          <span className="min-w-0 truncate">
+            <Quiet>{bylineOf(item)}</Quiet>
+          </span>
+        </div>
+        {words}
+        <div className="flex flex-wrap items-center gap-2">
+          <LinkPickers
+            status={{ value: status, options: STATUSES[item.type], onChange: (v) => setStatus(v as Status) }}
+            {...(person ? { owner: { value: who, options: people, onChange: setWho }, ownerLabel: person.label } : {})}
+          />
+          {/* The kit's small Select on the wash, at its own width, so every picker in the row is drawn alike (finding 16). */}
+          {item.type === 'insight' && <Select size="small" fill="wash" className="w-auto" ariaLabel="Category" placeholder="Category" value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />}
+          {item.type === 'risk' && item.word !== 'Blocker' && <Select size="small" fill="wash" className="w-auto" ariaLabel="Severity" placeholder="Severity" value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: s }))} />}
+        </div>
+      </div>
+      {/* What waits on you: one notice each, Jan's words and answers in them. */}
+      {(status === 'proposed' || item.changed) && (
         <div className="flex flex-col gap-2">
-          <Property label="Status">
-            <LinkPickers status={{ value: status, options: STATUSES[item.type], onChange: (v) => setStatus(v as Status) }} />
-          </Property>
-          {person && (
-            <Property label={person.label}>
-              <LinkPickers owner={{ value: who, options: people, onChange: setWho }} />
-            </Property>
-          )}
-          {item.type === 'insight' && (
-            <Property label="Category">
-              <span className="block w-36">
-                <Select size="small" ariaLabel="Category" placeholder="Category" value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />
-              </span>
-            </Property>
-          )}
-          {item.type === 'risk' && item.word !== 'Blocker' && (
-            <Property label="Severity">
-              <span className="block w-36">
-                <Select size="small" ariaLabel="Severity" placeholder="Severity" value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: s }))} />
-              </span>
-            </Property>
-          )}
-          <Property label="Readers">
+          {status === 'proposed' && <Proposed item={item} waitingOn={waitingOn} onAnswer={(yes) => setStatus(yes ? acceptedStatus(item) : 'rejected')} />}
+          <NeedsYou item={item} />
+        </div>
+      )}
+      {status !== 'proposed' && !item.changed && <NeedsYou item={item} />}
+      {/* Jan's Properties that are not pickers, as Peek's Details: the kit's Property, its row layout, 8px apart. */}
+      <PanelSection title="Details">
+        <div className="flex flex-col gap-2">
+          <Property label="Readers" className="items-start">
             <Readers item={item} />
           </Property>
-          <Property label="Marked">
-            <Marked item={item} />
-          </Property>
           {when && (
-            <Property label="Comes up">
-              <span className="text-body-2 text-text-primary">{when}</span>
+            <Property label="Comes up" className="items-start">
+              <span className="min-w-0 text-caption text-text-primary">{when}</span>
             </Property>
           )}
           {(item.supersededBy || item.replaces) && (
-            <Property label={item.supersededBy ? 'Replaced' : 'Replaces'}>
+            <Property label={item.supersededBy ? 'Replaced' : 'Replaces'} className="items-start">
               <Replaced item={item} />
             </Property>
           )}
+          {/* Why the AI marked it, in its own words: the black box opened (Miky, 19 Nov). */}
+          {item.why && (
+            <Property label="Why" className="items-start">
+              <span className="flex min-w-0 items-start gap-1.5 text-caption text-text-secondary">
+                <IconSparkles size={12} stroke={1.5} className="mt-px shrink-0 text-text-muted" />
+                {item.why}
+              </span>
+            </Property>
+          )}
         </div>
-      </Group>
+      </PanelSection>
     </div>
   )
 }
 
 /**
- * An open Question, as one group (Miky, 27 Nov: "weirdly squeezed in"): where it stands and its next step, with Decide
- * for its decider; the brief its options were researched in, to read whole before deciding, as Claude hands Miky a
- * brief page; then each option at the panel's whole width, with what leans to it on a line under its words. Once
- * decided, the Decision it ended in.
+ * A Question's phase and next step, as its box's footer says it (Miky, 16 Nov), with Decide for its decider, in the
+ * notice's card, as Peek's. Once decided, the Decision it ended in.
  */
-function QuestionGroup({ item, me, onDecide, deciding = false }: { item: Item; me: string; onDecide?: (choice: number, why: string) => void; deciding?: boolean }) {
+function QuestionPhase({ item, me, onDecide, deciding = false }: { item: Item; me: string; onDecide?: (choice: number, why: string) => void; deciding?: boolean }) {
   const [open, setOpen] = useState(deciding)
   if (item.decidedIn)
     return (
-      <Card fill="inset" className="flex flex-col gap-0.5 px-3 py-2">
+      <Card fill="inset" className="flex flex-col gap-0.5 p-3">
         <span className="text-body-2 text-text-muted">Decided, in the Journal</span>
         <Link href="#" variant="quiet">
           {item.decidedIn}
         </Link>
       </Card>
     )
+  return (
+    <Card fill="inset" className="flex items-center justify-between gap-3 p-3">
+      <span className="text-body-2-strong text-text-primary">{needs(item, me)}</span>
+      {item.step === 'decide' && item.decider?.key === me && (
+        <Button variant="primary" size="small" onClick={() => setOpen(true)}>
+          Decide
+        </Button>
+      )}
+      {(item.step ?? 'raised') === 'raised' && (
+        <Button variant="outlined" size="small" leadingIcon={<IconSparkles size={14} stroke={1.5} />} onClick={() => undefined}>
+          Research options
+        </Button>
+      )}
+      {open && <DecideDialog item={item} onDecide={(c, why) => onDecide?.(c, why)} onClose={() => setOpen(false)} />}
+    </Card>
+  )
+}
+
+/**
+ * An open Question's options (Miky, 27 Nov: "weirdly squeezed in"): the brief they were researched in, to read whole
+ * before deciding, then each option at the panel's whole width, with what leans to it on a line under its words.
+ */
+function Options({ item }: { item: Item }) {
   const letters = 'ABCDEF'
   const by = item.optionsBy
   return (
-    <Group title="Options" trailing={by && item.options ? `by ${by.name}` : undefined}>
+    <PanelSection title="Options" {...(item.options ? { count: item.options.length } : {})} {...(by && item.options ? { trailing: `by ${by.name}` } : {})}>
       <div className="flex flex-col gap-3">
-        <span className="flex items-center justify-between gap-3">
-          <span className="text-body-2 text-text-secondary">{needs(item, me)}</span>
-          {item.step === 'decide' && item.decider?.key === me && (
-            <Button variant="primary" size="small" onClick={() => setOpen(true)}>
-              Decide
-            </Button>
-          )}
-          {(item.step ?? 'raised') === 'raised' && (
-            <Button variant="outlined" size="small" leadingIcon={<IconSparkles size={14} stroke={1.5} />} onClick={() => undefined}>
-              Research options
-            </Button>
-          )}
-        </span>
         {item.brief && (
           <LinkRow
             link={{ state: 'ready', linked: { id: item.brief.title, kind: 'page', noun: 'Brief', title: item.brief.title, href: '#', subtitle: `${by?.name ?? 'Claude'} · ${item.brief.at}`, ...(by ? { authors: [{ name: by.name, bot: by.bot }] } : {}) } }}
@@ -155,10 +219,10 @@ function QuestionGroup({ item, me, onDecide, deciding = false }: { item: Item; m
                         <span className="flex items-center gap-1">
                           <AvatarGroup members={o.favouredBy.map((p) => ({ name: p.name, bot: p.bot }))} size={16} />
                           {/* Its adder alone favouring it says "added by" once, not their name twice. */}
-                          {!(o.addedBy && o.favouredBy.every((p) => p.name === o.addedBy?.name)) && <MetaText tone="muted">{o.favouredBy.map((p) => p.name).join(' and ')}</MetaText>}
+                          {!(o.addedBy && o.favouredBy.every((p) => p.name === o.addedBy?.name)) && <Quiet>{o.favouredBy.map((p) => p.name).join(' and ')}</Quiet>}
                         </span>
                       )}
-                      {o.addedBy && <MetaText tone="muted">added by {o.addedBy.name}</MetaText>}
+                      {o.addedBy && <Quiet>added by {o.addedBy.name}</Quiet>}
                     </span>
                   )}
                 </span>
@@ -166,18 +230,17 @@ function QuestionGroup({ item, me, onDecide, deciding = false }: { item: Item; m
             ))}
           </ol>
         ) : (
-          <MetaText tone="muted">No options yet.</MetaText>
+          <Quiet>No options yet.</Quiet>
         )}
       </div>
-      {open && <DecideDialog item={item} onDecide={(c, why) => onDecide?.(c, why)} onClose={() => setOpen(false)} />}
-    </Group>
+    </PanelSection>
   )
 }
 
 /** A Blocker's wait: what stops, and who has to act, for how long. */
 function BlockerWait({ item }: { item: Item }) {
   return (
-    <Card fill="inset" className="flex flex-col gap-1 px-3 py-2">
+    <Card fill="inset" className="flex flex-col gap-1 p-3">
       {item.blocks && (
         <span className="text-body-2">
           <span className="text-text-muted">Stops: </span>
@@ -189,26 +252,16 @@ function BlockerWait({ item }: { item: Item }) {
   )
 }
 
-/** Its summary and details, under the title: an Update's whole text; a customer quote's words are its picture. */
-export function ItemWords({ item }: { item: Item }) {
-  const quote = item.visual?.kind === 'quote'
-  return (
-    <>
-      {item.summary && !quote && !(item.word === 'Update' && item.details) && <span className="text-body-2 text-text-primary">{item.summary}</span>}
-      {item.details && <span className="whitespace-pre-line text-body-2 text-text-secondary">{item.details}</span>}
-    </>
-  )
-}
-
 /**
- * The item's own content under its fields, kind by kind, as its list shows it. `words`: draw the summary and details
- * here (the side panel); the item page leaves them to its header and description.
+ * The item's own content under its fields, kind by kind, as its list shows it; then Used in and History. `words`: draw
+ * the summary and details here; the panel and the page draw them above, with the title.
  */
 export function ItemContent({ item, me = 'miky', words = true, onDecide, deciding, here }: { item: Item; me?: string; words?: boolean; onDecide?: (choice: number, why: string) => void; deciding?: boolean; here?: string }) {
   const tool = fromTool(item)
   const quote = item.visual?.kind === 'quote'
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-6">
+      {item.word === 'Question' && item.status !== 'proposed' && <QuestionPhase item={item} me={me} onDecide={onDecide} deciding={deciding} />}
       {item.word === 'Blocker' && item.status !== 'proposed' && <BlockerWait item={item} />}
       {item.visual && (
         <Card fill="inset" className="flex flex-col p-3">
@@ -218,18 +271,19 @@ export function ItemContent({ item, me = 'miky', words = true, onDecide, decidin
       {words && item.summary && !quote && !(item.word === 'Update' && item.details) && <span className="text-body-2 text-text-primary">{item.summary}</span>}
       {words && item.details && <span className="whitespace-pre-line text-body-2 text-text-secondary">{item.details}</span>}
       <JournalExtras item={item} />
-      {item.word === 'Question' && item.status !== 'proposed' && <QuestionGroup item={item} me={me} onDecide={onDecide} deciding={deciding} />}
+      {item.word === 'Question' && item.status !== 'proposed' && !item.decidedIn && <Options item={item} />}
       {/* A tool's insight: its chart or quote is the source, so a link to it, not a copy as marked. */}
       {tool && item.source && (
-        <MetaText tone="muted">
+        <Quiet>
           <span className="inline-flex items-center gap-1">
             {item.source.app} · {item.source.place}
             {!quote && ' · Updated 5 min ago'}
             <IconExternalLink size={12} stroke={1.5} />
           </span>
-        </MetaText>
+        </Quiet>
       )}
-      <ItemTrail item={item} here={here} />
+      <Uses item={item} here={here} />
+      <History item={item} />
     </div>
   )
 }

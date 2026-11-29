@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
+import { AppProvider, ToastProvider } from '@estiva-app/ui'
 import { AppShell } from '@/components/AppShell'
 import { IdentityMenu } from '@/components/IdentityMenu'
 import { ShipSidebar, type SidebarEntry } from '@/components/ShipSidebar'
@@ -10,6 +11,7 @@ import { INITIATIVES } from './lens'
 import { DecisionFollowUps, LoopPage } from './Agents'
 import { DeskPage } from './Desk'
 import { HAND_TYPED, ITEMS, PERSONAL } from './fixtures'
+import { PICTURES, TEAMS, TEAM_ID, YOURS } from './ShipParts'
 
 /**
  * CONCEPT — Insights, Journal and Risks in Ship (prototype issue 009bc509). Drawn on today's shell and pages; the
@@ -23,17 +25,25 @@ const SIDEBAR_INITIATIVES = INITIATIVES.map((n) => ({
   work: n.projects.map((p) => ({ id: `${n.id}-${p}`, kind: 'project' as const, title: p, href: '#' })),
 }))
 
-function Shell({ current = 'projects', initiative, children }: { current?: SidebarEntry; initiative?: string; children: React.ReactNode }) {
+/**
+ * Today's frame: who is signed in, with their face (Katerina's own stories sign her in); every face a photo (as in Peek
+ * and Leaf); the sidebar's Desk, Initiatives and teams, the team's page lit under Teams; the kit's toasts, bottom-left.
+ */
+function Shell({ current = 'projects', initiative, team = false, me = 'Miky', children }: { current?: SidebarEntry; initiative?: string; team?: boolean; me?: 'Miky' | 'Katerina'; children: React.ReactNode }) {
   return (
-    <div className="h-screen">
-      <AppShell
-        logo="Estiva Ship"
-        identity={<IdentityMenu me={{ name: 'Miky' }} signedIn idBase="https://id.estiva.app" relayUrl="http://localhost:3000" onCopyKey={fn()} onSignOut={fn()} />}
-        nav={<ShipSidebar openIssues={18} activeProjects={SIDEBAR_PROJECTS.length} hrefFor={(entry) => `#/${entry}`} current={{ entry: current }} topics={SIDEBAR_INITIATIVES} naming="initiatives" desk openTopic={initiative} onRetryTopics={fn()} />}
-      >
-        {children}
-      </AppShell>
-    </div>
+    <AppProvider pictureFor={(name) => PICTURES[name]}>
+      <ToastProvider>
+        <div className="h-screen">
+          <AppShell
+            logo="Estiva Ship"
+            identity={<IdentityMenu me={{ name: me, picture: PICTURES[me] }} signedIn idBase="https://id.estiva.app" relayUrl="http://localhost:3000" onCopyKey={fn()} onSignOut={fn()} />}
+            nav={<ShipSidebar openIssues={18} activeProjects={SIDEBAR_PROJECTS.length} hrefFor={(entry) => `#/${entry}`} current={team ? { folderId: TEAM_ID } : { entry: current }} topics={SIDEBAR_INITIATIVES} desk openTopic={initiative} folders={TEAMS} yours={YOURS} />}
+          >
+            {children}
+          </AppShell>
+        </div>
+      </ToastProvider>
+    </AppProvider>
   )
 }
 
@@ -68,7 +78,7 @@ export const ProjectBlockerOpen: Story = { render: () => <Shell><ProjectPage sta
 /** Overview: the marked paragraph's label in the right margin opens its Insight beside the page. */
 export const ProjectOverviewMarkOpen: Story = { render: () => <Shell><ProjectPage start="overview" open="i1" /></Shell> }
 /** Journal, seen by Katerina: the Decision in her name shows Accept / ✕ to her. */
-export const ProjectJournalAsKaterina: Story = { render: () => <Shell><ProjectPage start="journal" me="katerina" /></Shell> }
+export const ProjectJournalAsKaterina: Story = { render: () => <Shell me="Katerina"><ProjectPage start="journal" me="katerina" /></Shell> }
 /** Open & Risks: a dashboard of Blockers, Open questions and Concerns, each with its own +, "None" when empty. */
 export const ProjectRisks: Story = { render: () => <Shell><ProjectPage start="risks" /></Shell> }
 /** Decide on an open question: pick an option, the one leant towards already picked, and say why if you want. Press Decide to see what follows. */
@@ -111,7 +121,7 @@ export const ItemInsightOutdated: Story = { render: () => <Shell><ItemPage item=
 /** A Decision Miky wrote in Katerina's name: "Decided by Katerina", waiting for her yes. */
 export const ItemDecisionWaitingForDecider: Story = { render: () => <Shell><ItemPage item={item('j1')} /></Shell> }
 /** The same Decision as Katerina sees it: she can say yes, no, or change who decided. */
-export const ItemDecisionAsDecider: Story = { render: () => <Shell><ItemPage item={item('j1')} me="katerina" /></Shell> }
+export const ItemDecisionAsDecider: Story = { render: () => <Shell me="Katerina"><ItemPage item={item('j1')} me="katerina" /></Shell> }
 /** A Decision, Superseded. */
 export const ItemDecisionSuperseded: Story = { render: () => <Shell><ItemPage item={item('j6')} /></Shell> }
 /** A Risk, Open, whose source block was deleted: the page says so and keeps its own title. */
@@ -120,7 +130,6 @@ export const ItemRiskSourceDeleted: Story = { render: () => <Shell><ItemPage ite
 export const ItemRiskResolved: Story = { render: () => <Shell><ItemPage item={item('r4')} /></Shell> }
 /** A Risk, Rejected. */
 export const ItemRiskRejected: Story = { render: () => <Shell><ItemPage item={item('r5')} /></Shell> }
-/** A Risk typed by hand, with no source. */
 /** A dreaming loop changed an Accepted item (Miky, 19 Nov): it says who, what and why, and whoever added it can undo it. */
 export const ItemChangedByLoop: Story = {
   render: () => (
@@ -130,7 +139,8 @@ export const ItemChangedByLoop: Story = {
   ),
 }
 
-export const ItemTypedByHand: Story ={ render: () => <Shell><ItemPage item={HAND_TYPED} /></Shell> }
+/** A Risk typed by hand, with no source. */
+export const ItemTypedByHand: Story = { render: () => <Shell><ItemPage item={HAND_TYPED} /></Shell> }
 /** Personal memory: only Miky and his own Claude read it (record a-loop-reads-only-shared-memory-…). */
 export const ItemPersonal: Story = { render: () => <Shell><ItemPage item={PERSONAL} /></Shell> }
 /** The Desk (Miky, 27 Nov, option B): what needs you, the first as a decision card, and every project at a glance. */
@@ -145,10 +155,8 @@ export const DeskOneProject: Story = { render: () => <Shell current="desk"><Desk
 export const DeskItemOpen: Story = { render: () => <Shell current="desk"><DeskPage open="r6" /></Shell> }
 /** Two sources, one in a direct message: only the two of them read it, and the line says which source narrowed it. */
 export const ProjectInsightTwoSources: Story = { render: () => <Shell><ProjectPage start="insights" open="i1" /></Shell> }
-/** An accepted Question whose only source was deleted: it stays, and the project's loop proposes Outdated. */
-export const ProjectQuestionNoSourceLeft: Story = { render: () => <Shell><ProjectPage start="risks" open="r3" /></Shell> }
 /** Seen from the team: the issue it is about shows as its row, and ⇄ in Used in files it by hand. */
-export const TeamInsightAboutAnIssue: Story = { render: () => <Shell current="projects"><TeamPage start="insights" open="i1" /></Shell> }
+export const TeamInsightAboutAnIssue: Story = { render: () => <Shell team><TeamPage start="insights" open="i1" /></Shell> }
 /** A replaced Decision: "Replaced by" links the entry that replaced it, and its history can undo it. */
 export const ProjectDecisionReplacedOpen: Story = { render: () => <Shell><ProjectPage start="journal" open="j6" /></Shell> }
 /** An item's page loading. */
@@ -159,11 +167,11 @@ export const ItemError: Story = { render: () => <Shell><ItemPage item={item('i1'
 export const ItemNoAccess: Story = { render: () => <Shell><ItemPage item={item('i1')} state="no-access" /></Shell> }
 
 /** The team page: the team's own Insights, Journal and Risks beside its Projects. */
-export const TeamInsights: Story = { render: () => <Shell current="projects"><TeamPage start="insights" /></Shell> }
+export const TeamInsights: Story = { render: () => <Shell team><TeamPage start="insights" /></Shell> }
 /** The team page's Journal. */
-export const TeamJournal: Story = { render: () => <Shell current="projects"><TeamPage start="journal" /></Shell> }
+export const TeamJournal: Story = { render: () => <Shell team><TeamPage start="journal" /></Shell> }
 /** The team page's Risks & questions: each item says where it lives, the team's own included. */
-export const TeamRisks: Story = { render: () => <Shell current="projects"><TeamPage start="risks" /></Shell> }
+export const TeamRisks: Story = { render: () => <Shell team><TeamPage start="risks" /></Shell> }
 
 /** An Initiative (today's topic, renamed): its projects. */
 export const InitiativeProjects: Story = { render: () => <Shell initiative="ini1"><InitiativePage id="ini1" start="projects" /></Shell> }

@@ -283,11 +283,18 @@ function SessionRow({ s }: { s: Session }) {
         </span>
         <span className="min-w-0 truncate text-body-2 text-text-primary">{undone ? 'Undone: both Insights are back as they were' : s.result}</span>
       </span>
+      {/* One shape per row's end (finding 31): what waits, then one small button, the Desk's words for the same session —
+          Open session for a person's session, Review for a loop that waits on you, Undo for a loop's change. */}
       {s.state === 'waiting' && <MetaText tone="muted">Waits on you</MetaText>}
-      {s.state === 'working' && (
-        <Link href="#" variant="quiet" onClick={stay}>
+      {(s.state === 'working' || (s.state === 'waiting' && !s.loop)) && (
+        <Button variant="outlined" size="small" onClick={() => undefined}>
           Open session
-        </Link>
+        </Button>
+      )}
+      {s.state === 'waiting' && s.loop && (
+        <Button variant="outlined" size="small" onClick={() => undefined}>
+          Review
+        </Button>
       )}
       {s.undo && !undone && (
         <Button variant="outlined" size="small" onClick={() => setUndone(true)}>

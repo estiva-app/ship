@@ -5,28 +5,32 @@
  * - the issue page lists the items about it (record: every app that opens a file shows its items);
  * - an item's own page, shaped like an issue's;
  * - the team page (today's Projects page for one team) gets the team's own lists.
+ * Brought up to today's Ship (Katerina, 29 Nov): its header (the team's chip, Edited, the people pill, Add issue), an
+ * issue's pickers, today's team page as the team's first tab; and one column beside the page, an opened item on top of
+ * the comments, as in Peek and Leaf.
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { IconBox, IconChevronDown, IconCircleDot, IconLayoutKanban, IconList, IconLock, IconPlus, IconTarget, IconUsers } from '@tabler/icons-react'
+import { IconBox, IconLayoutKanban, IconList, IconLock, IconPlus, IconTarget, IconTrash, IconUsers } from '@tabler/icons-react'
 import { Board } from '@/components/Board'
 import { serializeBlockDocument } from '@estiva-app/protocol'
-import { Button, Card, EmptyState, IconButton, Link, LinkPickers, Menu, MenuItem, MetaText, NoAccessNotice, PageHeader, SectionHeader, Select, SkeletonList, Tabs } from '@estiva-app/ui'
+import { Button, Card, EmptyState, IconButton, ItemList, Link, ListSection, MembersPill, MenuItem, MenuSeparator, MetaText, NoAccessNotice, PageHeader, SectionHeader, SkeletonList, Tabs } from '@estiva-app/ui'
 import { cn } from '@/lib/cn'
 import { Breadcrumb } from '@/components/ui/Breadcrumb'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import { Centred } from '@/components/layout/ReadingColumn'
 import { LiveHeader } from '@/components/editing/LiveHeader'
 import { ConceptBlockRows } from '@/components/editing/blockRows'
-import { IssuesTable } from '@/components/IssuesTable'
 import { OverviewPanel } from '@/components/OverviewPanel'
 import { PageActions } from '@/components/PageActions'
-import { ProjectFields } from '@/components/PageFields'
+import { IssueFields, ProjectFields } from '@/components/PageFields'
+import { workItems } from '@/components/workItems'
 import { useSideColumn } from '@/pages/sideColumn'
-import { ISSUES, ISSUE_STATUSES, hrefFor, ACTIVITY_ITEMS } from '@/fixtures/issues'
-import { ACTIVITY, PEOPLE as SHIP_PEOPLE, PROJECT_STATUSES } from '@/fixtures/projects'
-import { MarkAsRows, MarkedNotice, STATUSES, symbolHint, TYPE_META, WORDS, wordIcon, wordTone, TYPE_OF, blockLineCss, markedBlockAt, useMarkHover, type ItemType, type MarkWord, type Status } from './MarkAs'
+import { ISSUE_STATUSES, hrefFor } from '@/fixtures/issues'
+import { PROJECT_STATUSES } from '@/fixtures/projects'
+import { MarkAsRows, MarkedNotice, TYPE_META, TYPE_OF, blockLineCss, markedBlockAt, useMarkHover, wordIcon, type ItemType, type MarkWord, type Status } from './MarkAs'
 import { ENDED, FilterRow, ItemTimeline, ListStateView, ShowWhere, filterItems, type ListState } from './ItemParts'
 import { ELSEWHERE, INITIATIVES, initiativesOf } from './lens'
+import { CONCEPT_ACTIVITY, CONCEPT_HISTORY, CONCEPT_PEOPLE, MEMBERS, ShipHeader } from './ShipParts'
 import { ItemFields, ItemPanel, commentsOn } from './ItemPanel'
 import { ItemContent } from './ItemDetail'
 import { InsightGrid, NewlySuggested, RiskDashboard } from './ShipLists'
@@ -35,7 +39,7 @@ import { JournalBox } from './JournalBox'
 import { AgentClaim, SESSIONS_WAITING, SessionsTab } from './Agents'
 import { SeverityMark, waited } from './ItemKinds'
 import { CommentsColumn, type StoryComment } from './CommentsColumn'
-import { HAND_TYPED, ITEMS, KATERINA, MIKY, PEOPLE, PROJECT, TEAM, byType, decide, type Item } from './fixtures'
+import { HAND_TYPED, ITEMS, KATERINA, MIKY, PROJECT, TEAM, decide, type Item } from './fixtures'
 
 const noop = () => {}
 export type ConceptTab = 'overview' | 'issues' | 'insights' | 'journal' | 'risks' | 'sessions'
@@ -58,12 +62,22 @@ function MarkableBlocks({ children, team, about, marked: m0 = {}, changed = [], 
   const [notice, setNotice] = useState<{ word: MarkWord; title: string }>()
   // The title starts from the block's first sentence (concept: read off the drawn block) and is edited in the notice.
   const titleOf = (id: string) => (document.querySelector(`[data-block-id="${id}"]`)?.textContent ?? '').split(/(?<=[.!?])\s/)[0].slice(0, 80)
+  // Mark as, or Open on a marked block; its Delete highlight last, after a line, red with the bin as the menu's own
+  // Delete (as Leaf's block menu, Katerina's Q3 there).
   const rows = (id: string) => (
-    <MarkAsRows
-      mark={marked[id] ? { type: marked[id], word: TYPE_META[marked[id]].label as MarkWord, title: '', href: '#', status: 'accepted' } : undefined}
-      onMark={(word) => (setMarked((m) => ({ ...m, [id]: TYPE_OF[word] })), setNotice({ word, title: titleOf(id) }))}
-      onUnmark={() => setMarked((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== id)))}
-    />
+    <>
+      <MarkAsRows
+        mark={marked[id] ? { type: marked[id], word: TYPE_META[marked[id]].label as MarkWord, title: '', href: '#', status: 'accepted' } : undefined}
+        onMark={(word) => (setMarked((m) => ({ ...m, [id]: TYPE_OF[word] })), setNotice({ word, title: titleOf(id) }))}
+        onOpen={() => onOpenBlock?.(id)}
+      />
+      {marked[id] && (
+        <>
+          <MenuSeparator />
+          <MenuItem label="Delete highlight" destructive leading={<IconTrash size={16} stroke={1.5} />} onClick={() => setMarked((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== id)))} />
+        </>
+      )}
+    </>
   )
   const hover = useMarkHover(marked)
   return (
@@ -144,10 +158,11 @@ function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deci
         // The Journal reads at the reading width, its box with it (Miky, 17 Nov: the box was "super wide").
     <div className={cn('flex w-full flex-col gap-6', log && 'mx-auto max-w-3xl')}>
       <NewlySuggested items={suggested} onOpen={onOpen} openId={openId} me={me} />
-      <ListStateView state={state} type={type}>
+      {/* The Journal is written in a box at its top, not behind a + (Miky, 17 Nov); empty, it is how the first entry is
+          written, so it stays (finding 24). */}
+      {log && (state === 'ready' || state === 'empty') && <JournalBox onAdd={(i) => setTyped((t) => [i, ...t])} />}
+      <ListStateView state={typed.length && state === 'empty' ? 'ready' : state} type={type}>
         {/* Risks are a dashboard of three sections, so no filter row (Miky, 16 Nov). */}
-        {/* The Journal is written in a box at its top, not behind a + (Miky, 17 Nov). */}
-        {log && <JournalBox onAdd={(i) => setTyped((t) => [i, ...t])} />}
         {/* A subtle + to add an insight by hand, beside the filters (Miky, 16 Nov). */}
         {type !== 'risk' && (
           <div className="flex items-center justify-between gap-3">
@@ -160,14 +175,24 @@ function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deci
           </div>
         )}
         {type === 'insight' && <InsightGrid items={shown} onOpen={onOpen} openId={openId} me={me} />}
-        {type === 'journal' && <ItemTimeline items={shown} onOpen={onOpen} openId={openId} me={me} label="Journal" />}
+        {type === 'journal' && <ItemTimeline items={state === 'empty' ? typed : shown} onOpen={onOpen} openId={openId} me={me} label="Journal" />}
         {type === 'risk' && <RiskDashboard items={shown} onOpen={onOpen} openId={openId} me={me} onDecide={onDecide} deciding={deciding} />}
       </ListStateView>
     </div>
   )
 }
 
-/** The project page: today's header and tab row, three more tabs; an item opens beside its list. */
+/**
+ * The column beside the page holds one thing at a time, as today's Ship (useSideColumn): an opened item on top, then
+ * the Overview or the comments under it — ✕ on the item brings back what was there (Katerina, 29 Nov: "the highlight
+ * panel should be shown on top of the comments panel, because that's how we do it in Peek and Leaf now").
+ */
+function SideColumn({ item, scope, overview, comments }: { item?: ReactNode; scope?: ReactNode; overview?: ReactNode; comments?: ReactNode }) {
+  const top = item ?? scope ?? overview ?? comments
+  return top ? <>{top}</> : null
+}
+
+/** The project page: today's header and tab row, three more tabs; an item opens beside its list, on top of the comments. */
 export function ProjectPage({ start = 'overview', listState = 'ready', me = 'miky', open: open0, side: side0 = 'none', decided, deciding }: { start?: ConceptTab; listState?: ListState; me?: string; open?: string; side?: 'comments' | 'overview' | 'none'; decided?: string; deciding?: string }) {
   const [tab, setTab] = useState<ConceptTab>(start)
   // Issues in two views (Miky, 18 Nov): the List, by milestone, and today's Board. The List replaced the Dashboard
@@ -199,29 +224,42 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
     { id: 'sessions', label: 'AI sessions', unread: SESSIONS_WAITING },
   ]
   const [status, setStatus] = useState('in_progress')
-  const [lead, setLead] = useState('ravi')
+  // The lead is one of the prototype's own people (finding 12).
+  const [lead, setLead] = useState('miky')
+  const shownItem = open && (tab === 'overview' || open.type === TAB_TYPE[tab]) ? open : undefined
   return (
     <div data-surface="project" className="flex min-h-0 flex-1 [contain:size]">
       <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <PageHeader
-          title={<Breadcrumb items={[{ label: 'Projects', href: '#/projects' }, { label: PROJECT, icon: <IconBox size={16} stroke={1.5} /> }]} />}
+        <ShipHeader
+          crumbs={[{ label: 'Projects', href: '#/projects' }, { label: PROJECT, icon: <IconBox size={16} stroke={1.5} /> }]}
           actions={<PageActions what="project" comments={side.comments} overview={side.overview} archive="none" onArchive={noop} onDelete={noop} onCopyLink={noop} />}
         />
         <div className="flex min-h-8 items-center gap-3 px-6">
-          <Tabs tabs={tabs} active={tab} onChange={setTab} />
-          <div className="flex-1" />
+          {/* Six tabs (Katerina, 29 Nov: keep all six): with a column open beside the page they no longer fit, so they
+              scroll sideways in their own row rather than break a label onto two lines. */}
+          <ScrollArea orientation="horizontal" className="min-w-0 flex-1" contentClassName="w-max">
+            <Tabs tabs={tabs} active={tab} onChange={setTab} />
+          </ScrollArea>
           {/* Today's view switch at the right of the tab row: List, then Board. */}
           {tab === 'issues' && (
-            <Tabs
-              tabs={[
-                { id: 'list', label: 'List', icon: <IconList size={16} stroke={1.5} /> },
-                { id: 'board', label: 'Board', icon: <IconLayoutKanban size={16} stroke={1.5} /> },
-              ]}
-              active={view}
-              onChange={setView}
-              size="small"
-            />
+            <span className="flex shrink-0">
+              <Tabs
+                tabs={[
+                  { id: 'list', label: 'List', icon: <IconList size={16} stroke={1.5} /> },
+                  { id: 'board', label: 'Board', icon: <IconLayoutKanban size={16} stroke={1.5} /> },
+                ]}
+                active={view}
+                onChange={setView}
+                size="small"
+              />
+            </span>
           )}
+          {/* Today's Add issue at the row's end, on every tab, as ProjectView has it; it keeps its width. */}
+          <span className="flex shrink-0">
+            <Button variant="primary" onClick={noop}>
+              Add issue
+            </Button>
+          </span>
         </div>
         <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
           {tab === 'overview' && (
@@ -231,7 +269,7 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
                   fields={
                     // Needs you under the title, above the document, which can stay long (Miky, 17 Nov).
                     <div className="flex flex-col gap-6">
-                      <ProjectFields status={status} statuses={PROJECT_STATUSES} onStatusChange={setStatus} lead={lead} people={SHIP_PEOPLE} onLeadChange={setLead} done={3} total={8} />
+                      <ProjectFields status={status} statuses={PROJECT_STATUSES} onStatusChange={setStatus} lead={lead} people={CONCEPT_PEOPLE} onLeadChange={setLead} done={3} total={8} />
                       <NeedsYou all={all} me={me} onTab={setTab} onOpen={(i) => setOpen(i)} onDecide={(i) => (setDecidingId(i.id), setOpen(i))} />
                     </div>
                   }
@@ -264,30 +302,40 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
           {tab === 'sessions' && <SessionsTab />}
         </ScrollArea>
       </div>
-      {tab === 'issues' && scopeId && !placed[scopeId] && (
-        <ScopePanel key={scopeId} id={scopeId} onPlace={(to) => place(scopeId, to)} onClose={() => setScopeId(undefined)} />
-      )}
-      {open && (tab === 'overview' || open.type === TAB_TYPE[tab]) && <ItemPanel item={open} me={me} here={PROJECT} onClose={() => (setOpen(undefined), setDecidingId(undefined))} deciding={open.id === decidingId} onDecide={(c, why) => onDecide(open, c, why)} />}
-      {side.overview.shown && (
-        <div className="flex shrink-0 flex-col border-l border-border-default">
-          <OverviewPanel activity={ACTIVITY_ITEMS} history={ACTIVITY} />
-        </div>
-      )}
-      {side.comments.shown && (
-        <div className="flex shrink-0 flex-col border-l border-border-default">
-          <CommentsColumn team={TEAM} about={PROJECT} comments={PROJECT_COMMENTS} />
-        </div>
-      )}
+      <SideColumn
+        item={shownItem && <ItemPanel item={shownItem} me={me} here={PROJECT} onClose={() => (setOpen(undefined), setDecidingId(undefined))} deciding={shownItem.id === decidingId} onDecide={(c, why) => onDecide(shownItem, c, why)} />}
+        scope={tab === 'issues' && scopeId && !placed[scopeId] ? <ScopePanel key={scopeId} id={scopeId} onPlace={(to) => place(scopeId, to)} onClose={() => setScopeId(undefined)} /> : undefined}
+        overview={
+          side.overview.shown ? (
+            <div className="flex shrink-0 flex-col border-l border-border-default">
+              <OverviewPanel activity={CONCEPT_ACTIVITY} history={CONCEPT_HISTORY} />
+            </div>
+          ) : undefined
+        }
+        comments={
+          side.comments.shown ? (
+            <div className="flex shrink-0 flex-col border-l border-border-default">
+              <CommentsColumn team={TEAM} about={PROJECT} comments={PROJECT_COMMENTS} onOpenItem={(id) => setOpen(all.find((i) => i.id === id))} />
+            </div>
+          ) : undefined
+        }
+      />
     </div>
   )
 }
 
 const PROJECT_COMMENTS: StoryComment[] = [
-  { id: 'c1', author: MIKY, time: '2h', text: 'What is new in Ship and Leaf needs more thinking before we build it.', mark: { type: 'risk', word: 'Concern', title: 'Ship and Leaf “what is new” needs more thinking', href: '#', status: 'open' } },
-  { id: 'c2', author: KATERINA, time: '1h', text: 'I can draw the sidebar first and we look at what is new after.' },
+  { id: 'c1', author: MIKY, time: '2h ago', text: 'What is new in Ship and Leaf needs more thinking before we build it.', item: 'r2', mark: { type: 'risk', word: 'Concern', title: 'Ship and Leaf “what is new” needs more thinking', href: '#', status: 'open' } },
+  { id: 'c2', author: KATERINA, time: '1h ago', text: 'I can draw the sidebar first and we look at what is new after.' },
 ]
 
-/** The issue page: today's header and description, the items about it under the description, its comments beside it. */
+/** The projects an issue can be in, as its project picker offers them. */
+const PROJECT_OPTIONS = [PROJECT, 'Insights, Journal and Risks', 'Activity indicator'].map((p) => ({ value: p, label: p }))
+
+/**
+ * The issue page: today's header and pickers, its description, the items about it under the description (an item opens
+ * on top of the comments), its comments beside it.
+ */
 export function IssuePage({ itemsState = 'ready', commentMark = true, claim }: { itemsState?: ListState; commentMark?: boolean; claim?: 'working' | 'wrote' | 'done' }) {
   const issueTitle = 'Ship and Leaf sidebar match Peek'
   const about = ITEMS.filter((i) => i.about?.kind === 'issue' && i.about.title === issueTitle)
@@ -295,24 +343,33 @@ export function IssuePage({ itemsState = 'ready', commentMark = true, claim }: {
     {
       id: 'k1',
       author: KATERINA,
-      time: '3h',
+      time: '3h ago',
       text: 'Let’s go with Teams and Topics at the top and drop Folders from the sidebar completely.',
-      ...(commentMark ? { mark: { type: 'journal' as const, word: 'Decision' as const, title: 'The sidebar shows Teams and Topics, never Folders', href: '#', status: 'proposed' as Status } } : {}),
+      ...(commentMark ? { item: 'j1', mark: { type: 'journal' as const, word: 'Decision' as const, title: 'The sidebar shows Teams and Topics, never Folders', href: '#', status: 'proposed' as Status } } : {}),
     },
-    { id: 'k2', author: MIKY, time: '2h', text: 'Agreed. And a file opened from anywhere should select its team on the left.' },
-    { id: 'k3', author: KATERINA, time: '1h', text: 'I’ll draw both states, selected and not.' },
+    { id: 'k2', author: MIKY, time: '2h ago', text: 'Agreed. And a file opened from anywhere should select its team on the left.' },
+    { id: 'k3', author: KATERINA, time: '1h ago', text: 'I’ll draw both states, selected and not.' },
   ]
+  // Today's issue opens with its comments beside it (ONE-6).
+  const side = useSideColumn('comments')
+  const [open, setOpen] = useState<Item>()
+  const [status, setStatus] = useState('in_progress')
+  const [assignee, setAssignee] = useState('claude')
+  const [project, setProject] = useState(PROJECT)
+  const shown = itemsState === 'ready' && about.length > 0
   return (
     <div data-surface="issue" className="flex min-h-0 flex-1 [contain:size]">
       <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <PageHeader
-          title={<Breadcrumb items={[{ label: 'Issues', href: '#/issues' }, { label: PROJECT, href: '#/project/p' }, { label: 'TEA-12' }]} />}
-          actions={<PageActions what="issue" archive="none" onArchive={noop} onDelete={noop} onCopyLink={noop} />}
+        <ShipHeader
+          crumbs={[{ label: 'Issues', href: '#/issues' }, { label: PROJECT, icon: <IconBox size={16} stroke={1.5} />, href: '#/project/p' }, { label: 'TEA-12', mono: true }]}
+          actions={<PageActions what="issue" comments={side.comments} overview={side.overview} archive="none" onArchive={noop} onDelete={noop} onCopyLink={noop} />}
         />
         <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
           <Centred>
             <MarkableBlocks team={TEAM} about={issueTitle}>
               <LiveHeader
+                // Today's row of pickers under the summary: status, assignee, project (finding 5).
+                fields={<IssueFields status={status} statuses={ISSUE_STATUSES} onStatusChange={setStatus} assignee={assignee} people={CONCEPT_PEOPLE} onAssigneeChange={setAssignee} project={project} projects={PROJECT_OPTIONS} onProjectChange={setProject} />}
                 title={issueTitle}
                 titlePlaceholder="Untitled issue"
                 onRename={() => true}
@@ -326,29 +383,46 @@ export function IssuePage({ itemsState = 'ready', commentMark = true, claim }: {
             {claim && <AgentClaim phase={claim} />}
             {/* The items about this issue: every app that opens a file shows its items (record #450). */}
             <section className="flex flex-col gap-2" aria-label="About this issue">
-              <SectionHeader title="About this issue" count={about.length} />
+              {/* The header's own 8px taken back, so its title starts on the text's edge (finding 17); a count only over
+                  what is listed (finding 29). */}
+              <div className="-mx-2">
+                <SectionHeader title="About this issue" {...(shown ? { count: about.length } : {})} hover="none" />
+              </div>
               {itemsState === 'loading' ? (
                 <SkeletonList rows={2} />
               ) : itemsState === 'error' ? (
                 <EmptyState scope="section" message="Couldn’t load what was marked here. Try again." />
-              ) : !about.length || itemsState === 'empty' ? (
+              ) : !shown ? (
                 <EmptyState scope="section" message="Nothing marked about this issue yet." />
               ) : (
-                <ItemTimeline items={about} label="About this issue" />
-
+                <ItemTimeline items={about} label="About this issue" onOpen={(i) => setOpen((o) => (o?.id === i.id ? undefined : i))} openId={open?.id} />
               )}
             </section>
           </Centred>
         </ScrollArea>
       </div>
-      <div className="flex shrink-0 flex-col border-l border-border-default">
-        <CommentsColumn team={TEAM} about={issueTitle} comments={comments} />
-      </div>
+      <SideColumn
+        item={open && <ItemPanel item={open} here={issueTitle} onClose={() => setOpen(undefined)} />}
+        overview={
+          side.overview.shown ? (
+            <div className="flex shrink-0 flex-col border-l border-border-default">
+              <OverviewPanel activity={CONCEPT_ACTIVITY} history={CONCEPT_HISTORY} />
+            </div>
+          ) : undefined
+        }
+        comments={
+          side.comments.shown ? (
+            <div className="flex shrink-0 flex-col border-l border-border-default">
+              <CommentsColumn team={TEAM} about={issueTitle} comments={comments} onOpenItem={(id) => setOpen(ITEMS.find((i) => i.id === id))} />
+            </div>
+          ) : undefined
+        }
+      />
     </div>
   )
 }
 
-/** An item's own page, shaped like an issue's: title, summary, its fields, its source as marked, details, comments. */
+/** An item's own page, shaped like an issue's: title, summary, its fields, what waits on you, its details, comments. */
 export function ItemPage({ item, me = 'miky', state = 'ready', below }: { item: Item; me?: string; state?: 'ready' | 'loading' | 'error' | 'no-access'; below?: ReactNode }) {
   const kind = { label: TYPE_META[item.type].tab, icon: <span className={TYPE_META[item.type].text}>{TYPE_META[item.type].icon(16)}</span> }
   // Personal memory lives in no project: only you and your own agent read it.
@@ -363,8 +437,9 @@ export function ItemPage({ item, me = 'miky', state = 'ready', below }: { item: 
         </div>
       </div>
     )
+  // The same parts as the panel's, so the page reads as the panel does, its own header drawing the title and summary.
   const fields = (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-6">
       <ItemFields item={item} me={me} />
       <ItemContent item={item} me={me} words={false} />
     </div>
@@ -397,9 +472,42 @@ export function ItemPage({ item, me = 'miky', state = 'ready', below }: { item: 
   )
 }
 
-/** The team page — today's Projects page for one team — with the team's own lists beside Projects. */
+/** Estiva HQ's initiatives and projects, as today's team page lists them. */
+const NOW_MS = Date.parse('2026-11-16T18:00:00Z')
+const TEAM_INITIATIVES = INITIATIVES.map((n, i) => ({ address: `30840:hq:${n.id}`, title: n.title, href: `#/initiative/${n.id}`, members: { faces: MEMBERS.slice(0, 3 - i), count: 3 - i }, at: NOW_MS / 1000 - (i + 1) * 3 * 3600 }))
+const TEAM_PROJECTS = [
+  { address: '30850:hq:p1', title: PROJECT, href: '#/project/p1', status: { value: 'in_progress', label: 'In Progress' }, person: { name: 'Miky', picture: CONCEPT_PEOPLE[0].picture }, progress: { done: 5, total: 8 }, at: NOW_MS / 1000 - 2 * 3600 },
+  { address: '30850:hq:p2', title: 'Insights, Journal and Risks', href: '#/project/p2', status: { value: 'planned', label: 'Planned' }, person: { name: 'Claude', bot: true }, progress: { done: 2, total: 6 }, at: NOW_MS / 1000 - 26 * 3600 },
+  { address: '30850:hq:p3', title: 'Activity indicator', href: '#/project/p3', status: { value: 'completed', label: 'Completed' }, person: { name: 'Miky', picture: CONCEPT_PEOPLE[0].picture }, progress: { done: 7, total: 7 }, at: NOW_MS / 1000 - 3 * 86400 },
+]
+
+/** Today's team page, the team's first tab (finding 8): its initiatives, then its projects, then what Ship does not list. */
+function TeamProjects() {
+  return (
+    <div className="flex flex-col gap-6">
+      <ListSection title="Initiatives" count={TEAM_INITIATIVES.length}>
+        <ItemList aria-label={`${TEAM}’s initiatives`} rows={workItems('topic', TEAM_INITIATIVES, NOW_MS)} />
+      </ListSection>
+      <ListSection title="Projects" count={TEAM_PROJECTS.length}>
+        <ItemList aria-label={`${TEAM}’s projects`} rows={workItems('project', TEAM_PROJECTS, NOW_MS)} />
+      </ListSection>
+      <p className="px-2 text-caption text-text-muted">35 other files, listed in Peek</p>
+    </div>
+  )
+}
+
+/** The team page — today's team page as its first tab — with the team's own lists beside it. */
 export function TeamPage({ start = 'insights', open }: { start?: 'projects' | ConceptTab; open?: string }) {
-  return <GatheredPage crumbs={[{ label: 'Teams', href: '#/teams' }, { label: TEAM, icon: <IconUsers size={16} stroke={1.5} /> }]} items={[...ITEMS, ...ELSEWHERE]} start={start} openId={open} />
+  return (
+    <GatheredPage
+      // Today's team header: the team's icon and name, its people; no trail (finding 8).
+      header={<PageHeader leading={<IconUsers size={16} stroke={1.5} aria-hidden />} title={TEAM} members={<MembersPill readOnly members={MEMBERS} count={MEMBERS.length} />} />}
+      items={[...ITEMS, ...ELSEWHERE]}
+      start={start}
+      openId={open}
+      projects={<TeamProjects />}
+    />
+  )
 }
 
 /**
@@ -412,7 +520,7 @@ export function InitiativePage({ id = 'ini1', start = 'insights' }: { id?: strin
   const items = [...ITEMS, ...ELSEWHERE].filter((i) => initiativesOf(i).includes(ini))
   return (
     <GatheredPage
-      crumbs={[{ label: 'Initiatives', href: '#/initiatives' }, { label: ini.title, icon: <IconTarget size={16} stroke={1.5} /> }]}
+      header={<PageHeader title={<Breadcrumb items={[{ label: 'Initiatives', href: '#/initiatives' }, { label: ini.title, icon: <IconTarget size={16} stroke={1.5} /> }]} />} />}
       items={items}
       start={start}
       projects={
@@ -437,7 +545,7 @@ export function InitiativePage({ id = 'ini1', start = 'insights' }: { id?: strin
  * A page that gathers items from many places, a team's or an Initiative's: Projects, then its Insights, Journal and
  * Risks, each item with a chip saying where it lives (the issue, the project, the Initiative, or the team's own).
  */
-function GatheredPage({ crumbs, items, start, projects, openId }: { crumbs: { label: string; href?: string; icon?: ReactNode }[]; items: Item[]; start: 'projects' | ConceptTab; projects?: ReactNode; openId?: string }) {
+function GatheredPage({ header, items, start, projects, openId }: { header: ReactNode; items: Item[]; start: 'projects' | ConceptTab; projects?: ReactNode; openId?: string }) {
   const [tab, setTab] = useState<string>(start)
   const [open, setOpen] = useState<Item | undefined>(() => items.find((i) => i.id === openId))
   const onOpen = (i: Item) => setOpen((o) => (o?.id === i.id ? undefined : i))
@@ -446,7 +554,7 @@ function GatheredPage({ crumbs, items, start, projects, openId }: { crumbs: { la
     <ShowWhere.Provider value>
       <div className="flex min-h-0 flex-1 [contain:size]">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <PageHeader title={<Breadcrumb items={crumbs} />} />
+          {header}
           <div className="flex min-h-8 items-center gap-3 px-6">
             <Tabs
               tabs={[
