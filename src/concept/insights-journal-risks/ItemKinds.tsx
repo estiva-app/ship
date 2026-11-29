@@ -4,7 +4,7 @@
  * customer quote, a risk's severity, a question's options and phase, a blocker's wait. Copied unchanged into Leaf.
  */
 import { useState } from 'react'
-import { IconAlertSquareRoundedFilled, IconAntennaBars3, IconAntennaBars4, IconAntennaBars5, IconTrendingDown, IconTrendingUp } from '@tabler/icons-react'
+import { IconAlertSquareRoundedFilled, IconAntennaBars3, IconExternalLink, IconFileText, IconAntennaBars4, IconAntennaBars5, IconTrendingDown, IconTrendingUp } from '@tabler/icons-react'
 import { AvatarGroup, Card, Field, FormDialog, MetaText, Textarea, WithTooltip, cn } from '@estiva-app/ui'
 import { Quiet } from './PanelParts'
 import type { Item, Severity, Visual } from './fixtures'
@@ -147,41 +147,66 @@ export const needs = (item: Item, me: string) => {
   }
 }
 
-/** An open question's options: a letter, the option and its one line, the one leaned to, who added it, and in review who favours it. */
-export function QuestionOptions({ options, full = false }: { options: NonNullable<Item['options']>; full?: boolean }) {
-  const letters = 'ABCDEF'
+/**
+ * A question's options, wherever they show (Katerina, 29 Nov: "wherever they appear … the new redesign concept"): one
+ * card, a row each, its letter a tile (lit for the one leant towards), the option's name with Leaning beside it, its gist
+ * under it 4px down, who favours it on the right. `compact` (a question's card in a list): no gist.
+ */
+export function QuestionOptions({ options, compact = false }: { options: NonNullable<Item['options']>; compact?: boolean }) {
   return (
-      <ol className="flex flex-col gap-2" aria-label="Options">
+    <Card fill="none" clip>
+      <ol aria-label="Options">
         {options.map((o, n) => (
-          <li key={o.label} className="flex gap-2 text-body-2">
-            <span className="w-4 shrink-0 font-medium text-text-muted">{letters[n]}</span>
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="font-medium">{o.label}</span>
-              <span className={cn('text-text-secondary', !full && 'line-clamp-2')}>{o.gist}</span>
-              {/* What leans to it on its own line under its words, as the panel draws it (Katerina, 29 Nov, second look,
-                  9): beside the title it squeezed the title onto two lines. */}
-              {(o.lean || o.addedBy || (o.favouredBy?.length ?? 0) > 0) && (
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  {o.lean && <span className="text-caption text-accent-primary">Leaning</span>}
-                  {o.favouredBy && o.favouredBy.length > 0 && <AvatarGroup members={o.favouredBy.map((p) => ({ name: p.name, bot: p.bot }))} size={16} />}
-                  {o.addedBy && <Quiet>added by {o.addedBy.name}</Quiet>}
-                </span>
-              )}
+          <li key={o.label} className="flex items-start gap-3 border-b border-border-subtle px-3 py-2.5 last:border-b-0">
+            <LetterTile index={n} lit={o.lean} />
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="flex flex-wrap items-center gap-x-2 text-body-2-strong text-text-primary">
+                {o.label}
+                {o.lean && <MetaText tone="secondary">Leaning</MetaText>}
+              </span>
+              {!compact && <span className="text-caption text-text-secondary">{o.gist}</span>}
             </span>
+            {o.favouredBy && o.favouredBy.length > 0 && (
+              <span className="mt-0.5 flex shrink-0">
+                <AvatarGroup members={o.favouredBy.map((p) => ({ name: p.name, bot: p.bot }))} size={20} />
+              </span>
+            )}
           </li>
         ))}
       </ol>
+    </Card>
+  )
+}
+
+/** The page a question's options were researched in, to read whole before deciding (Miky, 27 Nov), as the redesign draws it. */
+export function Brief({ title, by, at }: { title: string; by: string; at: string }) {
+  return (
+    <Card fill="surface" href="#" hover="hairline" className="flex items-center gap-3 px-3 py-2.5" onClick={(e) => e.preventDefault()}>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-bg-hover text-text-secondary">
+        <IconFileText size={16} stroke={1.5} aria-hidden />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="truncate text-body-2-strong text-text-primary">{title}</span>
+        <MetaText tone="muted">
+          Brief · Leaf · {by} · {at}
+        </MetaText>
+      </span>
+      <IconExternalLink size={14} stroke={1.5} className="shrink-0 text-text-muted" aria-hidden />
+    </Card>
   )
 }
 
 /**
- * An option's letter as a small tile, as the redesign draws it (Katerina, 29 Nov): the picked one filled in the accent,
- * the rest quiet. A product mark nothing in the kit draws.
+ * An option's letter as a small tile, as the redesign draws it (Katerina, 29 Nov): filled in the accent when picked, lit
+ * for the one leant towards, the rest quiet. A product mark nothing in the kit draws.
  */
-function LetterTile({ index, strong = false }: { index: number; strong?: boolean }) {
+function LetterTile({ index, lit = false, strong = false }: { index: number; lit?: boolean; strong?: boolean }) {
   return (
     <span
-      className={cn('mt-px flex size-5 shrink-0 items-center justify-center rounded text-chip', strong ? 'bg-accent-primary text-text-inverse' : 'bg-bg-hover text-text-secondary')}
+      className={cn(
+        'mt-px flex size-5 shrink-0 items-center justify-center rounded text-chip',
+        strong ? 'bg-accent-primary text-text-inverse' : lit ? 'bg-accent-muted text-accent-text' : 'bg-bg-hover text-text-secondary',
+      )}
       aria-hidden
     >
       {'ABCDEF'[index]}

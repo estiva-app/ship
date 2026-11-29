@@ -272,7 +272,7 @@ function QuestionBox({ item, me, onOpen, selected, onDecide, deciding = false }:
         )}
       </div>
       {item.options ? (
-        <QuestionOptions options={item.options} />
+        <QuestionOptions options={item.options} compact />
       ) : (
         <div className="relative flex items-center justify-between gap-3 rounded-md bg-bg-inset px-3 py-2 text-body-2">
           <span className="text-text-secondary">No options yet.</span>

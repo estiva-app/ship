@@ -13,10 +13,10 @@
  */
 import { useState, type ReactNode } from 'react'
 import { IconArchive, IconExternalLink, IconHourglass, IconSparkles } from '@tabler/icons-react'
-import { AvatarGroup, Button, Card, Link, LinkPickers, LinkRow, Property, Select } from '@estiva-app/ui'
+import { Button, Card, Link, LinkPickers, Property, Select } from '@estiva-app/ui'
 import { STATUSES, type Status } from './MarkAs'
 import { AcceptReject, JournalExtras, acceptedStatus } from './ItemParts'
-import { DecideDialog, InsightVisual, needs, waited } from './ItemKinds'
+import { Brief, DecideDialog, InsightVisual, QuestionOptions, needs, waited } from './ItemKinds'
 import { FADE_DAYS, History, NeedsYou, Readers, Replaced, Uses, bylineOf, comesUp, fadesIn } from './Memory'
 import { HighlightNotice, PanelSection, Quiet } from './PanelParts'
 import { CATEGORIES, SEVERITIES, PEOPLE, type Item } from './fixtures'
@@ -188,49 +188,27 @@ function QuestionPhase({ item, me, onDecide, deciding = false }: { item: Item; m
 }
 
 /**
- * An open Question's options (Miky, 27 Nov: "weirdly squeezed in"): the brief they were researched in, to read whole
- * before deciding, then each option at the panel's whole width, with what leans to it on a line under its words.
+ * An open Question's options (Miky, 27 Nov: "weirdly squeezed in"), as the redesign draws them (Katerina, 29 Nov): the
+ * one options card at the panel's whole width, who researched them and when under it, then the brief they were
+ * researched in, to read whole before deciding.
  */
 function Options({ item }: { item: Item }) {
-  const letters = 'ABCDEF'
   const by = item.optionsBy
   return (
-    <PanelSection title="Options" {...(item.options ? { count: item.options.length } : {})} {...(by && item.options ? { trailing: `by ${by.name}` } : {})}>
-      <div className="flex flex-col gap-3">
-        {item.brief && (
-          <LinkRow
-            link={{ state: 'ready', linked: { id: item.brief.title, kind: 'page', noun: 'Brief', title: item.brief.title, href: '#', subtitle: `${by?.name ?? 'Claude'} · ${item.brief.at}`, ...(by ? { authors: [{ name: by.name, bot: by.bot }] } : {}) } }}
-            preview
-          />
-        )}
+    <PanelSection title="Options" {...(item.options ? { count: item.options.length } : {})}>
+      <div className="flex flex-col gap-2">
         {item.options ? (
-          <ol className="flex flex-col gap-3" aria-label="Options">
-            {item.options.map((o, n) => (
-              <li key={o.label} className="flex gap-2 text-body-2">
-                <span className="w-4 shrink-0 font-medium text-text-muted">{letters[n]}</span>
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="font-medium text-text-primary">{o.label}</span>
-                  <span className="text-text-secondary">{o.gist}</span>
-                  {(o.lean || o.addedBy || (o.favouredBy?.length ?? 0) > 0) && (
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      {o.lean && <span className="text-caption text-accent-primary">Leaning</span>}
-                      {o.favouredBy && o.favouredBy.length > 0 && (
-                        <span className="flex items-center gap-1">
-                          <AvatarGroup members={o.favouredBy.map((p) => ({ name: p.name, bot: p.bot }))} size={16} />
-                          {/* Its adder alone favouring it says "added by" once, not their name twice. */}
-                          {!(o.addedBy && o.favouredBy.every((p) => p.name === o.addedBy?.name)) && <Quiet>{o.favouredBy.map((p) => p.name).join(' and ')}</Quiet>}
-                        </span>
-                      )}
-                      {o.addedBy && <Quiet>added by {o.addedBy.name}</Quiet>}
-                    </span>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <>
+            <QuestionOptions options={item.options} />
+            <Quiet>
+              {by ? `Options by ${by.name}` : 'Options'}
+              {item.brief ? ` · ${item.brief.at}` : ''}
+            </Quiet>
+          </>
         ) : (
           <Quiet>No options yet.</Quiet>
         )}
+        {item.brief && <Brief title={item.brief.title} by={by?.name ?? 'Claude'} at={item.brief.at} />}
       </div>
     </PanelSection>
   )
