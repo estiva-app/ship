@@ -10,10 +10,10 @@
  * the comments, as in Peek and Leaf.
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { IconBox, IconLayoutKanban, IconList, IconLock, IconPlus, IconTarget, IconTrash, IconUsers } from '@tabler/icons-react'
+import { IconAlertCircle, IconBox, IconLayoutKanban, IconList, IconLock, IconPlus, IconTarget, IconTrash, IconUsers } from '@tabler/icons-react'
 import { Board } from '@/components/Board'
 import { serializeBlockDocument } from '@estiva-app/protocol'
-import { Button, Card, EmptyState, IconButton, ItemList, Link, ListSection, MembersPill, MenuItem, MenuSeparator, MetaText, NoAccessNotice, PageHeader, SectionHeader, SkeletonList, Tabs } from '@estiva-app/ui'
+import { Button, Card, EmptyState, IconButton, ItemList, Link, ListSection, MembersPill, MenuItem, MenuSeparator, MetaText, NoAccessNotice, PageHeader, SectionHeader, SkeletonList, Tabs, useToast } from '@estiva-app/ui'
 import { EdgeHeader } from './PanelParts'
 import { cn } from '@/lib/cn'
 import { Breadcrumb } from '@/components/ui/Breadcrumb'
@@ -29,7 +29,7 @@ import { useSideColumn } from '@/pages/sideColumn'
 import { ISSUE_STATUSES, hrefFor } from '@/fixtures/issues'
 import { PROJECT_STATUSES } from '@/fixtures/projects'
 import { MarkAsRows, MarkedNotice, TYPE_META, TYPE_OF, blockLineCss, markedBlockAt, useMarkHover, wordIcon, type ItemType, type MarkWord, type Status } from './MarkAs'
-import { ENDED, FilterRow, ItemTimeline, ListStateView, ShowWhere, filterItems, type ListState } from './ItemParts'
+import { Answered, ENDED, FilterRow, ItemTimeline, ListStateView, ShowWhere, filterItems, type ListState } from './ItemParts'
 import { ELSEWHERE, INITIATIVES, initiativesOf } from './lens'
 import { CONCEPT_ACTIVITY, CONCEPT_HISTORY, CONCEPT_PEOPLE, MEMBERS, ShipHeader } from './ShipParts'
 import { ItemFields, ItemPanel, commentsOn } from './ItemPanel'
@@ -97,7 +97,7 @@ function MarkableBlocks({ children, team, about, marked: m0 = {}, changed = [], 
  * for you to decide, what waits for you to accept, each one click from acting. Then one quiet line of what is new
  * since your last visit. What "new" counts is still Miky's call.
  */
-function NeedsYou({ all, me, onTab, onOpen, onDecide }: { all: Item[]; me: string; onTab: (t: ConceptTab) => void; onOpen: (i: Item) => void; onDecide: (i: Item) => void }) {
+function NeedsYou({ all, me, onTab, onOpen, onDecide, openId }: { all: Item[]; me: string; onTab: (t: ConceptTab) => void; onOpen: (i: Item) => void; onDecide: (i: Item) => void; openId?: string }) {
   const live = all.filter((i) => !ENDED.includes(i.status))
   const blocking = live.filter((i) => i.word === 'Blocker' && i.status !== 'proposed' && i.waitingOn?.key === me)
   const deciding = live.filter((i) => i.word === 'Question' && i.status !== 'proposed' && i.step === 'decide' && i.decider?.key === me)
@@ -120,7 +120,8 @@ function NeedsYou({ all, me, onTab, onOpen, onDecide }: { all: Item[]; me: strin
         <Card fill="none" clip attention={blocking.length ? 'warning' : undefined}>
           <ul aria-label="Needs you">
             {rows.map(({ item, why, action }) => (
-              <li key={item.id} className="relative flex items-center gap-3 border-b border-border-subtle px-4 py-2.5 last:border-b-0">
+              // The open row lit with the selected fill, as the open card is on Insights (third look, 13).
+              <li key={item.id} className={cn('relative flex items-center gap-3 border-b border-border-subtle px-4 py-2.5 last:border-b-0', item.id === openId && 'bg-bg-selected')}>
                 <span className={item.word === 'Blocker' ? 'flex text-error-default' : 'flex'}>{item.word === 'Blocker' ? wordIcon('Blocker', 16) : <SeverityMark severity={item.severity} />}</span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <Link href="#" variant="quiet" truncate cover onClick={(e) => (e.preventDefault(), onOpen(item))}>
@@ -148,42 +149,69 @@ function NeedsYou({ all, me, onTab, onOpen, onDecide }: { all: Item[]; me: strin
  */
 function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deciding }: { type: ItemType; all?: Item[]; state: ListState; onOpen: (i: Item) => void; openId?: string; me?: string; onDecide?: (item: Item, choice: number, why: string) => void; deciding?: string }) {
   const [typed, setTyped] = useState<Item[]>([])
+  // The answers given on this tab (third look, 9 and 10): Add moves a suggestion into the list below, without its dot;
+  // ✕ takes it away; the kit's toast says which, bottom-left, and its Undo puts the item back where it was.
+  const [answers, setAnswers] = useState<Record<string, Status>>({})
+  const { showToast } = useToast()
+  const answer = (item: Item, status: Status) => {
+    const before = item.status
+    setAnswers((a) => ({ ...a, [item.id]: status }))
+    showToast({
+      label: status === 'rejected' ? `${item.word} rejected` : `Added to ${type === 'journal' ? 'the Journal' : TYPE_META[type].tab}`,
+      type: status === 'rejected' ? 'neutral' : 'success',
+      actionLabel: 'Undo',
+      onAction: () => setAnswers((a) => ({ ...a, [item.id]: before })),
+    })
+  }
+  const answered = (i: Item): Item => (answers[i.id] ? { ...i, status: answers[i.id], isNew: answers[i.id] === 'proposed' && i.isNew } : i)
   const items = [...(type === 'journal' ? typed : []), ...all.filter((i) => i.type === type), ...(type === 'risk' ? [HAND_TYPED] : [])]
+    .map(answered)
+    // A rejected insight leaves the Insights; Risks count theirs in Resolved and rejected, the Journal keeps its log.
+    .filter((i) => type !== 'insight' || i.status !== 'rejected')
   const [filter, setFilter] = useState('all')
   // What is suggested and not yet added sits in one section above Insights' and Risks' own lists. The Journal is a
   // log for looking back, with no action in it (Miky, 17 Nov): a suggested entry sits in its place in the log.
   const log = type === 'journal'
-  const suggested = log ? [] : items.filter((i) => i.status === 'proposed')
+  // Insights' filter row stands at the top of the tab and filters both sections, so what it counts is what it filters
+  // (third look, 15); the Journal's stays under its writing box.
+  const top = type === 'insight'
+  const suggested = log ? [] : filterItems(items.filter((i) => i.status === 'proposed'), top ? filter : 'all')
   const shown = filterItems(log ? items : items.filter((i) => i.status !== 'proposed'), filter)
-  return (
-        // The Journal reads at the reading width, its box with it (Miky, 17 Nov: the box was "super wide").
-    // 32px between the tab's sections (Katerina, 29 Nov, second look, 12); its own list keeps 24px inside. 24px under the
-    // tabs, not 16 (Katerina, 29 Nov: the writing box "should have more spacing" from the tabs).
-    <div className={cn('flex w-full flex-col gap-8 pt-2', log && 'mx-auto max-w-3xl')}>
-      <NewlySuggested items={suggested} onOpen={onOpen} openId={openId} me={me} />
-      <div className="flex flex-col gap-6">
-      {/* The Journal is written in a box at its top, not behind a + (Miky, 17 Nov); empty, it is how the first entry is
-          written, so it stays (finding 24). */}
-      {log && (state === 'ready' || state === 'empty') && <JournalBox onAdd={(i) => setTyped((t) => [i, ...t])} />}
-      <ListStateView state={typed.length && state === 'empty' ? 'ready' : state} type={type}>
-        {/* Risks are a dashboard of three sections, so no filter row (Miky, 16 Nov). */}
-        {/* A subtle + to add an insight by hand, beside the filters (Miky, 16 Nov). */}
-        {type !== 'risk' && (
-          <div className="flex items-center justify-between gap-3">
-            <FilterRow type={type} value={filter} onChange={setFilter} items={items} />
-            {!log && (
-              <IconButton variant="muted" tooltip="Add an insight" aria-label="Add an insight" onClick={noop}>
-                <IconPlus size={16} stroke={1.5} />
-              </IconButton>
-            )}
-          </div>
-        )}
-        {type === 'insight' && <InsightGrid items={shown} onOpen={onOpen} openId={openId} me={me} />}
-        {type === 'journal' && <ItemTimeline items={state === 'empty' ? typed : shown} onOpen={onOpen} openId={openId} me={me} label="Journal" />}
-        {type === 'risk' && <RiskDashboard items={shown} onOpen={onOpen} openId={openId} me={me} onDecide={onDecide} deciding={deciding} />}
-      </ListStateView>
-      </div>
+  const filters = type !== 'risk' && (
+    <div className="flex items-center justify-between gap-3">
+      <FilterRow type={type} value={filter} onChange={setFilter} items={items} />
+      {/* A subtle + to add an insight by hand, beside the filters (Miky, 16 Nov). */}
+      {!log && (
+        <IconButton variant="muted" tooltip="Add an insight" aria-label="Add an insight" onClick={noop}>
+          <IconPlus size={16} stroke={1.5} />
+        </IconButton>
+      )}
     </div>
+  )
+  const nothing = top && filter !== 'all' && !suggested.length && !shown.length
+  return (
+    <Answered.Provider value={answer}>
+      {/* The Journal reads at the reading width, its box with it (Miky, 17 Nov: the box was "super wide"). 32px between the
+          tab's sections (Katerina, 29 Nov, second look, 12); its own list keeps 24px inside. 24px under the tabs, not 16
+          (Katerina, 29 Nov: the writing box "should have more spacing" from the tabs). */}
+      <div className={cn('flex w-full flex-col gap-8 pt-2', log && 'mx-auto max-w-3xl')}>
+        {top && state === 'ready' && filters}
+        <NewlySuggested items={suggested} onOpen={onOpen} openId={openId} me={me} />
+        <div className="flex flex-col gap-6">
+          {/* The Journal is written in a box at its top, not behind a + (Miky, 17 Nov); empty, it is how the first entry is
+              written, so it stays (finding 24). */}
+          {log && (state === 'ready' || state === 'empty') && <JournalBox onAdd={(i) => setTyped((t) => [i, ...t])} />}
+          <ListStateView state={typed.length && state === 'empty' ? 'ready' : state} type={type}>
+            {/* Risks are a dashboard of three sections, so no filter row (Miky, 16 Nov). */}
+            {!top && filters}
+            {nothing && <EmptyState scope="section" message={`No ${filter} insights.`} />}
+            {type === 'insight' && <InsightGrid items={shown} onOpen={onOpen} openId={openId} me={me} />}
+            {type === 'journal' && <ItemTimeline items={state === 'empty' ? typed : shown} onOpen={onOpen} openId={openId} me={me} label="Journal" />}
+            {type === 'risk' && <RiskDashboard items={shown} onOpen={onOpen} openId={openId} me={me} onDecide={onDecide} deciding={deciding} />}
+          </ListStateView>
+        </div>
+      </div>
+    </Answered.Provider>
   )
 }
 
@@ -197,9 +225,27 @@ function SideColumn({ item, scope, overview, comments }: { item?: ReactNode; sco
   return top ? <>{top}</> : null
 }
 
+/**
+ * The header's comments and side-panel buttons while an item is open on top of them (third look, 12): each shows as off,
+ * since what it names is under the item, and pressing it closes the item and brings that up. One thing at a time beside
+ * the page, as in today's Ship.
+ */
+function besideItem(side: ReturnType<typeof useSideColumn>, itemOpen: boolean, closeItem: () => void) {
+  const take = (s: ReturnType<typeof useSideColumn>['comments']) => ({
+    shown: s.shown && !itemOpen,
+    onShownChange: (on: boolean) => (itemOpen ? (closeItem(), s.onShownChange(true)) : s.onShownChange(on)),
+  })
+  return { comments: take(side.comments), overview: take(side.overview) }
+}
+
 /** The project page: today's header and tab row, three more tabs; an item opens beside its list, on top of the comments. */
 export function ProjectPage({ start = 'overview', listState = 'ready', me = 'miky', open: open0, side: side0 = 'none', decided, deciding }: { start?: ConceptTab; listState?: ListState; me?: string; open?: string; side?: 'comments' | 'overview' | 'none'; decided?: string; deciding?: string }) {
   const [tab, setTab] = useState<ConceptTab>(start)
+  // A tab's dot says it holds something new for you until you open it (third look, 16): never on the tab you are on or
+  // have opened, so an empty or failed tab never wears one.
+  const [seen, setSeen] = useState<ConceptTab[]>([start])
+  const goTab = (t: ConceptTab) => (setTab(t), setSeen((s) => (s.includes(t) ? s : [...s, t])))
+  const unread = (t: ConceptTab, fresh: boolean) => fresh && !seen.includes(t)
   // Issues in two views (Miky, 18 Nov): the List, by milestone, and today's Board. The List replaced the Dashboard
   // and the Table, once the Dashboard became a list.
   const [view, setView] = useState<'list' | 'board'>('list')
@@ -223,27 +269,28 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
   const tabs: { id: ConceptTab; label: string; count?: number; unread?: boolean }[] = [
     { id: 'overview', label: 'Overview' },
     { id: 'issues', label: 'Issues' },
-    { id: 'insights', label: 'Insights', unread: counts.insight > 0 },
-    { id: 'journal', label: 'Journal', unread: counts.journal > 0 },
-    { id: 'risks', label: TYPE_META.risk.tab, unread: counts.risk > 0 },
-    { id: 'sessions', label: 'AI sessions', unread: SESSIONS_WAITING },
+    { id: 'insights', label: 'Insights', unread: unread('insights', counts.insight > 0) },
+    { id: 'journal', label: 'Journal', unread: unread('journal', counts.journal > 0) },
+    { id: 'risks', label: TYPE_META.risk.tab, unread: unread('risks', counts.risk > 0) },
+    { id: 'sessions', label: 'AI sessions', unread: unread('sessions', SESSIONS_WAITING) },
   ]
   const [status, setStatus] = useState('in_progress')
   // The lead is one of the prototype's own people (finding 12).
   const [lead, setLead] = useState('miky')
   const shownItem = open && (tab === 'overview' || open.type === TAB_TYPE[tab]) ? open : undefined
+  const header = besideItem(side, !!shownItem, () => setOpen(undefined))
   return (
     <div data-surface="project" className="flex min-h-0 flex-1 [contain:size]">
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <ShipHeader
           crumbs={[{ label: 'Projects', href: '#/projects' }, { label: PROJECT, icon: <IconBox size={16} stroke={1.5} /> }]}
-          actions={<PageActions what="project" comments={side.comments} overview={side.overview} archive="none" onArchive={noop} onDelete={noop} onCopyLink={noop} />}
+          actions={<PageActions what="project" comments={header.comments} overview={header.overview} archive="none" onArchive={noop} onDelete={noop} onCopyLink={noop} />}
         />
         <div className="flex min-h-8 items-center gap-3 px-6">
           {/* Six tabs (Katerina, 29 Nov: keep all six): with a column open beside the page they no longer fit, so they
               scroll sideways in their own row rather than break a label onto two lines. */}
           <ScrollArea orientation="horizontal" className="min-w-0 flex-1" contentClassName="relative w-max">
-            <Tabs tabs={tabs} active={tab} onChange={setTab} />
+            <Tabs tabs={tabs} active={tab} onChange={goTab} />
           </ScrollArea>
           {/* Today's view switch at the right of the tab row: List, then Board. */}
           {tab === 'issues' && (
@@ -276,8 +323,8 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
                   fields={
                     // Needs you under the title, above the document, which can stay long (Miky, 17 Nov).
                     <div className="flex flex-col gap-6">
-                      <ProjectFields status={status} statuses={PROJECT_STATUSES} onStatusChange={setStatus} lead={lead} people={CONCEPT_PEOPLE} onLeadChange={setLead} done={3} total={8} />
-                      <NeedsYou all={all} me={me} onTab={setTab} onOpen={(i) => setOpen(i)} onDecide={(i) => (setDecidingId(i.id), setOpen(i))} />
+                      <ProjectFields status={status} statuses={PROJECT_STATUSES} onStatusChange={setStatus} lead={lead} people={CONCEPT_PEOPLE} onLeadChange={setLead} done={2} total={7} />
+                      <NeedsYou all={all} me={me} onTab={goTab} onOpen={(i) => setOpen(i)} onDecide={(i) => (setDecidingId(i.id), setOpen(i))} openId={open?.id} />
                     </div>
                   }
                   title={PROJECT}
@@ -368,12 +415,13 @@ export function IssuePage({ itemsState = 'ready', commentMark = true, claim }: {
   const [assignee, setAssignee] = useState('claude')
   const [project, setProject] = useState(PROJECT)
   const shown = itemsState === 'ready' && about.length > 0
+  const header = besideItem(side, !!open, () => setOpen(undefined))
   return (
     <div data-surface="issue" className="flex min-h-0 flex-1 [contain:size]">
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <ShipHeader
           crumbs={[{ label: 'Issues', href: '#/issues' }, { label: PROJECT, icon: <IconBox size={16} stroke={1.5} />, href: '#/project/p' }, { label: 'TEA-12', mono: true }]}
-          actions={<PageActions what="issue" comments={side.comments} overview={side.overview} archive="none" onArchive={noop} onDelete={noop} onCopyLink={noop} />}
+          actions={<PageActions what="issue" comments={header.comments} overview={header.overview} archive="none" onArchive={noop} onDelete={noop} onCopyLink={noop} />}
         />
         <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="relative flex flex-col gap-6 px-6 pb-5">
           <Centred>
@@ -402,7 +450,7 @@ export function IssuePage({ itemsState = 'ready', commentMark = true, claim }: {
               {itemsState === 'loading' ? (
                 <SkeletonList rows={2} />
               ) : itemsState === 'error' ? (
-                <EmptyState scope="section" message="Couldn’t load what was marked here. Try again." />
+                <EmptyState scope="section" message="Couldn’t load what was marked here." action={{ label: 'Try again', onClick: noop }} />
               ) : !shown ? (
                 <EmptyState scope="section" message="Nothing marked about this issue yet." />
               ) : (
@@ -438,13 +486,29 @@ export function ItemPage({ item, me = 'miky', state = 'ready', below }: { item: 
   const kind = { label: TYPE_META[item.type].tab, icon: <span className={TYPE_META[item.type].text}>{TYPE_META[item.type].icon(16)}</span> }
   // Personal memory lives in no project: only you and your own agent read it.
   const crumbs = item.layer === 'personal' ? [{ label: 'Personal', icon: <IconLock size={16} stroke={1.5} /> }, kind] : [{ label: 'Projects', href: '#/projects' }, { label: PROJECT, href: '#/project/p' }, kind]
-  const header = <PageHeader title={<Breadcrumb items={crumbs} />} actions={<PageActions what="issue" archive="none" onArchive={noop} onDelete={noop} onCopyLink={noop} />} />
+  // Its header as an issue's (third look, 28): the comments button beside ⋮, the comments there when it opens, as an
+  // issue's are (ONE-6). A page you can't open has nothing to act on: no buttons.
+  const side = useSideColumn('comments')
+  const header = <PageHeader title={<Breadcrumb items={crumbs} />} actions={state === 'no-access' ? undefined : <PageActions what="issue" comments={side.comments} archive="none" onArchive={noop} onDelete={noop} onCopyLink={noop} />} />
   if (state !== 'ready')
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         {header}
-        <div className="px-6">
-          {state === 'loading' ? <SkeletonList rows={5} /> : state === 'error' ? <EmptyState scope="page" message="Couldn’t load this item. Try again." /> : <NoAccessNotice what={TYPE_META[item.type].label.toLowerCase()} />}
+        <div className="flex flex-col items-center gap-4 px-6">
+          {state === 'loading' ? (
+            <SkeletonList rows={5} />
+          ) : state === 'error' ? (
+            // The way out it names, as a button, and a warning's icon, not a speech bubble (third look, 19).
+            <EmptyState scope="page" icon={<IconAlertCircle size={16} stroke={1.5} />} message="Couldn’t load this item." action={{ label: 'Try again', onClick: noop }} />
+          ) : (
+            <>
+              <NoAccessNotice what={TYPE_META[item.type].label.toLowerCase()} />
+              {/* A way back from the dead end (third look, 20): today's Ship shows the line alone, so this is an addition. */}
+              <Button variant="outlined" size="small" onClick={noop}>
+                {`Back to ${TYPE_META[item.type].tab}`}
+              </Button>
+            </>
+          )}
         </div>
       </div>
     )
@@ -473,9 +537,11 @@ export function ItemPage({ item, me = 'miky', state = 'ready', below }: { item: 
           </Centred>
         </ScrollArea>
       </div>
-      <div className="flex shrink-0 flex-col border-l border-border-default">
-        <CommentsColumn team={TEAM} about={item.title} comments={comments} />
-      </div>
+      {side.comments.shown && (
+        <div className="flex shrink-0 flex-col border-l border-border-default">
+          <CommentsColumn team={TEAM} about={item.title} comments={comments} />
+        </div>
+      )}
     </div>
   )
 }
@@ -484,7 +550,7 @@ export function ItemPage({ item, me = 'miky', state = 'ready', below }: { item: 
 const NOW_MS = Date.parse('2026-11-16T18:00:00Z')
 const TEAM_INITIATIVES = INITIATIVES.map((n, i) => ({ address: `30840:hq:${n.id}`, title: n.title, href: `#/initiative/${n.id}`, members: { faces: MEMBERS.slice(0, 3 - i), count: 3 - i }, at: NOW_MS / 1000 - (i + 1) * 3 * 3600 }))
 const TEAM_PROJECTS = [
-  { address: '30850:hq:p1', title: PROJECT, href: '#/project/p1', status: { value: 'in_progress', label: 'In Progress' }, person: { name: 'Miky', picture: CONCEPT_PEOPLE[0].picture }, progress: { done: 5, total: 8 }, at: NOW_MS / 1000 - 2 * 3600 },
+  { address: '30850:hq:p1', title: PROJECT, href: '#/project/p1', status: { value: 'in_progress', label: 'In Progress' }, person: { name: 'Miky', picture: CONCEPT_PEOPLE[0].picture }, progress: { done: 2, total: 7 }, at: NOW_MS / 1000 - 2 * 3600 },
   { address: '30850:hq:p2', title: 'Insights, Journal and Risks', href: '#/project/p2', status: { value: 'planned', label: 'Planned' }, person: { name: 'Claude', bot: true }, progress: { done: 2, total: 6 }, at: NOW_MS / 1000 - 26 * 3600 },
   { address: '30850:hq:p3', title: 'Activity indicator', href: '#/project/p3', status: { value: 'completed', label: 'Completed' }, person: { name: 'Miky', picture: CONCEPT_PEOPLE[0].picture }, progress: { done: 7, total: 7 }, at: NOW_MS / 1000 - 3 * 86400 },
 ]
@@ -555,9 +621,12 @@ export function InitiativePage({ id = 'ini1', start = 'insights' }: { id?: strin
  */
 function GatheredPage({ header, items, start, projects, openId }: { header: ReactNode; items: Item[]; start: 'projects' | ConceptTab; projects?: ReactNode; openId?: string }) {
   const [tab, setTab] = useState<string>(start)
+  // A dot until the tab is opened (third look, 16), as on the project page.
+  const [seen, setSeen] = useState<string[]>([start])
+  const goTab = (t: string) => (setTab(t), setSeen((s) => (s.includes(t) ? s : [...s, t])))
   const [open, setOpen] = useState<Item | undefined>(() => items.find((i) => i.id === openId))
   const onOpen = (i: Item) => setOpen((o) => (o?.id === i.id ? undefined : i))
-  const fresh = (t: ItemType) => items.some((i) => i.type === t && i.isNew)
+  const fresh = (t: ItemType, id: string) => !seen.includes(id) && items.some((i) => i.type === t && i.isNew)
   return (
     <ShowWhere.Provider value>
       <div className="flex min-h-0 flex-1 [contain:size]">
@@ -567,12 +636,12 @@ function GatheredPage({ header, items, start, projects, openId }: { header: Reac
             <Tabs
               tabs={[
                 { id: 'projects', label: 'Projects', unread: false },
-                { id: 'insights', label: 'Insights', unread: fresh('insight') },
-                { id: 'journal', label: 'Journal', unread: fresh('journal') },
-                { id: 'risks', label: TYPE_META.risk.tab, unread: fresh('risk') },
+                { id: 'insights', label: 'Insights', unread: fresh('insight', 'insights') },
+                { id: 'journal', label: 'Journal', unread: fresh('journal', 'journal') },
+                { id: 'risks', label: TYPE_META.risk.tab, unread: fresh('risk', 'risks') },
               ]}
               active={tab}
-              onChange={setTab}
+              onChange={goTab}
             />
           </div>
           <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="relative flex flex-col gap-6 px-6 pb-5">

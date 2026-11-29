@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom'
 import { ConversationCard, ConversationLayout } from '@estiva-app/ui'
 import { ConversationBox } from '@/components/conversations/ConversationBox'
 import { MarkAfterRows, MarkAsRows, MarkChip, MarkedNotice, TYPE_OF, drawsLine, type Mark, type MarkWord } from './MarkAs'
+import { CommentWords } from './PanelParts'
 import type { Person } from './fixtures'
 
 export interface StoryComment {
@@ -83,7 +84,8 @@ export function CommentsColumn({ comments, team, about, onOpenItem, startMenuOn 
             // Only a marked comment has rows there: an unmarked one's menu ends at its last row, with no line under it.
             {...(m && drawsLine(m) ? { menuAfter: <MarkAfterRows mark={m} refused={c.privateSource} onUnmark={() => setMarks((ms) => ({ ...ms, [c.id]: undefined }))} /> } : {})}
           >
-            {c.text}
+            {/* Words as the panel draws them: a named person is the kit's tag (third look, 25). */}
+            <CommentWords text={c.text} />
           </ConversationCard>
         </InHeader>
       ),

@@ -7,12 +7,12 @@
  *   most severe first (Miky, 16 Nov).
  */
 import { useState } from 'react'
-import { IconPlus, IconSparkles } from '@tabler/icons-react'
+import { IconApps, IconPlus, IconSparkles } from '@tabler/icons-react'
 import { AvatarGroup, Button, Card, Link, MetaText, Person } from '@estiva-app/ui'
 import { EdgeHeader } from './PanelParts'
 import { cn } from '@/lib/cn'
 import { ScrollArea } from '@/components/ui/ScrollArea'
-import { AcceptReject, ENDED, ItemTag, LIVE, NewDot, StatusOf, TitleDot, WhereChip, acceptedStatus } from './ItemParts'
+import { AcceptReject, ENDED, ItemTag, LIVE, NewDot, StatusOf, TitleDot, WhereChip, acceptedStatus, useAnswer } from './ItemParts'
 import { DecideDialog, InsightVisual, QuestionOptions, SeverityMark, needs, waited } from './ItemKinds'
 import { StatusLabel } from '@/components/ui/StatusLabel'
 import { statusOption, wordIcon, type Status } from './MarkAs'
@@ -36,7 +36,7 @@ const where = (item: Item) => (item.source ? `${item.source.app} · ${item.sourc
 
 /** One insight as a box: its category and when, the title, its picture or summary, then who sent it and where. */
 function InsightBox({ item, me, onOpen, selected }: { item: Item; me: string; onOpen?: () => void; selected?: boolean }) {
-  const [status, setStatus] = useState<Status>(item.status)
+  const [status, setStatus] = useAnswer(item)
   // A tool sends it: the tool is the face, its dashboard or inbox the place (the customer is in the quote itself).
   const fromTool = item.source?.app === 'PostHog' || item.source?.app === 'Intercom'
   const face = fromTool ? item.markedBy.name : (item.source?.author ?? item.markedBy).name
@@ -57,7 +57,15 @@ function InsightBox({ item, me, onOpen, selected }: { item: Item; me: string; on
         </span>
         {item.visual ? <InsightVisual visual={item.visual} /> : item.summary && <span className="line-clamp-3 text-body-2 text-text-secondary">{item.summary}</span>}
         <div className="mt-auto flex min-w-0 items-center gap-2 pt-1">
-          <Person name={face} size={16} {...((fromTool ? item.markedBy : (item.source?.author ?? item.markedBy)).bot ? { bot: true } : {})} />
+          {fromTool ? (
+            // A tool is not Claude (third look, 22): a plain app mark beside its name; the robot face stays Claude's.
+            <span className="flex shrink-0 items-center gap-1.5 text-body-2 text-text-primary">
+              <IconApps size={16} stroke={1.5} className="shrink-0 text-text-muted" />
+              {face}
+            </span>
+          ) : (
+            <Person name={face} size={16} {...((item.source?.author ?? item.markedBy).bot ? { bot: true } : {})} />
+          )}
           <span className="min-w-0 truncate">
             <MetaText tone="muted">{fromTool ? item.source?.place : where(item)}</MetaText>
           </span>
@@ -106,7 +114,7 @@ const TD = 'h-10 px-3 text-body-2'
 
 /** One risk as a row: Severity · Kind (Concern, Question or Blocker) · Title over its summary · Raised by · When · Status. */
 function RiskRow({ item, me, onOpen, selected, kind = true }: { item: Item; me: string; onOpen?: () => void; selected?: boolean; kind?: boolean }) {
-  const [status, setStatus] = useState<Status>(item.status)
+  const [status, setStatus] = useAnswer(item)
   const author = item.source?.author ?? item.markedBy
   return (
     <tr className={cn('relative border-b border-border-subtle last:border-b-0 hover:bg-bg-hover', selected && 'bg-bg-selected', ENDED.includes(status) && 'text-text-muted')}>
@@ -195,7 +203,7 @@ export function RiskTable({ items, order = 'recent', onOpen, openId, me = 'miky'
 
 /** A blocker: what stops, who has to act, for how long. Proposed ones ask for Accept first. */
 function BlockerRow({ item, me, onOpen, selected }: { item: Item; me: string; onOpen?: () => void; selected?: boolean }) {
-  const [status, setStatus] = useState<Status>(item.status)
+  const [status, setStatus] = useAnswer(item)
   return (
     <li className={cn('relative flex items-start gap-3 border-b border-border-subtle px-4 py-3 last:border-b-0 hover:bg-bg-hover', selected && 'bg-bg-selected')}>
       <span className="mt-0.5 flex text-error-default">{wordIcon('Blocker', 18)}</span>
@@ -220,8 +228,15 @@ function BlockerRow({ item, me, onOpen, selected }: { item: Item; me: string; on
         ) : (
           item.waitingOn && (
             <>
-              <span className="text-text-muted">Waiting on</span>
-              <Person name={item.waitingOn.name} size={16} />
+              {/* Signed in as the one it waits on, it says "you", as the Overview does (third look, 3). */}
+              {item.waitingOn.key === me ? (
+                <span className="text-text-muted">Waiting on you</span>
+              ) : (
+                <>
+                  <span className="text-text-muted">Waiting on</span>
+                  <Person name={item.waitingOn.name} size={16} />
+                </>
+              )}
               <span className="tabular-nums text-text-muted">· {waited(item.day)}</span>
             </>
           )
@@ -233,7 +248,7 @@ function BlockerRow({ item, me, onOpen, selected }: { item: Item; me: string; on
 
 /** An open question as a box: its options at a glance, and the talk about them, so a team can start deciding. */
 function QuestionBox({ item, me, onOpen, selected, onDecide, deciding = false }: { item: Item; me: string; onOpen?: () => void; selected?: boolean; onDecide?: (choice: number, why: string) => void; deciding?: boolean }) {
-  const [status, setStatus] = useState<Status>(item.status)
+  const [status, setStatus] = useAnswer(item)
   const [decide, setDecide] = useState(deciding)
   return (
     <Card fill="surface" hover="hairline" selected={selected} className="relative flex flex-col gap-3 p-4">

@@ -5,7 +5,7 @@
  * panel in Ship"): a section's header carries Jan's count, his trailing words and his one action.
  */
 import type { ComponentProps, ReactNode } from 'react'
-import { Card, SectionHeader, cn } from '@estiva-app/ui'
+import { Card, InlineChip, RichText, SectionHeader, cn, type RichTextRun } from '@estiva-app/ui'
 
 /**
  * Quiet words — a byline, a place, "As marked", "Not used yet": the caption size in the muted text colour, the third of
@@ -21,14 +21,14 @@ export function Quiet({ children, className }: { children: ReactNode; className?
  * the wrapper takes it back, so its title lines up with the panel's words. Ship's sections keep Jan's trailing words
  * ("last yesterday", "by Claude") and his one action (⇄ File under…), always shown, as his groups had them.
  */
-export function PanelSection({ title, count, trailing, action, children }: { title: string; count?: number; trailing?: string; action?: { tooltip: string; icon: ReactNode; onClick: () => void }; children: ReactNode }) {
+export function PanelSection({ title, count, trailing, action, children }: { title: string; count?: number; trailing?: ReactNode; action?: { tooltip: string; icon: ReactNode; onClick: () => void }; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
       <div className="-mx-2">
         <SectionHeader
           title={title}
           {...(count ? { count } : {})}
-          {...(trailing ? { trailing: <Quiet>{trailing}</Quiet> } : {})}
+          {...(trailing ? { trailing: typeof trailing === 'string' ? <Quiet>{trailing}</Quiet> : trailing } : {})}
           {...(action ? { actions: [action], showActions: 'always' as const } : {})}
           hover="none"
         />
@@ -68,4 +68,15 @@ export function HighlightNotice({ icon, title, children, action }: { icon: React
       {action && <span className="-my-0.5 flex shrink-0 items-center">{action}</span>}
     </Card>
   )
+}
+
+/**
+ * A comment's words as the kit draws them: its RichText, a person named in them the kit's person tag, inside the
+ * sentence. The panel's comments and the comments column draw them alike (third look, 25).
+ */
+export function CommentWords({ text }: { text: string }) {
+  const inline: RichTextRun[] = text.split(/(@(?:Miky|Katerina|Claude)\b)/).flatMap((part, i): RichTextRun[] =>
+    part ? [i % 2 ? { text: part, marks: [], reference: `person:${part.slice(1)}` } : { text: part, marks: [] }] : [],
+  )
+  return <RichText blocks={[{ type: 'paragraph', inline }]} renderReference={(reference) => <InlineChip tone="person">{`@${reference.slice('person:'.length)}`}</InlineChip>} />
 }

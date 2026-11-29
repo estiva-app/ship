@@ -58,11 +58,27 @@ export function InsightVisual({ visual }: { visual: Visual }) {
   const max = Math.max(...visual.points) * 1.1
   const n = visual.points.length
   const last = visual.points[n - 1]
-  const x = (i: number) => (visual.kind === 'bars' ? (i + 0.5) * (300 / n) : (i * 300) / (n - 1))
+  // A line puts each point at its date (third look, 23): 31 Oct is a quarter of the way from 26 Oct to 16 Nov, not half.
+  const span = visual.days ? visual.days[n - 1] : n - 1
+  const x = (i: number) => (visual.kind === 'bars' ? (i + 0.5) * (300 / n) : ((visual.days?.[i] ?? i) * 300) / span)
   const y = (v: number) => 100 - (v / max) * 100
+  // Each value written where it can be read (third look, 23): the first beside its date under the chart, the last in the
+  // head as "now", one between them just right of its point, under it at a dip and over it at a peak, clear of the line.
+  const unit = visual.unit ?? ''
+  const valueAt = (i: number) => {
+    const v = visual.points[i]
+    const dip = v < visual.points[i - 1] && v < visual.points[i + 1]
+    const place = dip ? 'translate-x-1.5 translate-y-1' : 'translate-x-1.5 -translate-y-[calc(100%+4px)]'
+    return (
+      <span key={i} className={cn('absolute whitespace-nowrap', place)} style={{ left: `${x(i) / 3}%`, top: `${y(v)}%` }}>
+        <Quiet className="tabular-nums text-text-secondary">{`${v}${unit}`}</Quiet>
+      </span>
+    )
+  }
   return (
     <div className="flex flex-col gap-1">
       <ChartHead range={visual.range} now={`${last}${visual.unit ?? ''} now`} />
+      <div className="relative">
       <svg viewBox="0 0 300 100" preserveAspectRatio="none" className="h-28 w-full text-accent-primary" aria-label={`${visual.range}: ${visual.points.join(', ')}`}>
         {visual.kind === 'bars'
           ? visual.points.map((v, i) => (
@@ -76,8 +92,15 @@ export function InsightVisual({ visual }: { visual: Visual }) {
           )}
         {visual.marker && <line x1={x(visual.marker.at) - (visual.kind === 'bars' ? 300 / n / 2 : 0)} x2={x(visual.marker.at) - (visual.kind === 'bars' ? 300 / n / 2 : 0)} y1={0} y2={100} stroke="currentColor" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" className="text-text-muted" />}
       </svg>
-      <ChartEnds labels={visual.labels} />
-      {visual.marker && <Quiet>┆ {visual.marker.label}</Quiet>}
+      {visual.kind === 'line' && visual.points.slice(1, -1).map((_, i) => valueAt(i + 1))}
+      </div>
+      <ChartEnds labels={visual.kind === 'line' ? [`${visual.labels[0]} · ${visual.points[0]}${unit}`, visual.labels[1]] : visual.labels} />
+      {/* The marker's name under its own line, not at the chart's left edge. */}
+      {visual.marker && (
+        <span style={visual.kind === 'line' ? { paddingLeft: `${x(visual.marker.at) / 3}%` } : undefined}>
+          <Quiet>┆ {visual.marker.label}</Quiet>
+        </span>
+      )}
     </div>
   )
 }

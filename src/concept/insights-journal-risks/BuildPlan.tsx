@@ -186,7 +186,8 @@ const rowOf = (i: PlanIssue, n: number): IssueRowData => ({
   status: i.status,
   assignee: { name: i.who },
   openedBy: { name: "Miky" },
-  at: 1794916000 - 86400 * n,
+  // Relative to now, as a live list is (third look, 7): a date over a week old prints month-first, 11/16/2026.
+  at: Math.floor(Date.now() / 1000) - 3600 * (2 + 20 * n),
 });
 const ORDER = MILESTONES.flatMap((m) => m.issues.map((i) => i.ref));
 
@@ -524,12 +525,15 @@ function FoundIn({ line, title = false }: { line: Line; title?: boolean }) {
     const from = line.filed.from;
     if (!from) return null;
     return (
-      <WithTooltip label={`Moved from ${from} · ${line.filed.as} filed by ${line.filed.by} · ${line.at}`} wrapperClassName="flex min-w-0">
+      <WithTooltip label={`Moved from ${from} · ${line.filed.as} filed by ${line.filed.by} · ${line.at}`} wrapperClassName="flex min-w-0 max-w-full">
         <span className="relative flex min-w-0 items-center gap-1">
           {/* ↪ marks a source, an issue here or another project (Miky, 18 Nov). */}
           <IconCornerDownRight size={14} stroke={1.5} className="shrink-0 text-text-muted" />
           {/* The row shows the project's key (Miky, 18 Nov), as a note shows its issue's; the box's header has room for the name. */}
-          <MetaText tone="muted">{title ? from : (line.filed.fromKey ?? from)}</MetaText>
+          {/* Its origin by name, not a bare project key that read like a cut word (third look, 27); hover gives it whole. */}
+          <span className="min-w-0 truncate">
+            <MetaText tone="muted">{title ? from : from.replace(/^[^:]+:\s*/, '')}</MetaText>
+          </span>
         </span>
       </WithTooltip>
     );
@@ -592,15 +596,16 @@ function ScopeRow({ line, selected, onOpen, onPlace }: { line: Line; selected: b
   return (
     <div className={cn("relative flex h-9 min-w-0 items-center gap-3 rounded-md px-3 transition-colors hover:bg-bg-hover", selected && "bg-bg-selected")}>
       {/* As wide as an issue row's key and status, so the titles share the issue titles' column (second look, 7). */}
-      <span className="flex w-[102px] shrink-0">
+      <span className="flex w-[102px] shrink-0 overflow-hidden pr-2">
         <FoundIn line={line} />
       </span>
+      {/* Every title on one edge (third look, 27): a filed issue's own key after its title, small and muted. */}
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <Key line={line} />
         <Link href="#" variant="plain" truncate cover onClick={(e) => (e.preventDefault(), onOpen())}>
           {line.title}
         </Link>
         <NewDot on={line.isNew} />
+        <Key line={line} />
       </span>
       <RecChip line={line} />
       <span className="relative flex">

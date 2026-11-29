@@ -8,7 +8,7 @@
  * its rows, no outlined card; what waits on you is the one notice look. Jan's words and content are unchanged.
  */
 import { useState, type ReactNode } from 'react'
-import { IconArrowsExchange, IconBox, IconLock, IconSparkles, IconUsers } from '@tabler/icons-react'
+import { IconArrowsExchange, IconBox, IconClockX, IconLock, IconPencil, IconReplace, IconSparkles, IconUsers } from '@tabler/icons-react'
 import { Avatar, Button, Link, LinkRow, MoveDialog, QuotedLine, type Linked, type LinkedKind, type MovePlace } from '@estiva-app/ui'
 import { AcceptReject } from './ItemParts'
 import { HighlightNotice, PanelSection, Quiet } from './PanelParts'
@@ -88,8 +88,14 @@ export function Readers({ item }: { item: Item }) {
 export function bylineOf(item: Item): string {
   const when = sourcesOf(item)[0]?.when ?? item.at
   const added = item.acceptedBy && item.status !== 'proposed' && item.acceptedBy.key !== item.markedBy.key ? ` · added by ${item.acceptedBy.name}` : ''
+  // Someone else's words, marked: both people, each with their part, as the list names who said it (third look, 2).
+  const author = item.source?.author
+  if (author && author.key !== item.markedBy.key) return `${author.name}’s ${item.source!.what} · marked by ${item.markedBy.name}, ${when}${added}`
   return item.word === 'Decision' ? `Written by ${item.markedBy.name}, ${when}${added}` : `Suggested by ${item.markedBy.name}, ${when}${added}`
 }
+
+/** The History entry that ended it — Superseded or Outdated — whose Undo the notice at the top carries (third look, 18). */
+export const endingOf = (item: Item) => (item.status === 'superseded' || item.status === 'outdated' ? item.history?.find((e) => /Superseded|Outdated/.test(e.what)) : undefined)
 
 /** When it comes up (it is loaded by relevance, 27 Nov), in the loop's words, as a value. */
 export const comesUp = (item: Item) => (item.mattersWhen ? `When ${lower(item.mattersWhen)}` : undefined)
@@ -113,10 +119,65 @@ export function Replaced({ item }: { item: Item }) {
 export function NeedsYou({ item }: { item: Item }) {
   const [change, setChange] = useState<'open' | 'undone'>('open')
   const [outdated, setOutdated] = useState<'open' | 'yes' | 'no'>('open')
+  const [ended, setEnded] = useState<'shown' | 'undone'>('shown')
+  const [seeNow, setSeeNow] = useState(false)
   const orphan = noSourceLeft(item) && personAccepted(item) && item.status !== 'outdated'
-  if (!item.changed && !orphan) return null
+  // Its state first, not at the end of History (third look, 17 and 18): what replaced it or made it Outdated, with Undo;
+  // a source whose words changed since it was marked, with See it now.
+  const ending = endingOf(item)
+  const edited = sourcesOf(item).find((s) => s.now && !s.gone)
+  if (!item.changed && !orphan && !ending && !edited) return null
   return (
     <div className="flex flex-col gap-2">
+      {ending &&
+        (ended === 'undone' ? (
+          <span className="flex items-center justify-between gap-3">
+            <Quiet>Undone: it is back as it was.</Quiet>
+            <Button variant="muted" size="small" onClick={() => setEnded('shown')}>
+              Redo
+            </Button>
+          </span>
+        ) : (
+          <HighlightNotice
+            icon={item.status === 'superseded' ? <IconReplace size={16} stroke={1.5} /> : <IconClockX size={16} stroke={1.5} />}
+            title={
+              item.status === 'superseded' && item.supersededBy ? (
+                <>
+                  Replaced by{' '}
+                  <Link href="#" onClick={stay}>
+                    {item.supersededBy}
+                  </Link>
+                </>
+              ) : (
+                <>
+                  {ending.by} <span className="text-body-2 text-text-secondary">{ending.what}</span>
+                </>
+              )
+            }
+            action={
+              <Button variant="outlined" size="small" onClick={() => setEnded('undone')}>
+                Undo
+              </Button>
+            }
+          >
+            <span className="text-caption text-text-muted">
+              {[ending.why, ending.why?.includes(ending.ago) ? undefined : ending.ago].filter(Boolean).join(' · ')}
+            </span>
+          </HighlightNotice>
+        ))}
+      {edited && (
+        <HighlightNotice
+          icon={<IconPencil size={16} stroke={1.5} />}
+          title={`The ${edited.what} changed since it was marked`}
+          action={
+            <Button variant="outlined" size="small" onClick={() => setSeeNow((v) => !v)}>
+              {seeNow ? 'Hide' : 'See it now'}
+            </Button>
+          }
+        >
+          <span className="text-caption text-text-muted">{seeNow ? `Now: “${edited.now}”` : `${edited.author.name} edited it in ${edited.app} · ${edited.place}`}</span>
+        </HighlightNotice>
+      )}
       {item.changed &&
         (change === 'undone' ? (
           <Quiet>Undone: it is back as it was.</Quiet>
@@ -237,7 +298,6 @@ export function Uses({ item, here }: { item: Item; here?: string }) {
               state: 'ready',
               linked: { id: u.what, kind: u.kind ?? 'message', noun: u.noun, title: u.what, href: '#', subtitle: u.where, authors: [{ name: u.by, bot: true }], updated: ago(u.days) },
             }}
-            preview
           />
         </li>
       ))}
@@ -246,9 +306,16 @@ export function Uses({ item, here }: { item: Item; here?: string }) {
   return (
     <PanelSection
       title="Used in"
-      {...(uses.length ? { trailing: `last ${ago(uses[0].days)}` } : {})}
-      // Filing it by hand is the section's one action, on Used in's own line (Miky, 27 Nov), so every row takes the whole width.
-      action={{ tooltip: 'File under…', icon: <IconArrowsExchange size={16} stroke={1.5} />, onClick: () => setMoving(true) }}
+      // Said whole, and its one action in words, not an icon whose name shows only on hover (third look, 29). Filing it by
+      // hand stays on Used in's own line (Miky, 27 Nov), so every row takes the whole width.
+      trailing={
+        <span className="flex items-center gap-2">
+          {uses.length > 0 && <Quiet>{`Last used ${ago(uses[0].days)}`}</Quiet>}
+          <Button variant="muted" size="small" leadingIcon={<IconArrowsExchange size={14} stroke={1.5} />} onClick={() => setMoving(true)}>
+            File under…
+          </Button>
+        </span>
+      }
     >
       <div className="flex flex-col gap-1.5">
         <Filing item={item} here={here} moving={moving} setMoving={setMoving} />
@@ -261,7 +328,8 @@ export function Uses({ item, here }: { item: Item; here?: string }) {
 interface Event { by: string; trust?: string; what: string; why?: string; ago: string; undo?: boolean }
 /** Everything that happened to it, newest first: changes, then who added it, then who marked it and why. */
 export function historyOf(item: Item): Event[] {
-  const events: Event[] = [...(item.history ?? [])]
+  const ending = endingOf(item)
+  const events: Event[] = (item.history ?? []).map((e) => (e === ending ? { ...e, undo: false } : e))
   if (item.changed) events.unshift({ by: item.changed.by, trust: 'Acts, with Undo', what: item.changed.what, why: item.changed.why, ago: item.changed.ago })
   const marked = { by: item.markedBy.name, what: !sourcesOf(item).length ? 'wrote it by hand, with no source' : item.markedBy.bot ? 'suggested it' : 'marked it', why: item.why, ago: sourcesOf(item)[0]?.when ?? item.at }
   const added = item.acceptedBy && item.status !== 'proposed' ? { by: item.acceptedBy.name, what: item.type === 'insight' ? 'added it' : 'accepted it', ago: item.at } : undefined
@@ -324,7 +392,7 @@ const FILES: Record<string, Linked> = {
     id: 'p', kind: 'project', title: PROJECT, href: '#', subtitle: TEAM,
     summary: 'Teams and Topics at the top of every app’s sidebar, and no Folders.',
     status: { value: 'started', options: [{ value: 'started', label: 'In progress', colour: 'blue' }] },
-    done: { done: 5, total: 8 },
+    done: { done: 2, total: 7 },
   },
   'Ship and Leaf sidebar match Peek': {
     id: 'i', kind: 'issue', key: 'TEA-12', title: 'Ship and Leaf sidebar match Peek', href: '#', subtitle: PROJECT,
@@ -356,7 +424,7 @@ function Filing({ item, here, moving, setMoving }: { item: Item; here?: string; 
       {/* The kit's row widget, as a list draws a file (Miky, 27 Nov); hovering it shows its card. Filing it by hand is
           the group's own action, in its header (Miky, 27 Nov), so the row takes the whole width. */}
       {file ? (
-        <LinkRow link={{ state: 'ready', linked: file }} preview />
+        <LinkRow link={{ state: 'ready', linked: file }} />
       ) : (
         <div className="flex items-center gap-2">
           <span className="flex w-4 shrink-0 justify-center text-text-muted">

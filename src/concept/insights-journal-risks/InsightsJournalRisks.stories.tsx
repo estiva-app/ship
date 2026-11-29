@@ -27,7 +27,7 @@ const SIDEBAR_INITIATIVES = INITIATIVES.map((n) => ({
 
 /**
  * Today's frame: who is signed in, with their face (Katerina's own stories sign her in); every face a photo (as in Peek
- * and Leaf); the sidebar's Desk, Initiatives and teams, the team's page lit under Teams; the kit's toasts, bottom-left.
+ * and Leaf); the sidebar's Desk, Initiatives and teams, the team's page lit under Teams, an Initiative's alone under Initiatives (one lit row, as today's Ship); the kit's toasts, bottom-left.
  */
 function Shell({ current = 'projects', initiative, team = false, me = 'Miky', children }: { current?: SidebarEntry; initiative?: string; team?: boolean; me?: 'Miky' | 'Katerina'; children: React.ReactNode }) {
   return (
@@ -39,7 +39,7 @@ function Shell({ current = 'projects', initiative, team = false, me = 'Miky', ch
           <AppShell
             logo="Estiva Ship"
             identity={<IdentityMenu me={{ name: me, picture: PICTURES[me] }} signedIn idBase="https://id.estiva.app" relayUrl="http://localhost:3000" onCopyKey={fn()} onSignOut={fn()} />}
-            nav={<ShipSidebar openIssues={18} activeProjects={SIDEBAR_PROJECTS.length} hrefFor={(entry) => `#/${entry}`} current={team ? { folderId: TEAM_ID } : { entry: current }} topics={SIDEBAR_INITIATIVES} desk openTopic={initiative} folders={TEAMS} yours={YOURS} />}
+            nav={<ShipSidebar openIssues={18} activeProjects={SIDEBAR_PROJECTS.length} hrefFor={(entry) => `#/${entry}`} current={team ? { folderId: TEAM_ID } : initiative ? undefined : { entry: current }} topics={SIDEBAR_INITIATIVES} desk openTopic={initiative} folders={TEAMS} yours={YOURS} />}
           >
             {children}
           </AppShell>
@@ -58,13 +58,13 @@ type Story = StoryObj<typeof meta>
 
 const item = (id: string) => ITEMS.find((i) => i.id === id)!
 
-/** Overview: Needs you above the document (the blocker waiting on you, the question for you to decide, what waits for you to accept), then one line of what is new. A marked paragraph (amber line, an Insight) beside one changed since your last visit (grey, dashed). A block's ⋯ has Mark as… */
+/** Overview: Needs you above the document (the blocker waiting on you, the question for you to decide, what waits for you to accept), A marked paragraph (amber wash, a bulb at its end, an Insight) opens it beside the page. A block's ⋯ has Mark as… */
 export const ProjectOverview: Story = { render: () => <Shell><ProjectPage start="overview" /></Shell> }
 /** Overview with the side Overview open beside it (Activity, History, Related) — to compare with What's new. */
 export const ProjectOverviewWithSidePanel: Story = { render: () => <Shell><ProjectPage start="overview" side="overview" /></Shell> }
 /** Issues as the plan of the build (Miky, 17 Nov): To triage as boxes; one two-line table per milestone, the one being built now raised, each issue's Claude Code session in its row (Open session, or Start session); Later and Not doing as two tabs last. Real data: "Topics: level up the topic experience" as on 9 Nov; the two sessions are imagined. */
 export const ProjectIssues: Story = { render: () => <Shell><ProjectPage start="issues" /></Shell> }
-/** Insights: a grid of boxes, filtered by category; new ones first with a dot, Accept / ✕ on them. */
+/** Insights: the category filter over both sections; Newly suggested with Add / ✕ (the toast says which, with Undo); then the grid of boxes. */
 export const ProjectInsights: Story = { render: () => <Shell><ProjectPage start="insights" /></Shell> }
 /** An Insight opened beside the list, as Peek opens a thread: the list stays in view. */
 export const ProjectInsightOpen: Story = { render: () => <Shell><ProjectPage start="insights" open="i3" /></Shell> }
@@ -116,7 +116,7 @@ export const IssueItemsLoading: Story = { render: () => <Shell current="issues">
 
 /** An Insight's page, Proposed, from Katerina's message in Peek (Miky marked it for her). */
 export const ItemInsightProposed: Story = { render: () => <Shell><ItemPage item={item('i1')} /></Shell> }
-/** An Insight, Accepted, whose message was edited since it was marked: "Edited since marked — show it now". */
+/** An Insight, Accepted, whose message changed since it was marked: a notice at the top says so, with See it now. */
 export const ItemInsightEditedSinceMarked: Story = { render: () => <Shell><ItemPage item={item('i3')} /></Shell> }
 /** An Insight, Outdated. */
 export const ItemInsightOutdated: Story = { render: () => <Shell><ItemPage item={item('i5')} /></Shell> }
@@ -159,7 +159,7 @@ export const DeskItemOpen: Story = { render: () => <Shell current="desk"><DeskPa
 export const ProjectInsightTwoSources: Story = { render: () => <Shell><ProjectPage start="insights" open="i1" /></Shell> }
 /** Seen from the team: the issue it is about shows as its row, and ⇄ in Used in files it by hand. */
 export const TeamInsightAboutAnIssue: Story = { render: () => <Shell team><TeamPage start="insights" open="i1" /></Shell> }
-/** A replaced Decision: "Replaced by" links the entry that replaced it, and its history can undo it. */
+/** A replaced Decision: a notice at the top links the entry that replaced it, with Undo; Details' Replaced by links it too. */
 export const ProjectDecisionReplacedOpen: Story = { render: () => <Shell><ProjectPage start="journal" open="j6" /></Shell> }
 /** An item's page loading. */
 export const ItemLoading: Story = { render: () => <Shell><ItemPage item={item('i1')} state="loading" /></Shell> }

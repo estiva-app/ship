@@ -173,7 +173,7 @@ export function LoopPage() {
               <ul aria-label="Checks">
                 {CHECKS.map((c) => (
                   <li key={c} className="flex items-center gap-2 border-b border-border-subtle px-4 py-2 last:border-b-0">
-                    <IconCircleCheck size={16} stroke={1.5} className="shrink-0 text-text-success" />
+                    <IconCircleCheck size={16} stroke={1.5} className="shrink-0 text-success-default" />
                     <span className="text-body-2 text-text-primary">{c}</span>
                   </li>
                 ))}
@@ -223,7 +223,7 @@ export function AgentClaim({ phase }: { phase: 'working' | 'wrote' | 'done' }) {
       <span className="flex items-center gap-2 text-body-2 text-text-primary">
         <IconTerminal2 size={14} stroke={1.5} className="shrink-0" />
         {phase === 'working' ? 'Claude is working on this' : 'Claude wrote back'}
-        <MetaText tone="muted">· claimed 2h ago</MetaText>
+        <MetaText tone="muted">{phase === 'working' ? '· claimed 2h ago' : '· 20m ago'}</MetaText>
         {phase === 'working' && (
           <span className="ml-auto">
             <Link href="#" variant="quiet" onClick={stay}>
@@ -244,7 +244,7 @@ export function AgentClaim({ phase }: { phase: 'working' | 'wrote' | 'done' }) {
           </Link>
           <Link href="#" variant="quiet" onClick={stay}>
             <IconHelpCircle size={12} stroke={1.5} className="mr-1 inline" />
-            A question for Miky
+            A question for you
           </Link>
         </span>
       )}
@@ -264,10 +264,10 @@ export interface Session {
   undo?: boolean
 }
 export const SESSIONS: Session[] = [
-  { id: 's1', who: 'Claude, started by Miky', on: 'TEA-12 Ship and Leaf sidebar match Peek', state: 'working', result: 'Working', ago: 'claimed 2h ago' },
-  { id: 's2', loop: true, who: 'The decision loop', on: 'after “Cross-app work is an Initiative; a team room is a Topic”', state: 'waiting', result: '3 changes proposed', ago: '10:12' },
-  { id: 's3', who: 'Claude, started by Miky', on: 'TEA-10 Leaf’s sidebar shows Teams', state: 'waiting', result: 'ship#610 open · an Update · a question for Miky', ago: 'yesterday' },
-  { id: 's4', loop: true, who: 'The dreaming loop', on: 'nightly', state: 'done', result: 'Merged 2 Insights', ago: 'today, 03:00', undo: true },
+  { id: 's1', who: 'Claude, started by Miky', on: 'TEA-12 Ship and Leaf sidebar match Peek', state: 'working', result: 'Working', ago: '2h ago' },
+  { id: 's2', loop: true, who: 'The decision loop', on: 'after “Cross-app work is an Initiative; a team room is a Topic”', state: 'waiting', result: '3 changes proposed', ago: '8h ago' },
+  { id: 's3', who: 'Claude, started by Miky', on: 'TEA-10 Leaf’s sidebar shows Teams', state: 'waiting', result: 'ship#610 open · an Update · a question for you', ago: '1d ago' },
+  { id: 's4', loop: true, who: 'The dreaming loop', on: 'nightly', state: 'done', result: 'Merged 2 Insights', ago: '15h ago', undo: true },
   { id: 's5', who: 'Claude, started by Katerina', on: 'no issue', state: 'done', result: 'Checked Universal Navigation against the Journal', ago: '2d ago' },
   { id: 's6', loop: true, who: 'Leaf’s review loop', on: 'Universal Navigation brainstorm', state: 'done', result: 'Found nothing to change', ago: '6d ago' },
 ]

@@ -13,11 +13,12 @@
  */
 import { useState, type ReactNode } from 'react'
 import { IconBox, IconNote, IconSparkles, IconTarget, IconTerminal2 } from '@tabler/icons-react'
-import { AvatarGroup, Button, Card, Link, LinkRow, MetaText, PageHeader, Select, Tabs, type Linked } from '@estiva-app/ui'
-import { EdgeHeader } from './PanelParts'
+import { AvatarGroup, Button, Card, Link, LinkRow, MetaText, PageHeader, ProgressRing, Select, Tabs, type Linked } from '@estiva-app/ui'
+import { EdgeHeader, Quiet } from './PanelParts'
 import { ScrollArea } from '@/components/ui/ScrollArea'
+import { cn } from '@/lib/cn'
 import { TYPE_META, wordIcon } from './MarkAs'
-import { ENDED } from './ItemParts'
+import { ENDED, ItemTag } from './ItemParts'
 import { SeverityMark, needs, waited } from './ItemKinds'
 import { ItemPanel } from './ItemPanel'
 import { noSourceLeft } from './Memory'
@@ -37,7 +38,7 @@ const PROJECTS: Linked[] = [
     title: PROJECT,
     href: '#',
     subtitle: 'Estiva HQ',
-    done: { done: 5, total: 8 },
+    done: { done: 2, total: 7 },
   },
   {
     id: 'p2',
@@ -175,7 +176,7 @@ function DecisionCard({ item, project, onDecide, onLater, onOpen }: { item: Item
 }
 
 /** One row of Needs you: what it is, why it waits on you and in which project, and its one action. */
-function NeedRow({ row, onOpen, bare = false }: { row: Row; onOpen: (i: Item) => void; bare?: boolean }) {
+function NeedRow({ row, onOpen, bare = false, selected = false }: { row: Row; onOpen: (i: Item) => void; bare?: boolean; selected?: boolean }) {
   const icon =
     row.kind === 'session' ? (
       row.loop ? (
@@ -192,7 +193,8 @@ function NeedRow({ row, onOpen, bare = false }: { row: Row; onOpen: (i: Item) =>
     )
   const title = row.kind === 'item' ? row.item.title : row.title
   return (
-    <li className="relative flex items-center gap-3 border-b border-border-subtle px-4 py-2.5 last:border-b-0">
+    // The open row lit with the selected fill, as the open card is on Insights (third look, 13).
+    <li className={cn('relative flex items-center gap-3 border-b border-border-subtle px-4 py-2.5 last:border-b-0', selected && 'bg-bg-selected')}>
       <span className="flex w-4 shrink-0 justify-center text-text-muted">{icon}</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <Link href="#" variant="quiet" truncate cover onClick={(e) => (stay(e), row.kind === 'item' && onOpen(row.item))}>
@@ -264,9 +266,20 @@ function ProjectPicture({ project, all }: { project: Linked; all: Item[] }) {
     },
   ]
   return (
-    <Card fill="none" className="flex flex-col gap-1 p-1">
-      <LinkRow link={{ state: 'ready', linked: project }} preview />
-      <ul className="flex flex-col px-2 pb-1.5 pt-1" aria-label={`${project.title} at a glance`}>
+    // One frame: the project's name is the card's own heading, as the feed draws it (third look, 24), not a box inside it.
+    <Card fill="none" className="flex flex-col gap-2 px-1 pb-1.5 pt-3">
+      <span className="flex min-w-0 items-center gap-2 px-3">
+        <span className="flex shrink-0 text-text-muted">
+          <IconBox size={16} stroke={1.5} />
+        </span>
+        <span className="min-w-0 flex-1 truncate">
+          <Link href={project.href} variant="quiet" onClick={stay}>
+            <span className="text-body-2-strong text-text-primary">{project.title}</span>
+          </Link>
+        </span>
+        {project.done && <ProgressRing done={project.done.done} total={project.done.total} />}
+      </span>
+      <ul className="flex flex-col px-2" aria-label={`${project.title} at a glance`}>
         {lines.map((l) => (
           <li key={l.label} className="flex items-center gap-2 py-1">
             <span className="flex w-4 shrink-0 justify-center text-text-muted">{l.icon}</span>
@@ -375,19 +388,24 @@ function ProjectInFeed({ group, all, onOpen }: { group: FeedGroup; all: Item[]; 
           <ul aria-label={`What happened in ${group.title}`} className="flex flex-col gap-3 px-3 pt-1">
             {recent.map((i) => (
               <li key={i.id} className="relative flex gap-3">
-                <span className={`mt-0.5 flex w-4 shrink-0 justify-center ${TYPE_META[i.type].text}`}>
-                  {i.word === 'Question' || i.word === 'Blocker' ? wordIcon(i.word, 16) : TYPE_META[i.type].icon(16)}
-                </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <Link href="#" variant="quiet" cover onClick={(e) => (stay(e), onOpen(i))}>
                     <span className="font-medium text-text-primary">{i.title}</span>
                   </Link>
                   {i.summary && <span className="line-clamp-2 text-body-2 text-text-secondary">{i.summary}</span>}
-                  <MetaText tone="muted">
-                    {[i.status === 'proposed' ? `Suggested ${i.word}` : i.word, !one && (projectOf(i) ?? (i.about?.kind === 'initiative' ? 'The Initiative' : undefined)), i.markedBy.name, i.at, i.isNew && 'new']
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </MetaText>
+                  {/* The word as the small chip, as everywhere (third look, 26); a place named by its name (third look, 31). */}
+                  <span className="flex min-w-0 items-center gap-2 pt-0.5">
+                    <span className="flex shrink-0">
+                      <ItemTag item={i} />
+                    </span>
+                    <span className="min-w-0 truncate">
+                      <MetaText tone="muted">
+                        {[i.status === 'proposed' && 'Suggested', !one && (projectOf(i) ?? (i.about?.kind === 'initiative' ? i.about.title : undefined)), i.markedBy.name, i.at, i.isNew && 'new']
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </MetaText>
+                    </span>
+                  </span>
                 </span>
               </li>
             ))}
@@ -445,10 +463,11 @@ export function DeskPage({ open: open0, filter: filter0 = '', variant = 'inbox',
     <section aria-label={title} className="flex flex-col gap-3">
       <EdgeHeader title={title} count={all.length} />
       {decided && (
+        // The line wraps inside its box, Undo at its end (third look, 11): it once ran out under the project card.
         <Card fill="inset" className="flex items-center justify-between gap-3 px-4 py-2.5">
-          <MetaText tone="muted">
+          <Quiet className="min-w-0 flex-1">
             Decided {decided.chosen} on “{decided.title}”. It is in the Journal.
-          </MetaText>
+          </Quiet>
           <Button variant="muted" size="small" onClick={() => setDecided(undefined)}>
             Undo
           </Button>
@@ -459,7 +478,7 @@ export function DeskPage({ open: open0, filter: filter0 = '', variant = 'inbox',
         <Card fill="none" clip>
           <ul aria-label="Also waiting on you">
             {rows.map((r) => (
-              <NeedRow key={r.kind === 'item' ? r.item.id : r.id} row={r} onOpen={setOpen} />
+              <NeedRow key={r.kind === 'item' ? r.item.id : r.id} row={r} onOpen={setOpen} selected={r.kind === 'item' && r.item.id === open?.id} />
             ))}
           </ul>
         </Card>
@@ -498,7 +517,7 @@ export function DeskPage({ open: open0, filter: filter0 = '', variant = 'inbox',
           <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="relative flex flex-col px-6 pb-6 pt-2">
             {/* What waits on you, once, across everything (Miky chose it on top of the feed, 27 Nov); then the feed. */}
             <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6">
-              {needsSection('Waiting on you')}
+              {needsSection('Needs you')}
               <section aria-label="Feed" className="flex flex-col gap-3">
                 <span className="flex items-center justify-between gap-3">
                   <EdgeHeader title="What happened" hover="none" />
@@ -524,18 +543,27 @@ export function DeskPage({ open: open0, filter: filter0 = '', variant = 'inbox',
                   <EdgeHeader title="New since your last visit" count={fresh.length} />
                   <ul className="flex flex-col">
                     {fresh.map((i) => (
-                      <li key={i.id} className="relative flex items-center gap-3 rounded-md px-2 py-1.5">
-                        <span className={`flex w-4 shrink-0 justify-center ${TYPE_META[i.type].text}`}>
-                          {i.word === 'Question' || i.word === 'Blocker' ? wordIcon(i.word, 14) : TYPE_META[i.type].icon(14)}
+                      // The word as the small chip, as everywhere (Katerina, 29 Nov); the title keeps its room and the
+                      // project's name gives way first, gone when one project is chosen (third look, 26).
+                      <li key={i.id} className="relative flex items-center gap-2 rounded-md px-2 py-1.5">
+                        <span className="flex shrink-0">
+                          <ItemTag item={i} />
                         </span>
-                        <span className="min-w-0 flex-1 truncate">
+                        <span className="min-w-0 shrink truncate">
                           <Link href="#" variant="quiet" cover onClick={(e) => (stay(e), setOpen(i))}>
                             {i.title}
                           </Link>
                         </span>
-                        <MetaText tone="muted">
-                          {i.word} · {projectOf(i) ?? 'Estiva HQ'} · {i.at}
-                        </MetaText>
+                        <span className="ml-auto flex min-w-0 max-w-[45%] shrink-[2] items-center gap-1 pl-2">
+                          {!filter && (
+                            <span className="min-w-0 truncate">
+                              <MetaText tone="muted">{projectOf(i) ?? 'Estiva HQ'}</MetaText>
+                            </span>
+                          )}
+                          <span className="shrink-0">
+                            <MetaText tone="muted">{filter ? i.at : `· ${i.at}`}</MetaText>
+                          </span>
+                        </span>
                       </li>
                     ))}
                   </ul>

@@ -17,6 +17,20 @@ import { PanelSection, Quiet } from './PanelParts'
 /** True on a page that gathers items from many places (a team, an Initiative): each item then says where it lives. */
 export const ShowWhere = createContext(false)
 
+/**
+ * What an answer does past its own card (third look, 9 and 10): the tab that holds the list moves the item to where it
+ * now belongs and says so in the kit's toast, bottom-left, with Undo, as Peek does. Without a tab around it, a card
+ * keeps its answer to itself.
+ */
+export const Answered = createContext<((item: Item, status: Status) => void) | undefined>(undefined)
+
+/** A card's status and how to change it: the tab's, when a tab holds the list; else the card's own. */
+export function useAnswer(item: Item): [Status, (status: Status) => void] {
+  const answered = useContext(Answered)
+  const [own, setOwn] = useState<Status>(item.status)
+  return answered ? [item.status, (s) => answered(item, s)] : [own, setOwn]
+}
+
 const WHERE_ICON = { issue: IconCircleDot, project: IconBox, initiative: IconTarget }
 
 /**
@@ -93,7 +107,7 @@ const authorOf = (item: Item) => item.source?.author ?? item.markedBy
  * Accept and ✕ at the header's end while Proposed. The same entry in all three tabs and on the issue page.
  */
 export function ItemEntry({ item, me = 'miky', onOpen, selected }: { item: Item; me?: string; onOpen?: () => void; selected?: boolean }) {
-  const [status, setStatus] = useState<Status>(item.status)
+  const [status, setStatus] = useAnswer(item)
   const proposed = status === 'proposed'
   // A Decision naming someone else waits for them (Decided, 16 Nov).
   const waitingOn = proposed && item.decidedBy && item.decidedBy.key !== me ? item.decidedBy.name : undefined
@@ -317,7 +331,8 @@ export function filterItems(items: Item[], filter: string) {
 export type ListState = 'ready' | 'loading' | 'error' | 'empty'
 export function ListStateView({ state, type, children }: { state: ListState; type: ItemType; children: ReactNode }) {
   if (state === 'loading') return <SkeletonList rows={4} />
-  if (state === 'error') return <EmptyState scope="section" message={`Couldn’t load the ${TYPE_META[type].plural.toLowerCase()}. Try again.`} />
+  // The way out it names, as the kit's button at the line's end (third look, 19).
+  if (state === 'error') return <EmptyState scope="section" message={`Couldn’t load the ${TYPE_META[type].plural.toLowerCase()}.`} action={{ label: 'Try again', onClick: () => undefined }} />
   if (state === 'empty')
     return (
       <EmptyState

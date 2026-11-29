@@ -8,37 +8,49 @@
  * kit's labelled divider, each the kit's reply card; a comment box at the foot, 12px in. Jan's content, unchanged.
  */
 import { IconX } from '@tabler/icons-react'
-import { Divider, IconButton, InlineChip, Panel, ReplyCard, RichText, type RichTextRun } from '@estiva-app/ui'
+import { Divider, IconButton, Panel, ReplyCard } from '@estiva-app/ui'
 import { CommentBox } from '@estiva-app/ui/editor'
 import { ItemContent, ItemFields, ItemWords, fromTool } from './ItemDetail'
 import { MarkChip } from './MarkAs'
-import { Quiet } from './PanelParts'
+import { CommentWords, Quiet } from './PanelParts'
 import { SeverityMark } from './ItemKinds'
 import { CLAUDE, KATERINA, MIKY, type Item, type Person } from './fixtures'
 
 export { ItemFields } from './ItemDetail'
 
-/** Each item's conversation, in its own words: a Question's is about its options; a tool's insight has none yet. */
-export const commentsOn = (item: Item): { id: string; author: Person; time: string; text: string }[] => {
-  if (fromTool(item) || item.layer === 'personal') return []
-  if (item.word === 'Question' && item.options)
-    return [
-      { id: 'q1', author: KATERINA, time: '2h ago', text: 'C keeps files where people already look for them. I’d start there.' },
-      { id: 'q2', author: MIKY, time: '1h ago', text: 'B reads better for Bugs: Engineering leads it, everyone reads it.' },
-    ]
-  if (item.word === 'Blocker') return [{ id: 'q1', author: CLAUDE, time: '1d ago', text: 'Still blocked: I can’t add Katerina to Design until this is done.' }]
-  if (item.word === 'Update') return [{ id: 'q1', author: KATERINA, time: '3h ago', text: 'Ship feels so much faster this week.' }]
-  if (item.type === 'journal') return [{ id: 'q1', author: KATERINA, time: '20m ago', text: '@Miky why not keep Folders under each team, folded?' }]
-  return [{ id: 'q1', author: KATERINA, time: '20m ago', text: 'Agreed, I hit this again today.' }]
+/**
+ * Each item's own conversation (third look, 4: one comment repeated under seven items read as copied, and agreed with a
+ * Rejected one): a few words that fit what the item says and where it stands; none on a tool's insight or a personal one.
+ */
+const TALK: Record<string, { id: string; author: Person; time: string; text: string }[]> = {
+  i1: [{ id: 'c1', author: KATERINA, time: '20m ago', text: 'Agreed, I hit this again today.' }],
+  i2: [{ id: 'c1', author: KATERINA, time: '1d ago', text: 'Same for me on the first day: the three sidebars felt like three apps.' }],
+  i3: [{ id: 'c1', author: MIKY, time: '3d ago', text: 'Muting an issue would cover most of it. Worth a Question?' }],
+  i4: [{ id: 'c1', author: KATERINA, time: '2h ago', text: 'Search in Peek still misses Leaf pages for me.' }],
+  i5: [{ id: 'c1', author: MIKY, time: '10 Nov', text: 'Main and All answered this, so it can stay Outdated.' }],
+  i6: [{ id: 'c1', author: MIKY, time: '13 Oct', text: 'Measuring on my workspace from now on.' }],
+  j0: [{ id: 'c1', author: KATERINA, time: '3h ago', text: 'Ship feels so much faster this week.' }],
+  j1: [{ id: 'c1', author: KATERINA, time: '20m ago', text: '@Miky why not keep Folders under each team, folded?' }],
+  j2: [{ id: 'c1', author: KATERINA, time: '1d ago', text: 'Initiative reads well in all three apps.' }],
+  j3: [{ id: 'c1', author: MIKY, time: '10 Nov', text: 'Main is where a new topic opens now.' }],
+  j4: [{ id: 'c1', author: KATERINA, time: '4 Nov', text: 'Checked Leaf too: the same order as Peek.' }],
+  j5: [{ id: 'c1', author: MIKY, time: '2 Nov', text: 'Code names keep folder; every word a person reads says team.' }],
+  j6: [{ id: 'c1', author: KATERINA, time: '10 Nov', text: 'Kept for the history: @Miky replaced it with Main and All.' }],
+  r1: [{ id: 'c1', author: KATERINA, time: '12 Nov', text: 'I’ll answer on the prototype.' }],
+  r2: [{ id: 'c1', author: KATERINA, time: '1h ago', text: 'Let’s list what counts as new first.' }],
+  r3: [
+    { id: 'q1', author: KATERINA, time: '2h ago', text: 'C keeps files where people already look for them. I’d start there.' },
+    { id: 'q2', author: MIKY, time: '1h ago', text: 'B reads better for Bugs: Engineering leads it, everyone reads it.' },
+  ],
+  r4: [{ id: 'c1', author: KATERINA, time: '4 Nov', text: 'Teams answered it, so it’s resolved.' }],
+  r5: [{ id: 'c1', author: MIKY, time: '14 Oct', text: 'Fine for now; we’ll look again once Initiatives land.' }],
+  r6: [{ id: 'q1', author: CLAUDE, time: '1d ago', text: 'Still blocked: I can’t add Katerina to Design until this is done.' }],
+  r7: [{ id: 'c1', author: CLAUDE, time: '16 Nov', text: 'The previews ask for a sign-in; a link with a token would let me read them.' }],
+  r8: [{ id: 'c1', author: MIKY, time: '5h ago', text: 'Peek does B today. Worth trying A on the prototype.' }],
+  r9: [{ id: 'c1', author: CLAUDE, time: '16 Nov', text: 'I lean A: a Blocker only works if every app reads it.' }],
+  h1: [{ id: 'c1', author: MIKY, time: '16 Nov', text: 'Adding a Load cost line to the build issue template.' }],
 }
-
-/** A comment's words as the kit draws them: its RichText, a person named in them the kit's person tag, inside the sentence. */
-function Words({ text }: { text: string }) {
-  const inline: RichTextRun[] = text.split(/(@(?:Miky|Katerina|Claude)\b)/).flatMap((part, i): RichTextRun[] =>
-    part ? [i % 2 ? { text: part, marks: [], reference: `person:${part.slice(1)}` } : { text: part, marks: [] }] : [],
-  )
-  return <RichText blocks={[{ type: 'paragraph', inline }]} renderReference={(reference) => <InlineChip tone="person">{`@${reference.slice('person:'.length)}`}</InlineChip>} />
-}
+export const commentsOn = (item: Item): { id: string; author: Person; time: string; text: string }[] => (fromTool(item) || item.layer === 'personal' ? [] : (TALK[item.id] ?? []))
 
 /** The item in the column beside the page: what it is, the whole item, its comments and a box for one more. */
 export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding }: { item: Item; me?: string; here?: string; onClose: () => void; onDecide?: (choice: number, why: string) => void; deciding?: boolean }) {
@@ -80,7 +92,7 @@ export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding
           {talk.length ? (
             talk.map((c) => (
               <ReplyCard key={c.id} id={c.id} author={{ name: c.author.name, ...(c.author.bot ? { bot: true } : {}) }} time={c.time} readOnly>
-                <Words text={c.text} />
+                <CommentWords text={c.text} />
               </ReplyCard>
             ))
           ) : (

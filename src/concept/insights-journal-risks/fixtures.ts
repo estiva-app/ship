@@ -46,7 +46,7 @@ export const CATEGORIES: Category[] = ['Customer', 'Product', 'Technical', 'Proc
 /** An insight's own picture, sent by the tool it came from: PostHog's number, bars or line; a support desk's quote. */
 export type Visual =
   | { kind: 'number'; range: string; value: string; change: string; up: boolean; good?: boolean }
-  | { kind: 'bars' | 'line'; range: string; points: number[]; labels: [string, string]; unit?: string; marker?: { at: number; label: string } }
+  | { kind: 'bars' | 'line'; range: string; points: number[]; labels: [string, string]; unit?: string; marker?: { at: number; label: string }; /** Each point's day from the first, so a line puts it where its date falls. */ days?: number[] }
   | { kind: 'quote'; quote: string; customer: string; company: string }
 
 /** A Risk's severity (Miky, 16 Nov), most severe first; none yet right after Mark as…. */
@@ -235,7 +235,7 @@ export const ITEMS: Item[] = [
     title: 'Weekly Plans is growing again: 59 MB',
     summary: 'A page still downloads every edit ever made to it: 79 MB on 26 Oct, 43 MB at the end of October, 59 MB today.',
     markedBy: POSTHOG,
-    visual: { kind: 'line', range: '26 Oct – 16 Nov', points: [79, 43, 59], labels: ['26 Oct', '16 Nov'], unit: ' MB', marker: { at: 1, label: 'End of October' } },
+    visual: { kind: 'line', range: '26 Oct – 16 Nov', points: [79, 43, 59], days: [0, 5, 21], labels: ['26 Oct', '16 Nov'], unit: ' MB', marker: { at: 1, label: 'End of October' } },
     source: { app: 'PostHog', what: 'chart', place: 'Speed dashboard', author: POSTHOG, quote: 'Bytes to open the Weekly Plans page: 79 MB, 43 MB, 59 MB.' },
   },
   {
