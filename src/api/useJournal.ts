@@ -150,21 +150,24 @@ export function useJournal(abouts: readonly string[] | null): JournalRead {
   const key = abouts ? [...abouts].sort().join(',') : ''
   const list = useMemo(() => (key ? key.split(',') : []), [key])
   const [read, setRead] = useState<{ key: string; read: JournalRead }>()
+  // Each read is numbered: an older one that answers after a newer one is dropped, never drawn over it.
+  const latest = useRef(0)
   const load = useCallback(() => {
-    if (!key || !signedIn()) return
-    let live = true
+    if (!key) return
+    if (!signedIn()) {
+      setRead({ key, read: { state: 'error' } })
+      return
+    }
+    const n = ++latest.current
     readJournal(list)
       .then((entries) => {
-        if (live) setRead({ key, read: { state: 'ready', entries } })
+        if (n === latest.current) setRead({ key, read: { state: 'ready', entries } })
       })
       .catch((error: unknown) => {
         console.warn('[journal] could not read the entries', error)
         // A failed refresh keeps what the last read showed.
-        if (live) setRead((held) => (held?.key === key && held.read.state === 'ready' ? held : { key, read: { state: 'error' } }))
+        if (n === latest.current) setRead((held) => (held?.key === key && held.read.state === 'ready' ? held : { key, read: { state: 'error' } }))
       })
-    return () => {
-      live = false
-    }
   }, [key, list])
   useEffect(() => load(), [load])
   useRefresh(() => {

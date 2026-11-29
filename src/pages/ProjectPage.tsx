@@ -693,8 +693,12 @@ export function ProjectPage({
   // steps 4c and 4d; Katerina, 2 November).
   const side = useSideColumn()
   // The Journal (THE-28): the entries about this project and its issues, read once the page has drawn; the tab's dot
-  // and each entry's are what is new to you since your first look at it.
-  const journalAbouts = useMemo(() => (project ? [project.id, ...listed.map((issue) => issue.id)] : null), [project, listed])
+  // and each entry's are what is new to you since your first look at it. Every issue of the project, archived ones
+  // included: a done issue is archived after two weeks, and what was decided about it stays in the Journal.
+  const journalAbouts = useMemo(
+    () => (project ? [project.id, ...state.issues.filter((issue) => issue.projectAddr === project.addr).map((issue) => issue.id)] : null),
+    [project, state.issues],
+  )
   const journal = useJournal(journalAbouts)
   const isNewEntry = useJournalNew(project?.id, tab === 'journal' && journal.state === 'ready')
   const [openEntry, setOpenEntry] = useState<string>()

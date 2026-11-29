@@ -105,7 +105,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   // The Journal entries about this issue (THE-28), read once the page has drawn, so its text and comment box never wait.
   const journalAbouts = useMemo(() => (issue ? [issue.id] : null), [issue])
   const journal = useJournal(journalAbouts)
-  const isNewEntry = useJournalNew(issue?.id, journal.state === 'ready' && journal.entries.length > 0)
+  // The first look is the page's own, entries or none, so the first entry recorded about this issue is new here too.
+  const isNewEntry = useJournalNew(issue?.id, journal.state === 'ready')
   const [openEntry, setOpenEntry] = useState<string>()
   const entry = journal.state === 'ready' ? journal.entries.find((e) => e.address === openEntry) : undefined
   const commentsShown = side.comments.shown
