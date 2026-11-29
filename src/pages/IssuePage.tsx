@@ -35,7 +35,7 @@ import { useReopenHeld } from '@/auth/heldTyping'
 import { useUnfinished } from './creating'
 import { useJournal, useJournalNew } from '@/api/useJournal'
 import { IssueJournal } from '@/components/JournalList'
-import { JournalEntryColumn } from './JournalEntryColumn'
+import { JournalEntryColumn } from '@/components/JournalEntryColumn'
 
 /**
  * One issue from the fold, as the old app's issueView: the trail (its

@@ -12,8 +12,8 @@ import { ThreadList } from '@/components/conversations/ThreadList'
 import { ShipRichText } from '@/components/ui/ShipRichText'
 import { ago, day } from '@/lib/time'
 import { useMarkRead } from '@/lib/useMarkRead'
-import type { Say } from './act'
-import { useTopicConversation } from './topicConversation'
+import type { Say } from '@/pages/act'
+import { useTopicConversation } from '@/pages/topicConversation'
 
 const STATUS: Record<string, { label: string; colour: 'neutral' | 'green' | 'muted' }> = {
   proposed: { label: 'Proposed', colour: 'neutral' },
