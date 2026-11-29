@@ -77,6 +77,9 @@ import { go, href, type ProjectTab, type ProjectView as ProjectViewName } from '
 import { act, actInField, answerOf, deleteAnswer, sayOnceLeft, type Say } from './act'
 import { editedFor, historyFor, withChangesOf } from './history'
 import { useSideColumn } from './sideColumn'
+import { useJournal, useJournalNew } from '@/api/useJournal'
+import { ProjectJournal } from '@/components/JournalList'
+import { JournalEntryColumn } from './JournalEntryColumn'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
 import { hrefForIssue, rowFor } from './IssuesPage'
 import { MoveProject } from '@/components/MoveProject'
@@ -689,6 +692,13 @@ export function ProjectPage({
   // The column beside the page: the comments, on both tabs until the person hides them or shows the Overview (ONE-6,
   // steps 4c and 4d; Katerina, 2 November).
   const side = useSideColumn()
+  // The Journal (THE-28): the entries about this project and its issues, read once the page has drawn; the tab's dot
+  // and each entry's are what is new to you since your first look at it.
+  const journalAbouts = useMemo(() => (project ? [project.id, ...listed.map((issue) => issue.id)] : null), [project, listed])
+  const journal = useJournal(journalAbouts)
+  const isNewEntry = useJournalNew(project?.id, tab === 'journal' && journal.state === 'ready')
+  const [openEntry, setOpenEntry] = useState<string>()
+  const entry = journal.state === 'ready' ? journal.entries.find((e) => e.address === openEntry) : undefined
   const commentsShown = side.comments.shown
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
@@ -887,6 +897,9 @@ export function ProjectPage({
         onTab={(next) => go({ name: 'project', d: project.id, slug: project.title, view, tab: next })}
         comments={side.comments}
         overview={side.overview}
+        journal={<ProjectJournal read={journal} isNew={isNewEntry} openAddress={openEntry} onOpen={(e) => setOpenEntry((open) => (open === e.address ? undefined : e.address))} nameOf={directory.nameOf} pictureOf={(key) => directory.personOf(key)?.picture} />}
+        journalNew={journal.state === 'ready' && journal.entries.some(isNewEntry)}
+        entryColumn={entry && tab === 'journal' ? <JournalEntryColumn entry={entry} state={state} directory={directory} say={say} refresh={refresh} onClose={() => setOpenEntry(undefined)} /> : undefined}
         view={view}
         onView={(next) => go({ name: 'project', d: project.id, slug: project.title, view: next, tab })}
         issues={issues}
