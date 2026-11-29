@@ -99,6 +99,15 @@ function needsYou(all: Item[]): Row[] {
         action: 'Review',
         project,
       })
+    // PROPOSED (29 Nov): two items that disagree, once, from the side a person accepted; settled in its panel.
+    else if (i.disagrees && all.some((o) => o.id === i.disagrees?.with))
+      rows.push({
+        kind: 'item',
+        item: i,
+        why: `Disagrees with “${all.find((o) => o.id === i.disagrees?.with)?.title}” · ${i.disagrees.by.replace(/^The /, 'the ')} ${i.disagrees.ago}`,
+        action: 'Settle',
+        project,
+      })
     else if (noSourceLeft(i))
       rows.push({
         kind: 'item',

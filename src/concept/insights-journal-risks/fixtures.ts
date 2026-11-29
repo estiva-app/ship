@@ -101,6 +101,12 @@ export interface Item {
   /** The entry that replaced this one, and the one this replaced: linked both ways (27 Nov brainstorm). */
   supersededBy?: string
   replaces?: string
+  /**
+   * PROPOSED, not decided (agent-memory research, 29 Nov; no record): this item and another (`with`, its id) can't both
+   * be true, and neither is plainly the later correction of the other, so neither is Superseded yet. Marked on both, by
+   * a loop at its trust level or by a person. Only someone who can read both sees it.
+   */
+  disagrees?: { with: string; by: string; trust?: 'Proposes'; why: string; ago: string }
   /** New since your last visit. */
   isNew?: boolean
   /** A Blocker: who has to act, and what stops until they do. */
@@ -196,6 +202,7 @@ export const ITEMS: Item[] = [
     summary: 'Katerina looks for a thing, not for an app: one search box should find messages, issues and pages alike.',
     markedBy: MIKY,
     source: { app: 'Peek', what: 'message', place: 'Universal Navigation', author: KATERINA, quote: 'One search for everything, and an “All topics” switch.' },
+    disagrees: { with: 'i11', by: 'The dreaming loop', trust: 'Proposes', why: 'One says people look for a thing by searching; the other that they hardly search', ago: '2h' },
   },
   {
     id: 'i5', type: 'insight', word: 'Insight', category: 'Product', status: 'outdated', at: '8 Sep', day: '2026-09-08', team: TEAM, about: onProject, acceptedBy: MIKY,
@@ -245,6 +252,16 @@ export const ITEMS: Item[] = [
     markedBy: INTERCOM,
     visual: { kind: 'quote', quote: 'I opened the doc from a link and had no idea which team it was in, so I didn’t know who I could share it with.', customer: 'Dana', company: 'Acme' },
     source: { app: 'Intercom', what: 'conversation', place: 'Support inbox', author: { key: 'dana', name: 'Dana at Acme' }, quote: 'I opened the doc from a link and had no idea which team it was in, so I didn’t know who I could share it with.' },
+  },
+  // Imagined, for "these two disagree" (PROPOSED, 29 Nov): PostHog's split of how files are opened; numbers drawn for the picture.
+  {
+    id: 'i11', type: 'insight', word: 'Insight', category: 'Product', status: 'proposed', at: 'Today', day: '2026-11-29', team: TEAM, about: onProject, isNew: true,
+    title: 'People open files from the sidebar, rarely by search',
+    summary: '81% of the files opened last week were opened from the sidebar; 4% from search.',
+    markedBy: POSTHOG,
+    visual: { kind: 'number', range: 'Last 7 days', value: '4%', change: 'Opened from search; 81% from the sidebar', up: false },
+    source: { app: 'PostHog', what: 'chart', place: 'Navigation dashboard', author: POSTHOG, quote: 'Files opened, last 7 days: 81% from the sidebar, 4% from search.', when: 'Today' },
+    disagrees: { with: 'i4', by: 'The dreaming loop', trust: 'Proposes', why: 'One says people look for a thing by searching; the other that they hardly search', ago: '2h' },
   },
   // Journal
   {

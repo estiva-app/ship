@@ -17,7 +17,7 @@ import { Button, Card, Link, LinkPickers, Property, Select } from '@estiva-app/u
 import { STATUSES, type Status } from './MarkAs'
 import { AcceptReject, JournalExtras, acceptedStatus } from './ItemParts'
 import { Brief, DecideDialog, InsightVisual, QuestionOptions, needs, waited } from './ItemKinds'
-import { FADE_DAYS, History, NeedsYou, Readers, Replaced, Uses, bylineOf, comesUp, fadesIn } from './Memory'
+import { Disagrees, FADE_DAYS, History, NeedsYou, Readers, Replaced, Uses, bylineOf, comesUp, fadesIn, settledHistory, type Settled } from './Memory'
 import { HighlightNotice, PanelSection, Quiet } from './PanelParts'
 import { CATEGORIES, SEVERITIES, PEOPLE, type Item } from './fixtures'
 
@@ -76,8 +76,9 @@ function Proposed({ item, waitingOn, onAnswer }: { item: Item; waitingOn?: strin
  * An item's head and what waits on you (Katerina, 29 Nov: layout, spacing and hierarchy, as Peek's); its details come
  * after its content (ItemContent). The page passes no title (its own header draws it); the panel passes it at h4.
  */
-export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; title?: ReactNode; words?: ReactNode; me?: string }) {
+export function ItemFields({ item, title, words, me = 'miky', settled, onSettle }: { item: Item; title?: ReactNode; words?: ReactNode; me?: string; settled?: Settled; onSettle?: (s: Settled | undefined) => void }) {
   const [status, setStatus] = useState<Status>(item.status)
+  const [ownSettled, setOwnSettled] = useState<Settled>()
   const person = item.word === 'Decision' ? { p: item.decidedBy, label: 'Decided by' } : item.word === 'Question' ? { p: item.decider, label: 'Decides' } : item.word === 'Blocker' ? { p: item.waitingOn, label: 'Waiting on' } : undefined
   const [who, setWho] = useState(person?.p?.key)
   const [category, setCategory] = useState<string>(item.category ?? '')
@@ -113,6 +114,8 @@ export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; ti
         </div>
       )}
       {status !== 'proposed' && !item.changed && <NeedsYou item={item} />}
+      {/* PROPOSED (29 Nov): it and another can't both be true. The panel holds how it was settled; on its own page, here. */}
+      <Disagrees item={item} settled={onSettle ? settled : ownSettled} onSettle={onSettle ?? setOwnSettled} />
     </div>
   )
 }
@@ -233,7 +236,7 @@ function BlockerWait({ item }: { item: Item }) {
  * The item's own content under its fields, kind by kind, as its list shows it; then Used in and History. `words`: draw
  * the summary and details here; the panel and the page draw them above, with the title.
  */
-export function ItemContent({ item, me = 'miky', words = true, onDecide, deciding, here }: { item: Item; me?: string; words?: boolean; onDecide?: (choice: number, why: string) => void; deciding?: boolean; here?: string }) {
+export function ItemContent({ item, me = 'miky', words = true, onDecide, deciding, here, settled }: { item: Item; me?: string; words?: boolean; onDecide?: (choice: number, why: string) => void; deciding?: boolean; here?: string; settled?: Settled }) {
   const tool = fromTool(item)
   const quote = item.visual?.kind === 'quote'
   return (
@@ -261,7 +264,7 @@ export function ItemContent({ item, me = 'miky', words = true, onDecide, decidin
       )}
       <Details item={item} />
       <Uses item={item} here={here} />
-      <History item={item} />
+      <History item={item} extra={settledHistory(settled)} />
     </div>
   )
 }

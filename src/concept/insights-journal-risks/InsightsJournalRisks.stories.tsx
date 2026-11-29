@@ -155,6 +155,13 @@ export const DeskFeedByProject: Story = { render: () => <Shell current="desk"><D
 export const DeskOneProject: Story = { render: () => <Shell current="desk"><DeskPage filter="Teams and Topics navigation" /></Shell> }
 /** The Desk with a blocker open beside it, as on its project. */
 export const DeskItemOpen: Story = { render: () => <Shell current="desk"><DeskPage open="r6" /></Shell> }
+/**
+ * PROPOSED, not decided (29 Nov, from the agent-memory research): two insights that disagree, opened from Waiting on
+ * you. Both sides with their source and who stands behind each; Keep this, Both hold, or Not a conflict.
+ */
+export const DeskTwoItemsDisagree: Story = { render: () => <Shell current="desk"><DeskPage open="i4" /></Shell> }
+/** PROPOSED: the same pair from the guess's side, on its project: PostHog's insight nobody has accepted yet. */
+export const ProjectInsightDisagrees: Story = { render: () => <Shell><ProjectPage start="insights" open="i11" /></Shell> }
 /** Two sources, one in a direct message: only the two of them read it, and the line says which source narrowed it. */
 export const ProjectInsightTwoSources: Story = { render: () => <Shell><ProjectPage start="insights" open="i1" /></Shell> }
 /** Seen from the team: the issue it is about shows as its row, and ⇄ in Used in files it by hand. */

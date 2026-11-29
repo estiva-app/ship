@@ -7,7 +7,9 @@
  * small chip as its title, ✕; the item (ItemFields, ItemContent) 16px in, 24px between its parts; its comments under the
  * kit's labelled divider, each the kit's reply card; a comment box at the foot, 12px in. Jan's content, unchanged.
  */
+import { useState } from 'react'
 import { IconX } from '@tabler/icons-react'
+import type { Settled } from './Memory'
 import { Divider, IconButton, Panel, ReplyCard } from '@estiva-app/ui'
 import { CommentBox } from '@estiva-app/ui/editor'
 import { ItemContent, ItemFields, ItemWords, fromTool } from './ItemDetail'
@@ -55,6 +57,8 @@ export const commentsOn = (item: Item): { id: string; author: Person; time: stri
 /** The item in the column beside the page: what it is, the whole item, its comments and a box for one more. */
 export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding }: { item: Item; me?: string; here?: string; onClose: () => void; onDecide?: (choice: number, why: string) => void; deciding?: boolean }) {
   const talk = commentsOn(item)
+  // How a disagreement was settled (PROPOSED, 29 Nov), for its notice and its History alike.
+  const [settled, setSettled] = useState<Settled>()
   // An Insight's chip says its category, as its box does; a Concern's or a Question's severity stands before it.
   const label = item.type === 'insight' ? (item.category ?? 'Insight') : undefined
   return (
@@ -83,8 +87,8 @@ export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding
             scrolls"): a hidden label inside it is placed against this box, so it stays inside the panel's scroll. */}
         <div className="relative">
         <div className="flex flex-col gap-6 px-4 pb-6 pt-4">
-          <ItemFields key={item.id} item={item} me={me} title={<span className="text-h4 text-text-primary">{item.title}</span>} words={<ItemWords item={item} />} />
-          <ItemContent key={`${item.id}-${item.status}`} item={item} me={me} here={here} words={false} onDecide={onDecide} deciding={deciding} />
+          <ItemFields key={item.id} item={item} me={me} title={<span className="text-h4 text-text-primary">{item.title}</span>} words={<ItemWords item={item} />} settled={settled} onSettle={setSettled} />
+          <ItemContent key={`${item.id}-${item.status}`} item={item} me={me} here={here} words={false} onDecide={onDecide} deciding={deciding} settled={settled} />
         </div>
         {/* Its comments, as Peek's panel opens them: the kit's labelled divider, then the cards 8px apart. */}
         <Divider look="section" label={talk.length ? `Comments · ${talk.length}` : 'Comments'} className="px-4 py-2" />

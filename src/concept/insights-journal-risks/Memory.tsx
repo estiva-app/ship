@@ -8,11 +8,11 @@
  * its rows, no outlined card; what waits on you is the one notice look. Jan's words and content are unchanged.
  */
 import { useState, type ReactNode } from 'react'
-import { IconArrowsExchange, IconBox, IconClockX, IconLock, IconPencil, IconReplace, IconSparkles, IconUsers } from '@tabler/icons-react'
-import { Avatar, Button, Link, LinkRow, MoveDialog, QuotedLine, type Linked, type LinkedKind, type MovePlace } from '@estiva-app/ui'
+import { IconArrowsExchange, IconBox, IconClockX, IconLock, IconPencil, IconReplace, IconScale, IconSparkles, IconUsers } from '@tabler/icons-react'
+import { Avatar, Button, Form, Link, LinkRow, MoveDialog, QuotedLine, TextInput, type Linked, type LinkedKind, type MovePlace } from '@estiva-app/ui'
 import { AcceptReject } from './ItemParts'
 import { HighlightNotice, PanelSection, Quiet } from './PanelParts'
-import { PROJECT, TEAM, type Item, type Source } from './fixtures'
+import { ITEMS, PROJECT, TEAM, type Item, type Source } from './fixtures'
 
 const stay = (e: { preventDefault: () => void }) => e.preventDefault()
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
@@ -255,6 +255,120 @@ function Entry({ who, bot, did, when, meta, metaHref, struck, children, action }
   )
 }
 
+/** How a disagreement was settled, held by the panel so its History says so too. */
+export type Settled = { how: 'kept'; kept: string; gone: string } | { how: 'both' } | { how: 'dismissed' }
+const settledEvent = (s: Settled, me: string): Event => ({
+  by: me,
+  what: s.how === 'kept' ? `kept “${s.kept}”` : s.how === 'both' ? 'said both hold, each when it matters' : 'said they don’t disagree',
+  ...(s.how === 'kept' ? { why: `“${s.gone}” is Superseded` } : {}),
+  ago: 'now',
+})
+// Its Undo is on the settled notice above, the one place it is taken back.
+export const settledHistory = (s: Settled | undefined, me = 'Miky') => (s ? [settledEvent(s, me)] : [])
+
+const standing = (it: Item) => (personAccepted(it) && it.acceptedBy ? `Accepted by ${it.acceptedBy.name}` : `A guess: ${it.markedBy.name} suggested it, nobody accepted it`)
+const whereFrom = (it: Item) => {
+  const s = sourcesOf(it)[0]
+  // A tool's own chart is its author and its app at once: "PostHog · Navigation dashboard", not "PostHog in PostHog".
+  return s ? `${s.author.name === s.app ? s.app : `${s.author.name} in ${s.app}`} · ${s.place} · ${s.when ?? it.at}` : `${it.markedBy.name} · ${it.at}`
+}
+
+/**
+ * PROPOSED, for Miky to judge (agent-memory research, 29 Nov; no record): two highlights that can't both be true, where
+ * neither is plainly the later correction, so nothing is Superseded on a guess. Each side is a notice: what it says (the
+ * other a link to it), where it came from and when, who stands behind it, and Keep this. A loop's guess never
+ * overrules an accepted item. Settled three ways: keep one (the other is Superseded), both hold (each gets when it
+ * matters, the "Comes up" it already has), or not a conflict; each lands in History, with Undo here. Drawn only for
+ * someone who can read both: who reads one alone sees no mark and no hint of the other.
+ * Reuses: PanelSection, HighlightNotice, Entry, Quiet, Avatar, Button, Link, Form, TextInput. New here: nothing.
+ */
+export function Disagrees({ item, settled, onSettle, me = 'Miky' }: { item: Item; settled?: Settled; onSettle: (s: Settled | undefined) => void; me?: string }) {
+  const [both, setBoth] = useState(false)
+  const other = item.disagrees && ITEMS.find((i) => i.id === item.disagrees?.with)
+  if (!item.disagrees || !other) return null
+  const d = item.disagrees
+  if (settled) {
+    const e = settledEvent(settled, me)
+    return (
+      <HighlightNotice
+        icon={<IconScale size={16} stroke={1.5} />}
+        title={
+          <>
+            {me} <span className="text-body-2 text-text-secondary">{e.what}</span>
+          </>
+        }
+        action={
+          <Button variant="outlined" size="small" onClick={() => onSettle(undefined)}>
+            Undo
+          </Button>
+        }
+      >
+        <Quiet>{e.why ?? `It disagreed with “${other.title}”`}</Quiet>
+      </HighlightNotice>
+    )
+  }
+  const side = (it: Item, self: boolean) => (
+    <HighlightNotice
+      key={it.id}
+      icon={<Avatar name={it.markedBy.name} size={16} {...(it.markedBy.bot ? { bot: true } : {})} />}
+      title={
+        self ? (
+          it.title
+        ) : (
+          <Link href="#" onClick={stay}>
+            {it.title}
+          </Link>
+        )
+      }
+      action={
+        <Button variant="outlined" size="small" onClick={() => onSettle(self ? { how: 'kept', kept: item.title, gone: other.title } : { how: 'kept', kept: other.title, gone: item.title })}>
+          Keep this
+        </Button>
+      }
+    >
+      <Quiet>{whereFrom(it)}</Quiet>
+      <Quiet>{standing(it)}</Quiet>
+    </HighlightNotice>
+  )
+  return (
+    <PanelSection title="Disagrees with" trailing="Needs you">
+      <ul className="flex flex-col">
+        <Entry who={d.by} bot={/loop/i.test(d.by)} did="thinks these can’t both be true" when={d.ago} meta={[d.why, d.trust].filter(Boolean).join(' · ')} />
+      </ul>
+      {side(item, true)}
+      {side(other, false)}
+      {personAccepted(item) !== personAccepted(other) && <Quiet>A guess never replaces an accepted highlight on its own: a person keeps one.</Quiet>}
+      {both ? (
+        <Form onSubmit={() => onSettle({ how: 'both' })} layout="free" className="flex flex-col gap-2">
+          {[item, other].map((it) => (
+            <span key={it.id} className="flex flex-col gap-1">
+              <Quiet>When does “{it.title}” matter?</Quiet>
+              <TextInput aria-label={`When ${it.title} matters`} defaultValue={it.mattersWhen ?? ''} placeholder="When someone…" />
+            </span>
+          ))}
+          <span className="flex justify-end gap-2">
+            <Button size="small" variant="muted" onClick={() => setBoth(false)}>
+              Cancel
+            </Button>
+            <Button size="small" variant="primary" type="submit">
+              Save
+            </Button>
+          </span>
+        </Form>
+      ) : (
+        <span className="flex gap-2">
+          <Button size="small" variant="outlined" onClick={() => setBoth(true)}>
+            Both hold
+          </Button>
+          <Button size="small" variant="muted" onClick={() => onSettle({ how: 'dismissed' })}>
+            Not a conflict
+          </Button>
+        </span>
+      )}
+    </PanelSection>
+  )
+}
+
 function SourceRow({ source }: { source: Source }) {
   const [now, setNow] = useState(false)
   const state = source.gone ? 'gone' : source.now && !now ? 'reworded' : 'here'
@@ -364,8 +478,8 @@ function HistoryRow({ event }: { event: Event }) {
  * Its history, folded unless something in it can still be undone: each change says who (a loop with its trust level),
  * what and why. The kit's CollapsibleSection with the count beside it.
  */
-export function History({ item }: { item: Item }) {
-  const events = historyOf(item)
+export function History({ item, extra = [] }: { item: Item; extra?: Event[] }) {
+  const events = [...extra, ...historyOf(item)]
   // Its sources are where its history starts (Miky, 27 Nov): each written before it was marked, oldest last.
   const sources = sourcesOf(item).filter((s) => s.app !== 'PostHog' && s.app !== 'Intercom')
   return (
