@@ -67,6 +67,9 @@ export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding
           </div>
         }
       >
+        {/* The panel's content its own positioning box (Katerina, 29 Nov: "when I scroll in the right panel the whole page
+            scrolls"): a hidden label inside it is placed against this box, so it stays inside the panel's scroll. */}
+        <div className="relative">
         <div className="flex flex-col gap-6 px-4 pb-6 pt-4">
           <ItemFields key={item.id} item={item} me={me} title={<span className="text-h4 text-text-primary">{item.title}</span>} words={<ItemWords item={item} />} />
           <ItemContent key={`${item.id}-${item.status}`} item={item} me={me} here={here} words={false} onDecide={onDecide} deciding={deciding} />
@@ -83,6 +86,7 @@ export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding
           ) : (
             <Quiet>No comments yet</Quiet>
           )}
+        </div>
         </div>
       </Panel>
     </div>

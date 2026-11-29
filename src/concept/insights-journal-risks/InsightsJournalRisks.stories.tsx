@@ -33,7 +33,9 @@ function Shell({ current = 'projects', initiative, team = false, me = 'Miky', ch
   return (
     <AppProvider pictureFor={(name) => PICTURES[name]}>
       <ToastProvider>
-        <div className="h-screen">
+        {/* Pinned to the window, not 100vh (Katerina, 29 Nov: "page scrolling issue"): the frame always fills the window
+            exactly, whatever Storybook's panels do around it, and no scroll of the page can slide it up. */}
+        <div className="fixed inset-0 overflow-hidden">
           <AppShell
             logo="Estiva Ship"
             identity={<IdentityMenu me={{ name: me, picture: PICTURES[me] }} signedIn idBase="https://id.estiva.app" relayUrl="http://localhost:3000" onCopyKey={fn()} onSignOut={fn()} />}

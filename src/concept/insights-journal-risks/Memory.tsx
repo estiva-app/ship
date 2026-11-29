@@ -142,11 +142,8 @@ export function NeedsYou({ item }: { item: Item }) {
         ))}
       {orphan &&
         (outdated === 'open' ? (
-          <HighlightNotice icon={<IconSparkles size={16} stroke={1.5} />} title="No source left">
+          <HighlightNotice icon={<IconSparkles size={16} stroke={1.5} />} title="No source left" action={<AcceptReject label="Outdated" onAnswer={(yes) => setOutdated(yes ? 'yes' : 'no')} />}>
             <span className="text-caption text-text-muted">Its only source was deleted. The project’s loop proposes Outdated.</span>
-            <span className="mt-2 flex">
-              <AcceptReject label="Outdated" onAnswer={(yes) => setOutdated(yes ? 'yes' : 'no')} />
-            </span>
           </HighlightNotice>
         ) : (
           <span className="flex items-center justify-between gap-3">

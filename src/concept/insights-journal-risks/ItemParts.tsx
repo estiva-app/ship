@@ -12,6 +12,7 @@ import { IconBox, IconCircleDot, IconExternalLink, IconFileText, IconTarget, Ico
 import { Avatar, Button, Card, Chip, EmptyState, IconButton, MetaText, SkeletonList, StatusMark, Tabs, WithTooltip } from '@estiva-app/ui'
 import { MarkChip, QUESTION_COLOUR, TYPE_META, statusOption, type ItemType, type Status } from './MarkAs'
 import { CATEGORIES, PROJECT, type Item, type Source } from './fixtures'
+import { PanelSection, Quiet } from './PanelParts'
 
 /** True on a page that gathers items from many places (a team, an Initiative): each item then says where it lives. */
 export const ShowWhere = createContext(false)
@@ -124,8 +125,7 @@ export function ItemEntry({ item, me = 'miky', onOpen, selected }: { item: Item;
         </div>
         <div className={`flex flex-col gap-0.5 pl-7 ${ended ? 'opacity-60' : ''}`}>
           <span className={`text-body-2 font-medium text-text-primary ${status === 'superseded' ? 'line-through' : ''}`}>
-            {item.title}
-            <NewDot on={item.isNew} />
+            <TitleDot title={item.title} on={item.isNew} />
             <WhereChip item={item} />
           </span>
           {body && <span className="line-clamp-2 text-body-2 text-text-secondary">{body}</span>}
@@ -143,15 +143,15 @@ export function JournalExtras({ item }: { item: Item }) {
     <>
       {item.decision && <Chosen decision={item.decision} />}
       {item.measures && <Measures measures={item.measures} />}
+      {/* An Update's two parts as the panel's sections, one heading look (Katerina, 29 Nov, second look, 3). */}
       {item.stillOpen && (
-        <div className="flex flex-col gap-1 pt-1">
-          <span className="text-caption font-medium text-text-primary">Still open</span>
+        <PanelSection title="Still open">
           <ul className="flex list-disc flex-col gap-1 pl-5 text-body-2 text-text-secondary">
             {item.stillOpen.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
-        </div>
+        </PanelSection>
       )}
       {item.artifact && <Artifact artifact={item.artifact} />}
     </>
@@ -183,8 +183,9 @@ function Chosen({ decision }: { decision: NonNullable<Item['decision']> }) {
  */
 function Measures({ measures }: { measures: NonNullable<Item['measures']> }) {
   return (
-    <div className="flex max-w-[560px] flex-col gap-1.5 pt-1">
-      <span className="text-caption text-text-muted">{measures.caption}</span>
+    <PanelSection title="Measured">
+      <div className="flex max-w-[560px] flex-col gap-1.5">
+      <Quiet>{measures.caption}</Quiet>
       <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-baseline gap-x-2 gap-y-1 text-body-2 tabular-nums">
         {measures.rows.map(([label, before, after]) => (
           <Fragment key={label}>
@@ -195,7 +196,8 @@ function Measures({ measures }: { measures: NonNullable<Item['measures']> }) {
           </Fragment>
         ))}
       </div>
-    </div>
+      </div>
+    </PanelSection>
   )
 }
 
@@ -212,6 +214,24 @@ function Artifact({ artifact }: { artifact: NonNullable<Item['artifact']> }) {
         </span>
       </div>
     </Card>
+  )
+}
+
+/**
+ * A title with its new dot kept to its last word (Katerina, 29 Nov, second look, 8): a wrapped title never leaves the dot
+ * alone on a line of its own.
+ */
+export function TitleDot({ title, on }: { title: string; on?: boolean }) {
+  if (!on) return <>{title}</>
+  const cut = title.lastIndexOf(' ') + 1
+  return (
+    <>
+      {title.slice(0, cut)}
+      <span className="whitespace-nowrap">
+        {title.slice(cut)}
+        <NewDot on />
+      </span>
+    </>
   )
 }
 
@@ -242,7 +262,8 @@ const markerClass = (item: Item) =>
 export function ItemTimeline({ items, onOpen, openId, me = 'miky', label }: { items: Item[]; onOpen?: (item: Item) => void; openId?: string; me?: string; label: string }) {
   const sorted = [...items].sort((a, b) => b.day.localeCompare(a.day))
   return (
-    <ol className="ml-2 flex flex-col border-l-2 border-border-strong pl-5" aria-label={label}>
+    // 8px between entries (Katerina, 29 Nov): a hovered entry's fill no longer touches the next one's; the line runs on.
+    <ol className="ml-2 flex flex-col gap-2 border-l-2 border-border-strong pl-5" aria-label={label}>
       {sorted.map((item) => (
         <li key={item.id} className="relative">
           <span aria-hidden className={`absolute -left-[25px] top-4 size-2 rounded-sm border-2 ${markerClass(item)}`} style={markerOrange(item)} />

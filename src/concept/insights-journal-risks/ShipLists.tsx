@@ -8,10 +8,11 @@
  */
 import { useState } from 'react'
 import { IconPlus, IconSparkles } from '@tabler/icons-react'
-import { AvatarGroup, Button, Card, Link, MetaText, Person, SectionHeader } from '@estiva-app/ui'
+import { AvatarGroup, Button, Card, Link, MetaText, Person } from '@estiva-app/ui'
+import { EdgeHeader } from './PanelParts'
 import { cn } from '@/lib/cn'
 import { ScrollArea } from '@/components/ui/ScrollArea'
-import { AcceptReject, ENDED, ItemTag, LIVE, NewDot, StatusOf, WhereChip, acceptedStatus } from './ItemParts'
+import { AcceptReject, ENDED, ItemTag, LIVE, NewDot, StatusOf, TitleDot, WhereChip, acceptedStatus } from './ItemParts'
 import { DecideDialog, InsightVisual, QuestionOptions, SeverityMark, needs, waited } from './ItemKinds'
 import { StatusLabel } from '@/components/ui/StatusLabel'
 import { statusOption, wordIcon, type Status } from './MarkAs'
@@ -51,8 +52,7 @@ function InsightBox({ item, me, onOpen, selected }: { item: Item; me: string; on
           </span>
         </div>
         <span className="text-body-2 font-medium text-text-primary">
-          {item.title}
-          <NewDot on={item.isNew} />
+          <TitleDot title={item.title} on={item.isNew} />
           <WhereChip item={item} />
         </span>
         {item.visual ? <InsightVisual visual={item.visual} /> : item.summary && <span className="line-clamp-3 text-body-2 text-text-secondary">{item.summary}</span>}
@@ -93,7 +93,7 @@ export function NewlySuggested({ items, onOpen, openId, me = 'miky' }: { items: 
   if (!items.length) return null
   return (
     <section className="flex flex-col gap-3">
-      <SectionHeader title="Newly suggested" count={items.length} />
+      <EdgeHeader title="Newly suggested" count={items.length} />
       <InsightGrid items={items} onOpen={onOpen} openId={openId} me={me} label="Newly suggested" />
     </section>
   )
@@ -245,9 +245,8 @@ function QuestionBox({ item, me, onOpen, selected, onDecide, deciding = false }:
           </span>
           <span>
             <Link href="#" variant="quiet" cover onClick={(e) => (e.preventDefault(), onOpen?.())}>
-              {item.title}
+              <TitleDot title={item.title} on={item.isNew} />
             </Link>
-            <NewDot on={item.isNew} />
             <WhereChip item={item} />
           </span>
         </span>
@@ -316,7 +315,7 @@ export function RiskDashboard({ items, onOpen, openId, me = 'miky', onDecide, de
   return (
     <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-3">
-        <SectionHeader title="Blockers" count={blockers.length} actions={[add('Add a blocker')]} showActions="always" />
+        <EdgeHeader title="Blockers" count={blockers.length} actions={[add('Add a blocker')]} showActions="always" />
         {blockers.length ? (
           // Urgent: someone must act now, so the warning hairline (Miky, 16 Nov: blockers to address at once).
           <Card fill="none" clip attention="warning">
@@ -331,7 +330,7 @@ export function RiskDashboard({ items, onOpen, openId, me = 'miky', onDecide, de
         )}
       </section>
       <section className="flex flex-col gap-3">
-        <SectionHeader title="Open questions" count={questions.length} actions={[add('Add a question')]} showActions="always" />
+        <EdgeHeader title="Open questions" count={questions.length} actions={[add('Add a question')]} showActions="always" />
         {questions.length ? (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3" aria-label="Open questions">
             {questions.map((item) => (
@@ -343,7 +342,7 @@ export function RiskDashboard({ items, onOpen, openId, me = 'miky', onDecide, de
         )}
       </section>
       <section className="flex flex-col gap-3">
-        <SectionHeader title="Concerns" count={concerns.length} actions={[add('Add a concern')]} showActions="always" />
+        <EdgeHeader title="Concerns" count={concerns.length} actions={[add('Add a concern')]} showActions="always" />
         {concerns.length ? <RiskTable items={concerns} order="severe" kind={false} onOpen={onOpen} openId={openId} me={me} /> : <None />}
       </section>
       {ended > 0 && <MetaText>Resolved and rejected · {ended}</MetaText>}

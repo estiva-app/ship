@@ -6,7 +6,8 @@
  */
 import { useState } from 'react'
 import { IconCircleCheck, IconGitPullRequest, IconHelpCircle, IconNotebook, IconSparkles, IconTerminal2 } from '@tabler/icons-react'
-import { Button, Card, Link, MetaText, PageHeader, SectionHeader, Select } from '@estiva-app/ui'
+import { Button, Card, Link, MetaText, PageHeader, Select } from '@estiva-app/ui'
+import { EdgeHeader } from './PanelParts'
 import { Breadcrumb } from '@/components/ui/Breadcrumb'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import { Centred } from '@/components/layout/ReadingColumn'
@@ -57,7 +58,7 @@ function FollowUpRow({ f }: { f: FollowUp }) {
 export function DecisionFollowUps() {
   return (
     <section className="flex flex-col gap-2" aria-label="Still says otherwise">
-      <SectionHeader title="Still says otherwise" count={FOLLOW_UPS.length} />
+      <EdgeHeader title="Still says otherwise" count={FOLLOW_UPS.length} />
       <Card fill="none" clip>
         <ul aria-label="Still says otherwise">
           {FOLLOW_UPS.map((f) => (
@@ -133,9 +134,8 @@ export function LoopPage() {
   const fields = (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="w-44">
-          <Select size="small" ariaLabel="What it may do" value={level} onChange={setLevel} options={LEVELS} />
-        </span>
+        {/* The small select on the wash, as wide as its word, as every other picker (Katerina, 29 Nov, second look, 15). */}
+        <Select size="small" fill="wash" className="w-auto" ariaLabel="What it may do" value={level} onChange={setLevel} options={LEVELS} />
         <MetaText tone="muted">Runs when a Decision is accepted</MetaText>
       </div>
       <MetaText tone="muted">Reads the project’s Journal, its issues and the Leaf pages they link, in Estiva HQ</MetaText>
@@ -148,9 +148,12 @@ export function LoopPage() {
     </div>
   )
   return (
-    <div data-surface="loop" className="flex min-h-0 flex-1 flex-col gap-4">
+    // A row holding the column, as the project and issue pages: its height is then the frame's, and the page scrolls
+    // inside its own region, never as a whole (Katerina, 29 Nov).
+    <div data-surface="loop" className="flex min-h-0 flex-1 [contain:size]">
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
       <PageHeader title={<Breadcrumb items={crumbs} />} />
-      <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
+      <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="relative flex flex-col gap-6 px-6 pb-5">
         <Centred>
           <LiveHeader
             fields={fields}
@@ -165,7 +168,7 @@ export function LoopPage() {
             onDescribe={() => true}
           />
           <section className="flex flex-col gap-2" aria-label="Checks">
-            <SectionHeader title="Checks" count={CHECKS.length} />
+            <EdgeHeader title="Checks" count={CHECKS.length} />
             <Card fill="none" clip>
               <ul aria-label="Checks">
                 {CHECKS.map((c) => (
@@ -179,7 +182,7 @@ export function LoopPage() {
             <MetaText tone="muted">All pass on version 4</MetaText>
           </section>
           <section className="flex flex-col gap-2" aria-label="Runs">
-            <SectionHeader title="Runs" count={RUNS.length} />
+            <EdgeHeader title="Runs" count={RUNS.length} />
             <Card fill="none" clip>
               <ul aria-label="Runs">
                 {RUNS.map((r) => (
@@ -190,6 +193,7 @@ export function LoopPage() {
           </section>
         </Centred>
       </ScrollArea>
+      </div>
     </div>
   )
 }

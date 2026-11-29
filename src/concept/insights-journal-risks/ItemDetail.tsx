@@ -37,7 +37,9 @@ export function ItemWords({ item }: { item: Item }) {
 
 /**
  * While it is Proposed (Jan's "Waiting for your answer" and his "Fades in … · Still useful", one notice as Peek's): when
- * it fades, then Jan's answer — or whom it waits for. "Still useful" starts its time again. Once faded: Restore.
+ * it fades, and at the end of that line Jan's answer (Katerina, 29 Nov, second look, 14). "Still useful" only when you
+ * cannot answer, because it waits on someone else: then it is the one way you can keep it; whoever can answer keeps it by
+ * adding it. Once faded: Restore.
  */
 function Proposed({ item, waitingOn, onAnswer }: { item: Item; waitingOn?: string; onAnswer: (accept: boolean) => void }) {
   const [kept, setKept] = useState(false)
@@ -56,35 +58,23 @@ function Proposed({ item, waitingOn, onAnswer }: { item: Item; waitingOn?: strin
         <span className="text-caption text-text-muted">{`Nobody used or added it in ${FADE_DAYS} days, so agents no longer read it.`}</span>
       </HighlightNotice>
     )
+  // Jan's answer, as the list draws it: his words and his pair (Katerina, 29 Nov, Q3: no change).
+  const answer = <AcceptReject label={item.type === 'insight' ? 'Add' : undefined} onAnswer={onAnswer} />
+  const keep = (
+    <Button variant="muted" size="small" onClick={() => setKept(true)}>
+      Still useful
+    </Button>
+  )
   return (
-    <HighlightNotice
-      icon={<IconHourglass size={16} stroke={1.5} />}
-      title={kept ? `Kept: fades in ${left} days` : `Fades in ${left} days`}
-      {...(kept
-        ? {}
-        : {
-            action: (
-              <Button variant="muted" size="small" onClick={() => setKept(true)}>
-                Still useful
-              </Button>
-            ),
-          })}
-    >
-      {waitingOn ? (
-        <span className="text-caption text-text-muted">Waiting for {waitingOn} to add it</span>
-      ) : (
-        // Jan's answer, as the list draws it: his words and his pair (Katerina, 29 Nov, Q3: no change).
-        <span className="mt-2 flex">
-          <AcceptReject label={item.type === 'insight' ? 'Add' : undefined} onAnswer={onAnswer} />
-        </span>
-      )}
+    <HighlightNotice icon={<IconHourglass size={16} stroke={1.5} />} title={kept ? `Kept: fades in ${left} days` : `Fades in ${left} days`} {...(waitingOn ? (kept ? {} : { action: keep }) : { action: answer })}>
+      {waitingOn && <span className="text-caption text-text-muted">Waiting for {waitingOn} to add it</span>}
     </HighlightNotice>
   )
 }
 
 /**
- * An item's head, what waits on you, and its details (Katerina, 29 Nov: layout, spacing and hierarchy, as Peek's). The
- * page passes no title (its own header draws it); the panel passes the title at h4 and the words.
+ * An item's head and what waits on you (Katerina, 29 Nov: layout, spacing and hierarchy, as Peek's); its details come
+ * after its content (ItemContent). The page passes no title (its own header draws it); the panel passes it at h4.
  */
 export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; title?: ReactNode; words?: ReactNode; me?: string }) {
   const [status, setStatus] = useState<Status>(item.status)
@@ -94,7 +84,6 @@ export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; ti
   const [severity, setSeverity] = useState<string>(item.severity ?? '')
   const people = PEOPLE.map((p) => ({ value: p.key, label: p.name, ...(p.bot ? { bot: true } : {}) }))
   const waitingOn = status === 'proposed' && item.decidedBy && item.decidedBy.key !== me ? item.decidedBy.name : undefined
-  const when = comesUp(item)
   return (
     <div className="flex flex-col gap-6">
       {/* What it is: the title, who marked it and when, its words, its pickers. */}
@@ -124,7 +113,17 @@ export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; ti
         </div>
       )}
       {status !== 'proposed' && !item.changed && <NeedsYou item={item} />}
-      {/* Jan's Properties that are not pickers, as Peek's Details: the kit's Property, its row layout, 8px apart. */}
+    </div>
+  )
+}
+
+/**
+ * Jan's Properties that are not pickers, as Peek's Details: the kit's Property, its row layout, 8px apart. After the
+ * item's content (Katerina, 29 Nov, second look, 1: what an item says comes before facts about it).
+ */
+function Details({ item }: { item: Item }) {
+  const when = comesUp(item)
+  return (
       <PanelSection title="Details">
         <div className="flex flex-col gap-2">
           <Property label="Readers" className="items-start">
@@ -151,7 +150,6 @@ export function ItemFields({ item, title, words, me = 'miky' }: { item: Item; ti
           )}
         </div>
       </PanelSection>
-    </div>
   )
 }
 
@@ -163,7 +161,7 @@ function QuestionPhase({ item, me, onDecide, deciding = false }: { item: Item; m
   const [open, setOpen] = useState(deciding)
   if (item.decidedIn)
     return (
-      <Card fill="inset" className="flex flex-col gap-0.5 p-3">
+      <Card fill="none" className="flex flex-col gap-0.5 p-3">
         <span className="text-body-2 text-text-muted">Decided, in the Journal</span>
         <Link href="#" variant="quiet">
           {item.decidedIn}
@@ -171,7 +169,8 @@ function QuestionPhase({ item, me, onDecide, deciding = false }: { item: Item; m
       </Card>
     )
   return (
-    <Card fill="inset" className="flex items-center justify-between gap-3 p-3">
+    // A hairline and no fill (Katerina, 29 Nov, second look, 2): it says where the question stands, it is not a notice.
+    <Card fill="none" className="flex items-center justify-between gap-3 p-3">
       <span className="text-body-2-strong text-text-primary">{needs(item, me)}</span>
       {item.step === 'decide' && item.decider?.key === me && (
         <Button variant="primary" size="small" onClick={() => setOpen(true)}>
@@ -282,6 +281,7 @@ export function ItemContent({ item, me = 'miky', words = true, onDecide, decidin
           </span>
         </Quiet>
       )}
+      <Details item={item} />
       <Uses item={item} here={here} />
       <History item={item} />
     </div>

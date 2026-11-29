@@ -13,7 +13,8 @@
  */
 import { useState, type ReactNode } from 'react'
 import { IconBox, IconNote, IconSparkles, IconTarget, IconTerminal2 } from '@tabler/icons-react'
-import { AvatarGroup, Button, Card, Link, LinkRow, MetaText, PageHeader, SectionHeader, Select, Tabs, type Linked } from '@estiva-app/ui'
+import { AvatarGroup, Button, Card, Link, LinkRow, MetaText, PageHeader, Select, Tabs, type Linked } from '@estiva-app/ui'
+import { EdgeHeader } from './PanelParts'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import { TYPE_META, wordIcon } from './MarkAs'
 import { ENDED } from './ItemParts'
@@ -135,7 +136,8 @@ function DecisionCard({ item, project, onDecide, onLater, onOpen }: { item: Item
       </span>
       <span className="flex flex-col gap-2">
         <Link href="#" variant="quiet" onClick={(e) => (stay(e), onOpen())}>
-          <span className="text-h2 text-text-primary">{item.title}</span>
+          {/* A card heading's size, smaller than the page's (Katerina, 29 Nov, second look, 16). */}
+          <span className="text-h3 text-text-primary">{item.title}</span>
         </Link>
         {item.summary && <span className="text-body-1 text-text-secondary">{item.summary}</span>}
       </span>
@@ -441,7 +443,7 @@ export function DeskPage({ open: open0, filter: filter0 = '', variant = 'inbox',
   // What waits on you, the same in both Desks: the first question to decide as its card, the rest as rows.
   const needsSection = (title: string) => (
     <section aria-label={title} className="flex flex-col gap-3">
-      <SectionHeader title={title} count={all.length} />
+      <EdgeHeader title={title} count={all.length} />
       {decided && (
         <Card fill="inset" className="flex items-center justify-between gap-3 px-4 py-2.5">
           <MetaText tone="muted">
@@ -467,7 +469,8 @@ export function DeskPage({ open: open0, filter: filter0 = '', variant = 'inbox',
     </section>
   )
   return (
-    <div className="flex min-h-0 flex-1">
+    // Exactly the frame's height, scrolling inside its own regions (Ship's page rule): the whole page never scrolls.
+    <div className="flex min-h-0 flex-1 [contain:size]">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <PageHeader
           title={
@@ -477,9 +480,12 @@ export function DeskPage({ open: open0, filter: filter0 = '', variant = 'inbox',
             </span>
           }
           actions={
-            <span className="w-56">
+            // The small select on the wash, as wide as its word (second look, 15).
+            <span className="flex">
               <Select
                 size="small"
+                fill="wash"
+                className="w-auto"
                 ariaLabel="Project"
                 value={filter || 'all'}
                 onChange={(v) => setFilter(v === 'all' ? '' : v)}
@@ -489,13 +495,13 @@ export function DeskPage({ open: open0, filter: filter0 = '', variant = 'inbox',
           }
         />
         {variant === 'feed' ? (
-          <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col px-6 pb-6 pt-2">
+          <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="relative flex flex-col px-6 pb-6 pt-2">
             {/* What waits on you, once, across everything (Miky chose it on top of the feed, 27 Nov); then the feed. */}
             <div className="mx-auto flex w-full max-w-[760px] flex-col gap-6">
               {needsSection('Waiting on you')}
               <section aria-label="Feed" className="flex flex-col gap-3">
                 <span className="flex items-center justify-between gap-3">
-                  <SectionHeader title="What happened" hover="none" />
+                  <EdgeHeader title="What happened" hover="none" />
                   <Tabs
                     tabs={[
                       { id: 'initiative', label: 'By Initiative', unread: false },
@@ -510,12 +516,12 @@ export function DeskPage({ open: open0, filter: filter0 = '', variant = 'inbox',
             </div>
           </ScrollArea>
         ) : (
-          <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex gap-6 px-6 pb-6 pt-2">
+          <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="relative flex gap-6 px-6 pb-6 pt-2">
             <div className="flex min-w-0 flex-1 flex-col gap-6">
               {needsSection('Needs you')}
               {fresh.length > 0 && (
                 <section aria-label="New since your last visit" className="flex flex-col gap-2">
-                  <SectionHeader title="New since your last visit" count={fresh.length} />
+                  <EdgeHeader title="New since your last visit" count={fresh.length} />
                   <ul className="flex flex-col">
                     {fresh.map((i) => (
                       <li key={i.id} className="relative flex items-center gap-3 rounded-md px-2 py-1.5">
@@ -539,7 +545,7 @@ export function DeskPage({ open: open0, filter: filter0 = '', variant = 'inbox',
             {/* The whole picture, by project; an open item takes this column, as on its project. */}
             {!open && (
               <section aria-label="Projects" className="flex w-[360px] shrink-0 flex-col gap-3">
-                <SectionHeader title="Projects" count={PROJECTS.filter((p) => inFilter(p.title)).length} />
+                <EdgeHeader title="Projects" count={PROJECTS.filter((p) => inFilter(p.title)).length} />
                 {PROJECTS.filter((p) => inFilter(p.title)).map((p) => (
                   <ProjectPicture key={p.id} project={p} all={items} />
                 ))}

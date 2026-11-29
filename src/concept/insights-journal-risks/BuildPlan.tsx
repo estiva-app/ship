@@ -33,7 +33,6 @@ import {
   MetaText,
   Panel,
   Person,
-  SectionHeader,
   Select,
   Tabs,
   WithTooltip,
@@ -43,7 +42,8 @@ import { ScrollArea } from "@/components/ui/ScrollArea";
 import { IssueRow, type IssueRowData } from "@/components/IssueRow";
 import type { IssuesTableRow } from "@/components/IssuesTable";
 import { ISSUE_STATUSES, hrefFor } from "@/fixtures/issues";
-import { AcceptReject, NewDot } from "./ItemParts";
+import { AcceptReject, NewDot, TitleDot } from "./ItemParts";
+import { EdgeHeader } from "./PanelParts";
 import { wordIcon, wordTone } from "./MarkAs";
 
 type IssueStatus = "todo" | "in_progress" | "done" | "cancelled";
@@ -284,7 +284,8 @@ function Completed({ milestones }: { milestones: Milestone[] }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <span className="flex">
+      {/* Its words on the issue keys' edge (Katerina, 29 Nov, second look, 7). */}
+      <span className="flex pl-1">
         <Button variant="muted" size="small" onClick={() => setOpen((o) => !o)}>
           {open ? "Hide completed" : `${milestones.length} more completed`}
         </Button>
@@ -590,7 +591,8 @@ const Answer = ({ line, onPlace }: { line: Line; onPlace: (to: string) => void }
 function ScopeRow({ line, selected, onOpen, onPlace }: { line: Line; selected: boolean; onOpen: () => void; onPlace: (to: string) => void }) {
   return (
     <div className={cn("relative flex h-9 min-w-0 items-center gap-3 rounded-md px-3 transition-colors hover:bg-bg-hover", selected && "bg-bg-selected")}>
-      <span className="flex w-24 shrink-0">
+      {/* As wide as an issue row's key and status, so the titles share the issue titles' column (second look, 7). */}
+      <span className="flex w-[102px] shrink-0">
         <FoundIn line={line} />
       </span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -616,7 +618,7 @@ function ScopeToDecide({ lines, openId, onOpen, onPlace }: { lines: Line[]; open
   if (!lines.length) return null;
   return (
     <section className="flex flex-col gap-2" aria-label="Scope to decide">
-      <SectionHeader title="Scope to decide" count={lines.length} />
+      <EdgeHeader title="Scope to decide" count={lines.length} />
       <div className="flex flex-col gap-px">
         {lines.map((l) => (
           <ScopeRow key={l.id} line={l} selected={l.id === openId} onOpen={() => onOpen(l.id)} onPlace={(to) => onPlace(l.id, to)} />
@@ -639,7 +641,7 @@ export function ScopeBoxes({ placed, openId, onOpen, onPlace }: { placed: Record
   if (!lines.length) return null;
   return (
     <section className="flex flex-col gap-2" aria-label="Scope to decide">
-      <SectionHeader title="Scope to decide" count={lines.length} />
+      <EdgeHeader title="Scope to decide" count={lines.length} />
       <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3">
         {lines.map((l) => (
           <Card key={l.id} fill="surface" hover="hairline" selected={l.id === openId} className="relative flex flex-col gap-3 p-4">
@@ -648,9 +650,8 @@ export function ScopeBoxes({ placed, openId, onOpen, onPlace }: { placed: Record
               <Key line={l} />
               <span>
                 <Link href="#" variant="quiet" cover onClick={(e) => (e.preventDefault(), onOpen(l.id))}>
-                  {l.title}
+                  <TitleDot title={l.title} on={l.isNew} />
                 </Link>
-                <NewDot on={l.isNew} />
               </span>
             </span>
             <div className="mt-auto flex items-center justify-between gap-3 border-t border-border-subtle pt-3">
@@ -687,7 +688,7 @@ export function ScopePanel({ id, onPlace, onClose }: { id: string; onPlace: (to:
           </IconButton>
         }
       >
-        <ScrollArea className="min-h-0 flex-1" contentClassName="flex flex-col gap-5 px-4 pb-4">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="relative flex flex-col gap-5 px-4 pb-4">
           <span className="flex flex-col gap-1">
             {l.filed && <MetaText tone="muted">{l.filed.ref}</MetaText>}
             <span className="text-h3 text-text-primary">{l.title}</span>
@@ -836,7 +837,8 @@ export function BuildPlan({ placed, openId, onOpen, onPlace }: { placed: Record<
   const later = [...into("later"), ...LATER];
   const notDoing = [...into("not"), ...NOT_DOING];
   return (
-    <div className="flex flex-col gap-10">
+    // 32px between sections, as on every tab (Katerina, 29 Nov, second look, 12).
+    <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-3" aria-label="Milestones">
         {ordered.map((m) => (
           <MilestoneGroup key={m.n} m={m} now={m === current} />
@@ -846,7 +848,7 @@ export function BuildPlan({ placed, openId, onOpen, onPlace }: { placed: Record<
       <ScopeToDecide lines={left} openId={openId} onOpen={onOpen} onPlace={onPlace} />
       {/* Out of scope (Miky, 17 Nov): the scoping decisions, Later and Not doing as tabs over one list. */}
       <section className="flex flex-col gap-2" aria-label="Out of scope">
-        <SectionHeader title="Out of scope" />
+        <EdgeHeader title="Out of scope" />
         <div className="flex min-h-8 items-center px-1">
           <Tabs
             size="small"

@@ -48,11 +48,10 @@ export function InsightVisual({ visual }: { visual: Visual }) {
   if (visual.kind === 'quote')
     return (
       <figure className="flex flex-1 flex-col justify-center gap-2 py-1">
-        <blockquote className="text-body-1 font-normal leading-snug text-text-primary">“{visual.quote}”</blockquote>
-        <figcaption>
-          <Quiet>
-            {visual.customer}, {visual.company}
-          </Quiet>
+        {/* A customer's words in italic and the secondary text colour, who said them in the primary (Katerina, 29 Nov). */}
+        <blockquote className="text-body-1 font-normal italic leading-snug text-text-secondary">“{visual.quote}”</blockquote>
+        <figcaption className="text-caption text-text-primary">
+          {visual.customer}, {visual.company}
         </figcaption>
       </figure>
     )
@@ -133,20 +132,19 @@ export function QuestionOptions({ options, full = false }: { options: NonNullabl
         {options.map((o, n) => (
           <li key={o.label} className="flex gap-2 text-body-2">
             <span className="w-4 shrink-0 font-medium text-text-muted">{letters[n]}</span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex items-center gap-2 font-medium">
-                {o.label}
-                {o.lean && <span className="text-caption text-accent-primary">Leaning</span>}
-                {o.addedBy && <span className="text-caption font-normal text-text-muted">added by {o.addedBy.name}</span>}
-              </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="font-medium">{o.label}</span>
               <span className={cn('text-text-secondary', !full && 'line-clamp-2')}>{o.gist}</span>
+              {/* What leans to it on its own line under its words, as the panel draws it (Katerina, 29 Nov, second look,
+                  9): beside the title it squeezed the title onto two lines. */}
+              {(o.lean || o.addedBy || (o.favouredBy?.length ?? 0) > 0) && (
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {o.lean && <span className="text-caption text-accent-primary">Leaning</span>}
+                  {o.favouredBy && o.favouredBy.length > 0 && <AvatarGroup members={o.favouredBy.map((p) => ({ name: p.name, bot: p.bot }))} size={16} />}
+                  {o.addedBy && <Quiet>added by {o.addedBy.name}</Quiet>}
+                </span>
+              )}
             </span>
-            {/* In review: who favours this option. */}
-            {o.favouredBy && o.favouredBy.length > 0 && (
-              <span className="mt-0.5 shrink-0">
-                <AvatarGroup members={o.favouredBy.map((p) => ({ name: p.name, bot: p.bot }))} size={16} />
-              </span>
-            )}
           </li>
         ))}
       </ol>

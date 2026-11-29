@@ -14,6 +14,7 @@ import { IconBox, IconLayoutKanban, IconList, IconLock, IconPlus, IconTarget, Ic
 import { Board } from '@/components/Board'
 import { serializeBlockDocument } from '@estiva-app/protocol'
 import { Button, Card, EmptyState, IconButton, ItemList, Link, ListSection, MembersPill, MenuItem, MenuSeparator, MetaText, NoAccessNotice, PageHeader, SectionHeader, SkeletonList, Tabs } from '@estiva-app/ui'
+import { EdgeHeader } from './PanelParts'
 import { cn } from '@/lib/cn'
 import { Breadcrumb } from '@/components/ui/Breadcrumb'
 import { ScrollArea } from '@/components/ui/ScrollArea'
@@ -112,7 +113,7 @@ function NeedsYou({ all, me, onTab, onOpen, onDecide }: { all: Item[]; me: strin
   return (
     <section aria-label="Needs you" className="flex flex-col gap-3">
       {/* The count is the rows below it (review, 17 Nov); the tabs' dots already say what is new. */}
-      <SectionHeader title="Needs you" count={n} />
+      <EdgeHeader title="Needs you" count={n} />
       {n === 0 ? (
         <MetaText tone="muted">Nothing waits for you.</MetaText>
       ) : (
@@ -156,8 +157,11 @@ function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deci
   const shown = filterItems(log ? items : items.filter((i) => i.status !== 'proposed'), filter)
   return (
         // The Journal reads at the reading width, its box with it (Miky, 17 Nov: the box was "super wide").
-    <div className={cn('flex w-full flex-col gap-6', log && 'mx-auto max-w-3xl')}>
+    // 32px between the tab's sections (Katerina, 29 Nov, second look, 12); its own list keeps 24px inside. 24px under the
+    // tabs, not 16 (Katerina, 29 Nov: the writing box "should have more spacing" from the tabs).
+    <div className={cn('flex w-full flex-col gap-8 pt-2', log && 'mx-auto max-w-3xl')}>
       <NewlySuggested items={suggested} onOpen={onOpen} openId={openId} me={me} />
+      <div className="flex flex-col gap-6">
       {/* The Journal is written in a box at its top, not behind a + (Miky, 17 Nov); empty, it is how the first entry is
           written, so it stays (finding 24). */}
       {log && (state === 'ready' || state === 'empty') && <JournalBox onAdd={(i) => setTyped((t) => [i, ...t])} />}
@@ -178,6 +182,7 @@ function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deci
         {type === 'journal' && <ItemTimeline items={state === 'empty' ? typed : shown} onOpen={onOpen} openId={openId} me={me} label="Journal" />}
         {type === 'risk' && <RiskDashboard items={shown} onOpen={onOpen} openId={openId} me={me} onDecide={onDecide} deciding={deciding} />}
       </ListStateView>
+      </div>
     </div>
   )
 }
@@ -237,7 +242,7 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
         <div className="flex min-h-8 items-center gap-3 px-6">
           {/* Six tabs (Katerina, 29 Nov: keep all six): with a column open beside the page they no longer fit, so they
               scroll sideways in their own row rather than break a label onto two lines. */}
-          <ScrollArea orientation="horizontal" className="min-w-0 flex-1" contentClassName="w-max">
+          <ScrollArea orientation="horizontal" className="min-w-0 flex-1" contentClassName="relative w-max">
             <Tabs tabs={tabs} active={tab} onChange={setTab} />
           </ScrollArea>
           {/* Today's view switch at the right of the tab row: List, then Board. */}
@@ -263,7 +268,7 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
             </span>
           )}
         </div>
-        <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
+        <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="relative flex flex-col gap-6 px-6 pb-5">
           {tab === 'overview' && (
             <Centred>
               <MarkableBlocks team={TEAM} about={PROJECT} marked={{ p2: 'insight' }} onOpenBlock={() => setOpen(ITEMS.find((i) => i.id === 'i1'))}>
@@ -301,7 +306,11 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
           {tab === 'insights' && <ItemsTab type="insight" all={all} state={listState} onOpen={onOpenItem} openId={open?.id} me={me} />}
           {tab === 'journal' && <ItemsTab type="journal" all={all} state={listState} onOpen={onOpenItem} openId={open?.id} me={me} />}
           {tab === 'risks' && <ItemsTab type="risk" all={all} state={listState} onOpen={onOpenItem} openId={open?.id} me={me} onDecide={onDecide} deciding={deciding} />}
-          {tab === 'sessions' && <SessionsTab />}
+          {tab === 'sessions' && (
+            <div className="pt-2">
+              <SessionsTab />
+            </div>
+          )}
         </ScrollArea>
       </div>
       <SideColumn
@@ -366,7 +375,7 @@ export function IssuePage({ itemsState = 'ready', commentMark = true, claim }: {
           crumbs={[{ label: 'Issues', href: '#/issues' }, { label: PROJECT, icon: <IconBox size={16} stroke={1.5} />, href: '#/project/p' }, { label: 'TEA-12', mono: true }]}
           actions={<PageActions what="issue" comments={side.comments} overview={side.overview} archive="none" onArchive={noop} onDelete={noop} onCopyLink={noop} />}
         />
-        <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
+        <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="relative flex flex-col gap-6 px-6 pb-5">
           <Centred>
             <MarkableBlocks team={TEAM} about={issueTitle}>
               <LiveHeader
@@ -439,19 +448,15 @@ export function ItemPage({ item, me = 'miky', state = 'ready', below }: { item: 
         </div>
       </div>
     )
-  // The same parts as the panel's, so the page reads as the panel does, its own header drawing the title and summary.
-  const fields = (
-    <div className="flex flex-col gap-6">
-      <ItemFields item={item} me={me} />
-      <ItemContent item={item} me={me} words={false} />
-    </div>
-  )
+  // The same parts as the panel's, its own header drawing the title and summary: then the byline, pickers and what waits
+  // on you; its description; then its content, Details, Used in, History (Katerina, 29 Nov, second look, 5).
+  const fields = <ItemFields item={item} me={me} />
   const comments = commentsOn(item)
   return (
     <div data-surface="item" className="flex min-h-0 flex-1 [contain:size]">
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         {header}
-        <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
+        <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="relative flex flex-col gap-6 px-6 pb-5">
           <Centred>
             <LiveHeader
               fields={fields}
@@ -463,6 +468,7 @@ export function ItemPage({ item, me = 'miky', state = 'ready', below }: { item: 
               format="marker"
               onDescribe={() => true}
             />
+            <ItemContent item={item} me={me} words={false} />
             {below}
           </Centred>
         </ScrollArea>
@@ -569,7 +575,7 @@ function GatheredPage({ header, items, start, projects, openId }: { header: Reac
               onChange={setTab}
             />
           </div>
-          <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
+          <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="relative flex flex-col gap-6 px-6 pb-5">
             {tab === 'projects' && (projects ?? <EmptyState scope="section" message="Today's Projects list for this team, unchanged." />)}
             {tab === 'insights' && <ItemsTab type="insight" all={items} state="ready" onOpen={onOpen} openId={open?.id} />}
             {tab === 'journal' && <ItemsTab type="journal" all={items} state="ready" onOpen={onOpen} openId={open?.id} />}

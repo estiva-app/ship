@@ -4,7 +4,7 @@
  * and in Ship (Katerina, 29 Nov, Q1: "take the inspiration from the Peek and Leaf improvements and bring them into Jan's
  * panel in Ship"): a section's header carries Jan's count, his trailing words and his one action.
  */
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { Card, SectionHeader, cn } from '@estiva-app/ui'
 
 /**
@@ -39,10 +39,23 @@ export function PanelSection({ title, count, trailing, action, children }: { tit
 }
 
 /**
+ * A list's section heading on its boxes' edge (Katerina, 29 Nov, second look, 6): the kit's SectionHeader brings its own
+ * 8px in, which stood its title 8px in from the boxes under it; this takes it back, as the panel's sections do.
+ */
+export function EdgeHeader(props: ComponentProps<typeof SectionHeader>) {
+  return (
+    <div className="-mx-2">
+      <SectionHeader {...props} />
+    </div>
+  )
+}
+
+/**
  * A highlight's notice — what waits on you, archived, changed by a loop, no source left — in the look of the kit's
  * ArchivedNotice and DeletedNotice, as Peek's panel draws it (Katerina, 29 Nov: one look, Jan's words kept): the inset
  * card, 12px on all four sides, a muted 16px icon, the line in body-2-strong, what follows in its own words, and the way
- * forward under them or as a small button at its end.
+ * forward at its end, on the title's line (Katerina, 29 Nov: "the buttons should be aligned with the Fades in 27 days"):
+ * a small button is 24px, the line 20px, so it stands 2px above and below it, its middle on the line's.
  */
 export function HighlightNotice({ icon, title, children, action }: { icon: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
   return (
@@ -52,7 +65,7 @@ export function HighlightNotice({ icon, title, children, action }: { icon: React
         <span className="text-body-2-strong text-text-primary">{title}</span>
         {children}
       </span>
-      {action && <span className="flex shrink-0">{action}</span>}
+      {action && <span className="-my-0.5 flex shrink-0 items-center">{action}</span>}
     </Card>
   )
 }
