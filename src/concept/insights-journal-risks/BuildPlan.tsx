@@ -33,6 +33,7 @@ import {
   MetaText,
   Panel,
   Person,
+  Property,
   Select,
   Tabs,
   WithTooltip,
@@ -43,7 +44,7 @@ import { IssueRow, type IssueRowData } from "@/components/IssueRow";
 import type { IssuesTableRow } from "@/components/IssuesTable";
 import { ISSUE_STATUSES, hrefFor } from "@/fixtures/issues";
 import { AcceptReject, NewDot, TitleDot } from "./ItemParts";
-import { EdgeHeader } from "./PanelParts";
+import { EdgeHeader, HighlightNotice, PanelSection, Quiet } from "./PanelParts";
 import { wordIcon, wordTone } from "./MarkAs";
 
 type IssueStatus = "todo" | "in_progress" | "done" | "cancelled";
@@ -676,95 +677,115 @@ export function ScopeBoxes({ placed, openId, onOpen, onPlace }: { placed: Record
  * A line to decide, opened beside the list (Miky, 18 Nov: "clickable so in the right sidebar you can see details"):
  * what was seen, where it was found (the issue, its PR and AI session, when), then the recommendation and why, with
  * Accept, or another place.
+ *
+ * Laid out as the item panel is (Katerina, 29 Nov: "this side panel wasn't fixed as it should"): the kit's Panel at the
+ * column's 384px with its title as Ship's other panels have it; 16px in and 24px between parts; the title at h4 over one
+ * quiet line of where it came from; its words; the recommendation as the one notice look with Accept / ✕ on its title's
+ * line, and Put elsewhere as the small picker under it; then Details as the kit's Property rows. Jan's words kept.
  */
 export function ScopePanel({ id, onPlace, onClose }: { id: string; onPlace: (to: string) => void; onClose: () => void }) {
-  const [editing, setEditing] = useState(false);
   const l = TRIAGE.find((t) => t.id === id);
   if (!l) return null;
   const f = l.found;
   const issue = f && issueOf(f.ref);
+  // Where it came from, in one quiet line under the title, as an item's byline.
+  const byline = l.marked
+    ? `${l.marked.by} marked it as a To-do in ${l.marked.place} · ${l.at}`
+    : l.filed
+      ? `${l.filed.as} filed by ${l.filed.by} · ${l.at}`
+      : f
+        ? `Found while ${STEP[f.step]} ${f.ref} · ${l.at}`
+        : `From ${l.from} · ${l.at}`;
   return (
-    <div className="flex w-[384px] min-h-0 shrink-0 flex-col border-l border-border-default">
+    <div className="flex w-96 min-h-0 shrink-0 flex-col border-l border-border-default" data-item-panel>
       <Panel
-        title={<MetaText tone="muted">Scope to decide</MetaText>}
+        className="min-h-0 flex-1"
+        title="Scope to decide"
         actions={
           <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
             <IconX size={16} stroke={1.5} />
           </IconButton>
         }
       >
-        <ScrollArea className="min-h-0 flex-1" contentClassName="relative flex flex-col gap-5 px-4 pb-4">
-          <span className="flex flex-col gap-1">
-            {l.filed && <MetaText tone="muted">{l.filed.ref}</MetaText>}
-            <span className="text-h3 text-text-primary">{l.title}</span>
-          </span>
-          {l.detail && <span className="text-body-2 text-text-primary">{l.detail}</span>}
-          {f && (
-            <section className="flex flex-col gap-2" aria-label="Found while">
-              <MetaText tone="muted">
-                Found while {STEP[f.step]} · {l.at}
-              </MetaText>
-              <span className="flex min-w-0 items-center gap-2 text-body-2">
-                <MetaText tone="muted">{f.ref}</MetaText>
-                <Link href="#" variant="quiet" truncate onClick={(e) => e.preventDefault()}>
-                  {issue?.title}
-                </Link>
-              </span>
-              {(f.pr || f.session) && (
-                <span className="flex flex-wrap items-center gap-1.5">
-                  {f.session && <Chip href="#" onClick={stay} label={f.session} leadingIcon={<IconTerminal2 size={12} stroke={1.5} />} />}
-                  {f.pr && <Chip href="#" onClick={stay} label={f.pr} leadingIcon={<IconGitPullRequest size={12} stroke={1.5} />} />}
+        <div className="relative">
+          <div className="flex flex-col gap-6 px-4 pb-6 pt-4">
+            {/* What it is: the title, where it came from, its words. */}
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1">
+                <span className="text-h4 text-text-primary">{l.title}</span>
+                <span className="min-w-0">
+                  <Quiet>{byline}</Quiet>
                 </span>
-              )}
-            </section>
-          )}
-          {l.filed && (
-            <section className="flex flex-col gap-2" aria-label="Filed by">
-              <MetaText tone="muted">
-                {l.filed.as} filed · {l.at}
-              </MetaText>
-              <Person size={16} name={l.filed.by} />
-              {l.filed.from && (
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <IconCornerDownRight size={14} stroke={1.5} className="shrink-0 text-text-muted" />
-                  <MetaText tone="muted">Moved from {l.filed.from}</MetaText>
+              </div>
+              {l.detail && <span className="text-body-2 text-text-secondary">{l.detail}</span>}
+            </div>
+            {/* Where Claude would put it and why: the one notice look, Accept / ✕ on its title's line; another place under it. */}
+            {l.rec && (
+              <div className="flex flex-col gap-2">
+                <HighlightNotice
+                  icon={<IconArrowRight size={16} stroke={1.5} />}
+                  title={recSaid(l.rec)}
+                  action={<AcceptReject label="Accept" onAnswer={(yes) => onPlace(yes ? (l.rec?.to ?? "later") : "not")} />}
+                >
+                  <span className="text-caption text-text-muted">{l.rec.why}</span>
+                  {/* ✕ on someone's issue cancels it, so it says so before you press it. */}
+                  {l.filed && <span className="text-caption text-text-muted">{`✕ cancels ${l.filed.by}’s issue and tells ${l.filed.by} why.`}</span>}
+                </HighlightNotice>
+                <span className="flex">
+                  <Select size="small" fill="wash" className="w-auto" ariaLabel="Put elsewhere" placeholder="Put elsewhere…" value="" onChange={(v) => onPlace(v)} options={PUT_IN} />
                 </span>
-              )}
-            </section>
-          )}
-          {l.rec && (
-            <Card fill="surface" className="flex flex-col gap-3 p-3">
-              <span className="flex items-center gap-1.5 text-body-2 font-medium text-text-primary">
-                <IconArrowRight size={16} stroke={1.5} />
-                {recSaid(l.rec)}
-              </span>
-              <span className="text-body-2 text-text-secondary">{l.rec.why}</span>
-              {editing ? (
-                <span className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1">
-                    <Select size="small" ariaLabel="Put in" placeholder="Put in…" value="" onChange={(v) => onPlace(v)} options={PUT_IN} />
-                  </span>
-                  <Button variant="muted" size="small" onClick={() => setEditing(false)}>
-                    Cancel
-                  </Button>
-                </span>
-              ) : (
-                <span className="flex items-center gap-2">
-                  <AcceptReject label="Accept" onAnswer={(yes) => onPlace(yes ? (l.rec?.to ?? "later") : "not")} />
-                  <Button variant="outlined" size="small" onClick={() => setEditing(true)}>
-                    Put elsewhere
-                  </Button>
-                </span>
-              )}
-              {/* ✕ on someone's issue cancels it, so it says so before you press it. */}
-              {l.filed && (
-                <MetaText tone="muted">
-                  ✕ cancels {l.filed.by}’s issue and tells {l.filed.by} why.
-                </MetaText>
-              )}
-            </Card>
-          )}
-        </ScrollArea>
+              </div>
+            )}
+            {/* Where it was found or who filed it, as the item panel's Details: the kit's Property rows. */}
+            {(f || l.filed || l.marked) && (
+              <PanelSection title="Details">
+                <div className="flex flex-col gap-2">
+                  {f && (
+                    <Property label="Found in" className="items-start">
+                      <span className="flex min-w-0 flex-col gap-1.5 text-caption">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <MetaText tone="muted">{f.ref}</MetaText>
+                          <Link href="#" variant="quiet" truncate onClick={stay}>
+                            {issue?.title}
+                          </Link>
+                        </span>
+                        {(f.pr || f.session) && (
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            {f.session && <Chip href="#" onClick={stay} label={f.session} leadingIcon={<IconTerminal2 size={12} stroke={1.5} />} />}
+                            {f.pr && <Chip href="#" onClick={stay} label={f.pr} leadingIcon={<IconGitPullRequest size={12} stroke={1.5} />} />}
+                          </span>
+                        )}
+                      </span>
+                    </Property>
+                  )}
+                  {l.filed && (
+                    <>
+                      <Property label="Filed by">
+                        {/* The kit's Person takes the size around it: the caption, as every value in Details. */}
+                        <span className="text-caption text-text-primary">
+                          <Person size={16} name={l.filed.by} />
+                        </span>
+                      </Property>
+                      <Property label="Its key">
+                        <MetaText tone="muted">{l.filed.ref}</MetaText>
+                      </Property>
+                      {l.filed.from && (
+                        <Property label="Moved from" className="items-start">
+                          <span className="min-w-0 text-caption text-text-primary">{l.filed.from}</span>
+                        </Property>
+                      )}
+                    </>
+                  )}
+                  {l.marked && (
+                    <Property label="Marked in" className="items-start">
+                      <span className="min-w-0 text-caption text-text-primary">{`${l.marked.place}, ${l.marked.in === "chat" ? "a message" : "a block"} by ${l.marked.by}`}</span>
+                    </Property>
+                  )}
+                </div>
+              </PanelSection>
+            )}
+          </div>
+        </div>
       </Panel>
     </div>
   );
