@@ -1,6 +1,12 @@
 import { IconLink } from '@tabler/icons-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AppProvider } from '@estiva-app/ui'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useKeptLauncher } from '@estiva-app/launcher'
+import { captureOpenFile } from '@/launcher/openFile'
+
+const ShipLauncher = lazy(() => import('@/launcher/ShipLauncher').then((m) => ({ default: m.ShipLauncher })))
+import { AppProvider, ErrorBoundary } from '@estiva-app/ui'
+import { CrashOnPurpose, ScreenSteps, errorReporter } from '@/lib/errorReports'
+import { useReportFailure } from '@/lib/failureReports'
 import { createFolder, me, peopleIn, projectStatus, resolveInbound, settleClaims, useDirectory, useWorkspace, type DirectoryView, type FolderState, type WorkspaceState, installReadStateFlush } from '@/api'
 import { AppShell } from '@/components/AppShell'
 import { Banner } from '@/components/Banner'
@@ -12,6 +18,7 @@ import { ShipSidebar, type SidebarEntry, type SidebarFolder, type SidebarPlace }
 import { placedIn } from '@/lib/placement'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { reloadFolders, topLevelFolders, useFolders } from '@/api/useFolders'
+import { useTeamsYouAreIn } from '@/api/useTeamsYouAreIn'
 import { NewFolderDialog } from '@/components/NewFolderDialog'
 import { FolderPage } from '@/pages/FolderPage'
 import { HandoffPage } from '@/pages/HandoffPage'
@@ -27,7 +34,9 @@ import { useSidebarTopics } from '@/api/useSidebarTopics'
 import { isTopicAddress } from '@/lib/topicLinks'
 import { ID_CONFIG, RELAY_URL } from './config'
 import { beginSignIn, beginSignOut, signInAvailable, signedIn } from './auth/estivaId'
-import { identifierFromRef, type FolderSummary } from '@estiva-app/interop'
+import { type FolderSummary } from '@estiva-app/interop'
+import { loadLinkWords } from '@/api/fileLinks'
+import { fileIdOfAddress } from '@/lib/fileLinks'
 import { naddrToAddr } from '@estiva-app/protocol'
 import type { Opened } from '@/api/useWorkspace'
 import { ThreadsContext } from '@/api/useThreads'
@@ -68,9 +77,13 @@ export default function App() {
 function Shell() {
   const route = useRoute()
   const { state, partial, error, clock, loading, busy, refresh, wantThreads } = useWorkspace(openedBy(route))
+  // The two banners drawn here rather than said: the workspace could not be read (PROD-5).
+  useReportFailure(clock || error ? 'not-loaded' : undefined)
   const folders = useFolders()
   // The teams: what the sidebar lists, what a new project is filed into (FOL-2).
   const teams = useMemo(() => (folders ? topLevelFolders(folders) : undefined), [folders])
+  // Which of them you are in, for the sidebar's Other teams (Katerina, 23 November, as Peek's Teams column).
+  const yours = useTeamsYouAreIn(useMemo(() => teams?.map((team) => team.id), [teams]))
   // What is archived, and what with (FOL-46): read against every Folder, archived teams included.
   const archives = useMemo(() => (state ? archivesOf(state, folders ?? []) : undefined), [state, folders])
   // Your five newest topics (TOPI-9), each folding to the work it lists once the workspace is read.
@@ -102,7 +115,7 @@ function Shell() {
       )
       if (!ok || !id) return false
       // Created and not listed: opened anyway, so the one Folder that exists is the one on screen rather than a retry's second.
-      say(unlisted ? `Created ${name}, but the relay refused to list it, so it is in no sidebar — ${unlisted}` : `Created ${name}`, unlisted ? 'error' : 'ok')
+      say(unlisted ? `Created ${name}, but the relay refused to list it, so it is in no sidebar — ${unlisted}` : `Created ${name}`, unlisted ? 'error' : 'ok', 'not-added')
       go({ name: 'folder', id })
       return true
     },
@@ -139,7 +152,26 @@ function Shell() {
     })
   }, [state, partial, refresh])
 
+  // The words a file's link is handed out with (LIN-4), read once the workspace is drawn, so a cold open does not
+  // wait on them and Copy link rarely does.
+  useEffect(() => {
+    if (state && !partial) void loadLinkWords()
+  }, [state, partial])
+
   const [navOpen, setNavOpen] = useSidebarFold()
+
+  // ⌘K (KIN-6): one box for the whole app, about the issue or project open when it was opened, hidden rather than
+  // thrown away while it holds a sentence or an answer; the top bar's search opens it and carries its dot. The box's
+  // code loads on its first opening, so a cold open of Ship carries only the search.
+  const launcherPeople = useMemo(
+    () => mentionable.flatMap((p) => (p.pubkey ? [{ id: p.pubkey, name: p.name, ...(personOf(p.pubkey).picture ? { avatarSrc: personOf(p.pubkey).picture } : {}) }] : [])),
+    [mentionable, personOf],
+  )
+  const kept = useKeptLauncher(captureOpenFile, (box) => (
+    <Suspense fallback={null}>
+      <ShipLauncher {...box} people={launcherPeople} say={(text) => say(text, 'error', null)} />
+    </Suspense>
+  ))
 
   const copyKey = useCallback(async () => {
     try {
@@ -153,6 +185,9 @@ function Shell() {
   return (
     <AppShell
       logo="Estiva Ship"
+      onSearch={kept.toggle}
+      searchPlaceholder="Search Ship..."
+      {...(kept.searchStatus ? { searchStatus: kept.searchStatus, searchStatusLabel: kept.searchStatusLabel } : {})}
       navOpen={navOpen}
       onNavOpenChange={setNavOpen}
       identity={
@@ -209,14 +244,14 @@ function Shell() {
           {...sidebarProps(
             partial ? null : state,
             route,
-            (teams ?? []).map((f) => ({ id: f.id, name: f.name, addresses: f.addresses })),
+            (teams ?? []).map((f) => ({ id: f.id, name: f.name, addresses: f.addresses, ids: f.ids })),
             archives,
           )}
           {...sidebarTopics}
-          onOpenFolder={(folder) => go({ name: 'folder', id: folder.id })}
           onNewFolder={() => setCreatingFolder(true)}
           loading={(!state && loading) || partial}
           foldersLoading={folders === undefined}
+          {...(yours ? { yours } : {})}
         />
       }
     >
@@ -225,11 +260,21 @@ function Shell() {
         <WorkspacePeopleProvider value={cardPeople}>
           {/* Each page asks for the conversations it draws (APP-5). */}
           <ThreadsContext.Provider value={wantThreads}>
-            <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />
+            <ScreenSteps />
+            {/* A page that crashes shows "Something went wrong … try again" in
+                its place, and the sidebar keeps working (PROD-4). Keyed by the
+                page and what it shows, so opening any other page draws it
+                afresh; a tab or view inside the same page does not. */}
+            <ErrorBoundary key={pageKey(route)}>
+              <CrashOnPurpose />
+              {/* Waiting out the person's minute (busy) is still loading: the page's shape, not a blank page (SHI-61). */}
+              <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />
+            </ErrorBoundary>
           </ThreadsContext.Provider>
         </WorkspacePeopleProvider>
       </MentionPeopleProvider>
       {creatingFolder && <NewFolderDialog onCreate={newFolder} onClose={() => setCreatingFolder(false)} />}
+      {kept.launcher}
     </AppShell>
   )
 }
@@ -247,12 +292,19 @@ const SKELETON: Partial<Record<Route['name'], PageSkeletonShape>> = {
  * its own page, or a `/o/<naddr>` — Peek's Open link — whose address already
  * names it while `useInbound` resolves it.
  */
+/** Which page is open, as the page boundary's key: the kind of page and the object or team it shows. */
+function pageKey(route: Route): string {
+  const which =
+    'd' in route ? route.d : 'id' in route ? route.id : 'naddr' in route ? route.naddr : 'ref' in route ? route.ref : (route.folder ?? '')
+  return `${route.name}:${which}`
+}
+
 function openedBy(route: Route): Opened | undefined {
   if (route.name === 'project' || route.name === 'issue') return { kind: route.name, d: route.d }
   if (route.name !== 'inbound') return undefined
   try {
     const addr = naddrToAddr(route.naddr)
-    const d = identifierFromRef(addr)
+    const d = fileIdOfAddress(addr)
     if (d && addr.startsWith('30850:')) return { kind: 'project', d }
     if (d && addr.startsWith('30851:')) return { kind: 'issue', d }
   } catch {
@@ -292,7 +344,7 @@ function Page({ route, state, loading, directory, teams, folders, archives, say,
     so it never waits for the workspace, and draws its own rows while its
     files load (UIG-14 C8). The workspace's skeleton used to sit there first.
   */
-  if (route.name === 'folder') return <FolderPage id={route.id} folders={folders} nameOf={directory.nameOf} say={say} />
+  if (route.name === 'folder') return <FolderPage id={route.id} folders={folders} directory={directory} state={state} archives={archives} say={say} />
   // Another app's file is not Ship's fold either: it resolves on its own (PRO-22).
   if (route.name === 'elsewhere') return <HandoffPage word={route.word} fileRef={route.ref} query={route.query} />
   if (!state && loading) return <PageSkeleton shape={SKELETON[route.name] ?? 'rows'} />
@@ -301,7 +353,7 @@ function Page({ route, state, loading, directory, teams, folders, archives, say,
   if ((route.name === 'projects' || route.name === 'issues') && route.folder && !teams) return <PageSkeleton shape={SKELETON[route.name] ?? 'rows'} />
   switch (route.name) {
     case 'topics':
-      return <TopicsPage folders={folders} folder={route.folder} say={say} />
+      return <TopicsPage folders={folders} folder={route.folder} say={say} directory={directory} />
     case 'topic':
       return <TopicPage key={route.d} d={route.d} state={state} folders={folders} archives={archives} directory={directory} say={say} refresh={refresh} />
     case 'projects':
@@ -311,7 +363,7 @@ function Page({ route, state, loading, directory, teams, folders, archives, say,
     case 'project':
       return <ProjectPage state={state} directory={directory} teams={teams} archives={archives} d={route.d} view={route.view} tab={route.tab ?? 'overview'} say={say} refresh={refresh} />
     case 'issue':
-      return <IssuePage state={state} directory={directory} archives={archives} d={route.d} say={say} refresh={refresh} />
+      return <IssuePage state={state} directory={directory} teams={teams} archives={archives} d={route.d} say={say} refresh={refresh} />
     default:
       return <EmptyState icon={<IconLink size={16} stroke={1.5} />} message="Resolving reference…" />
   }
@@ -333,11 +385,12 @@ export function sidebarProps(
   archives: Archives | undefined = state ? archivesOf(state) : undefined,
 ) {
   const projects = state?.projects ?? []
-  const isOpen = (status: string) => status !== 'done' && status !== 'cancelled'
+  // Open work by what its status means (EAC-3), so a status Ship does not list still counts.
+  const isOpen = (stage: string | undefined) => stage !== 'done' && stage !== 'dropped'
   const issues = (state?.issues ?? []).filter((i) => !archives?.ofIssue(i))
-  const openIssues = issues.filter((i) => isOpen(i.status)).length
+  const openIssues = issues.filter((i) => isOpen(i.stage)).length
   // The number on Projects' Active tab, the one the entry opens (SHIPS-7). A deleted project is in no list (SPEC §6.5).
-  const activeProjects = projects.filter((p) => !p.deleted && !archives?.ofProject(p.addr) && projectStatus(p.status).stage === 'started').length
+  const activeProjects = projects.filter((p) => !p.deleted && !archives?.ofProject(p.addr) && p.stage === 'started').length
   // The team a project is in, by its state's listing and then its own Folder (FOL-5); the first, if two list it.
   const teamOf = (projectAddr: string | undefined) => {
     const project = projectAddr ? projects.find((p) => p.addr === projectAddr) : undefined
@@ -359,7 +412,8 @@ export function sidebarProps(
           : route.name === 'topics' || route.name === 'projects' || route.name === 'issues'
             ? { entry: route.name, folder: route.folder }
             : undefined
-  // A topic's page lights its own row among your topics (`openTopic`), and a project or an issue its row under each topic listing it.
+  // A topic's page lights its own row among your topics (`openTopic`); a project or an issue is lit under the initiative it was
+  // clicked under, else under its team: the sidebar keeps one place lit (Katerina, 23 November).
   const openFile =
     route.name === 'project' ? projects.find((p) => p.id === route.d)?.addr : route.name === 'issue' ? state?.issues.find((i) => i.id === route.d)?.addr : undefined
   return {
@@ -384,9 +438,12 @@ export function sidebarProps(
 function useBanner(showToast: (options: ToastOptions) => void) {
   const [banner, setBanner] = useState<{ tone: 'error'; text: string } | null>(null)
   const say = useCallback<Say>(
-    (text, tone = 'ok') => {
+    (text, tone = 'ok', failure) => {
       if (tone === 'ok') showToast({ label: text, type: 'success' })
-      else setBanner({ tone, text })
+      else {
+        setBanner({ tone, text })
+        if (failure !== null) errorReporter.failure(failure ?? 'unnamed')
+      }
     },
     [showToast],
   )
@@ -428,7 +485,7 @@ function useCanonicalPath(route: Route) {
  * right surface, or on the issue list with a reason. `replace`, not `go`:
  * Back should not bounce off a route that immediately redirects again.
  */
-function useInbound(route: Route, say: (text: string, tone?: 'ok' | 'error') => void, clear: () => void) {
+function useInbound(route: Route, say: Say, clear: () => void) {
   /* Bumped to ask a busy relay again. Tied to the link it is for, so another
      link starts at 0 without a reset that would run the read twice. */
   const [attempt, setAttempt] = useState<{ naddr: string; n: number } | null>(null)
@@ -452,14 +509,13 @@ function useInbound(route: Route, say: (text: string, tone?: 'ok' | 'error') => 
           clear()
         }
         if (!found) {
-          say('Could not resolve that reference — you may not have access to its team.', 'error')
+          say('Could not resolve that reference — you may not have access to its team.', 'error', 'not-resolved')
           return replace(HOME)
         }
-        // The resolved object's `d` — its uuid — is the tail of the address,
-        // and §7.2's grammar carries nothing else.
-        const d = identifierFromRef(found.addr)
+        // The resolved object's `d`, whole: an id a file can have, or no page (LIN-4).
+        const d = fileIdOfAddress(found.addr)
         if (!d) {
-          say('That reference resolved to something without an identifier.', 'error')
+          say('That reference resolved to something without an identifier.', 'error', 'not-resolved')
           return replace(HOME)
         }
         replace(found.kind === 'project' ? { name: 'project', d, view: 'table' } : { name: 'issue', d })
@@ -473,13 +529,13 @@ function useInbound(route: Route, say: (text: string, tone?: 'ok' | 'error') => 
           issue list with a false reason.
         */
         if (isRelayBusy(reason)) {
-          if (saidBusyFor.current !== naddr) say('Too busy right now — try again shortly.', 'error')
+          if (saidBusyFor.current !== naddr) say('Too busy right now — try again shortly.', 'error', 'not-loaded')
           saidBusyFor.current = naddr
           retry = setTimeout(() => setAttempt({ naddr, n: n + 1 }), INBOUND_BUSY_RETRY_MS)
           return
         }
         if (saidBusyFor.current === naddr) saidBusyFor.current = null
-        say('That reference is not a valid nostr address.', 'error')
+        say('That reference is not a valid nostr address.', 'error', 'link-not-valid')
         replace(HOME)
       })
       .finally(() => {
@@ -497,7 +553,7 @@ function useInbound(route: Route, say: (text: string, tone?: 'ok' | 'error') => 
 function topicOfNaddr(naddr: string): string | undefined {
   try {
     const addr = naddrToAddr(naddr)
-    return isTopicAddress(addr) ? (identifierFromRef(addr) ?? undefined) : undefined
+    return isTopicAddress(addr) ? (fileIdOfAddress(addr) ?? undefined) : undefined
   } catch {
     return undefined
   }

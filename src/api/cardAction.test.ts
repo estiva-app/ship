@@ -50,10 +50,12 @@ let changes: SignedEvent[] = []
 
 vi.mock('./store', () => ({
   relay: {
-    query: async (filters: { kinds?: number[] }[]) => {
+    query: async (filters: { kinds?: number[]; fields?: string }[]) => {
       const kinds = filters.flatMap((f) => f.kinds ?? [])
       if (kinds.includes(31990)) return [manifest]
-      return [...(kinds.includes(30851) ? [root] : []), ...(kinds.includes(30850) ? [projectRoot] : []), ...(kinds.includes(1851) ? changes : [])]
+      // The open read (`fields`) answers the record and each field's current change.
+      const opened = filters.some((f) => f.fields)
+      return [...(kinds.includes(30851) ? [root] : []), ...(kinds.includes(30850) ? [projectRoot] : []), ...(kinds.includes(1851) || opened ? changes : [])]
     },
     publish: (event: SignedEvent) => publish(event),
   },
@@ -133,11 +135,21 @@ describe('a change made from a card', () => {
     expect(tags.filter((t) => t[0] === 'stage')).toEqual([['stage', 'status', 'done']])
   })
 
+  // Interop 0.110 (§6.2): a change says the type of the file it changes, right after its id.
+  it('signs the change with the type of the file it changes', async () => {
+    expect(await applyCardAction({ reference: `nostr:${addrToNaddr(ISSUE)}`, actionId: 'set-issue-status', value: 'done' })).toEqual({ ok: true })
+    const tags = publish.mock.calls[0][0].tags
+    expect(tags.slice(0, 3).map((t) => t[0])).toEqual(['a', 'O', 'K'])
+    expect(tags.filter((t) => t[0] === 'K')).toEqual([['K', 'osnova.issue']])
+  })
+
   it('signs nothing whose id is another file’s or named twice, or whose stage is about another field', async () => {
     const id = ISSUE.split(':')[2]
     const rewrites: [string, (tags: string[][]) => string[][]][] = [
       ['another file’s id', (tags) => tags.map((t) => (t[0] === 'O' ? ['O', 'another-file'] : t))],
       ['a second id', (tags) => [...tags, ['O', id]]],
+      ['another file type', (tags) => tags.map((t) => (t[0] === 'K' ? ['K', 'osnova.project'] : t))],
+      ['a second type', (tags) => [...tags, ['K', 'osnova.issue']]],
       ['a stage about another field', (tags) => tags.map((t) => (t[0] === 'stage' ? ['stage', 'assignee', t[2]] : t))],
       ['a second stage', (tags) => [...tags, ['stage', 'status', 'started']]],
     ]
@@ -152,5 +164,34 @@ describe('a change made from a card', () => {
   it('says what the relay answered when it refuses', async () => {
     publish.mockResolvedValueOnce({ ok: false, reason: 'restricted: not a member' })
     expect(await applyCardAction({ reference: `nostr:${addrToNaddr(ISSUE)}`, actionId: 'set-issue-status', value: 'done' })).toEqual({ ok: false, reason: 'restricted: not a member' })
+  })
+})
+
+describe('a change made from a card, where the file’s type is kept in order (ALL-6)', () => {
+  /** The issue's status as the relay holds it now: the change a new one follows. */
+  const status = signed(
+    { pubkey: SHIP, created_at: 1_700_000_300, kind: 1851, tags: [['a', ISSUE], ['O', ISSUE.split(':')[2]], ['field', 'status'], ['value', 'todo'], ['h', FOLDER]], content: '' },
+    '5',
+  )
+
+  it('names the field’s current change as the one it follows', async () => {
+    changes = [status]
+    expect(await applyCardAction({ reference: `nostr:${addrToNaddr(ISSUE)}`, actionId: 'set-issue-status', value: 'done' })).toEqual({ ok: true })
+    expect(publish).toHaveBeenCalledTimes(1)
+    const [event] = publish.mock.calls[0]
+    expect(event.tags.filter((t) => t[0] === 'prev')).toEqual([['prev', status.id]])
+    expect(tagsOf(event)).toMatchObject({ a: ISSUE, h: FOLDER, field: 'status', value: 'done' })
+  })
+
+  it('names the file’s first record for a field never set', async () => {
+    expect(await applyCardAction({ reference: `nostr:${addrToNaddr(ISSUE)}`, actionId: 'set-issue-status', value: 'done' })).toEqual({ ok: true })
+    expect(publish.mock.calls[0][0].tags.filter((t) => t[0] === 'prev')).toEqual([['prev', root.id]])
+  })
+
+  it('signs nothing whose `prev` is not the change it read', async () => {
+    changes = [status]
+    runtime.rewrite = (tags) => [...tags.filter((t) => t[0] !== 'prev'), ['prev', 'e'.repeat(64)]]
+    expect(await applyCardAction({ reference: `nostr:${addrToNaddr(ISSUE)}`, actionId: 'set-issue-status', value: 'done' })).toMatchObject({ ok: false })
+    expect(publish).not.toHaveBeenCalled()
   })
 })

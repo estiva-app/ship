@@ -10,12 +10,14 @@ import { useParentArchive } from '@/api/useParentArchive'
 import { useWorkspacePeople } from '@/components/editing/mentionables'
 import { cardShapes } from '@/lib/cardShapes'
 import { hrefOf, linkedKindOf, linkStateOf, notAvailable } from '@/lib/linked'
+import { dOf } from '@/lib/fileLinks'
 import { isOwnKind } from '@/lib/ownKinds'
 import { writtenLink } from '@/api/linkCards'
 import { noteCardAvailability, rememberedUnavailable } from '@/lib/unavailableCards'
 import { KIND } from '@/nostr/kinds'
 import { href } from '@/router'
 import { Reference } from './Reference'
+import { useReportFailure } from '@/lib/failureReports'
 
 /*
   A message's links, drawn by the kit (`@estiva-app/ui` 0.75): a chip in a
@@ -91,7 +93,7 @@ function isAbsent(uri: string, object: ForeignObject | null | undefined): boolea
 /** Where a file's comment count opens: a Ship file's page, its comments beside it (ONE-6), anyone else's file in its own app. */
 export function conversationHref(object: ForeignObject): string {
   if (!isOwnKind(object.kind) || !object.address) return hrefOf(object)
-  const d = object.address.split(':').slice(2).join(':')
+  const d = dOf(object.address)
   const title = object.slots.title
   const slug = title && !title.isPubkey ? title.value : undefined
   return object.kind === KIND.PROJECT ? href({ name: 'project', d, slug, view: 'table' }) : href({ name: 'issue', d, slug })
@@ -159,6 +161,7 @@ export function MessageCard({
   const naddr = uri.replace(/^nostr:/i, '')
   // A failed read (a 429, the network) is not an answer: it says neither "not available" nor "available again".
   const failed = object === null && resolveFailed(uri)
+  useReportFailure(error ? 'not-sent' : failed ? 'not-loaded' : undefined)
   const availability = object === undefined || failed ? undefined : !!object && !object.unreachable
   useEffect(() => {
     if (availability !== undefined) noteCardAvailability(naddr, availability)

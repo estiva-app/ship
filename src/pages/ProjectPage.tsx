@@ -2,19 +2,22 @@ import { newestDrawn, useMarkRead, useShownThreads } from '@/lib/useMarkRead'
 import { useNewSince } from '@/lib/useNewSince'
 import { ownConversations, recordChannel } from '@/lib/ownConversation'
 import { resolveBlockAnchor, toRenderTree, type ContentFormat, type Embed, type LinkResolver, type PartPointer, type SignedEvent } from '@estiva-app/protocol'
-import { linksIn, mentionedInOf } from '@estiva-app/interop'
+import { fileUrlOf, linksIn, mentionedInOf } from '@estiva-app/interop'
+import { fileUrl, heldLinkWords } from '@/api/fileLinks'
 import { knownLinkValue, links, useAskLinks } from '@/api/linkCards'
 import { MAX_LINKS_PER_MESSAGE } from '@/lib/linksNamingCards'
 import type { AttachmentIndex, EditIndex } from '@/api'
 import { signedIn } from '@/auth/estivaId'
 import { useReopenHeld } from '@/auth/heldTyping'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useUnfinished } from './creating'
+import { useFormHere } from '@/launcher/forms'
 import {
   ISSUE_STATUSES,
   PROJECT_STATUSES,
-  lookupStatus,
   progressOf,
   projectStatus,
+  unlistedFirst,
   archiveProject,
   createIssue,
   deleteMessage,
@@ -32,7 +35,7 @@ import {
   addMentioned,
   setProjectField,
   setProjectDeleted,
-  noteProjectText,
+  noteFileText,
   startConversation,
   workFolder,
   channelContext,
@@ -54,6 +57,7 @@ import {
 } from '@/api'
 import { useRelated, withoutTopics } from '@/api/useRelated'
 import { useHistoryFold } from '@/api/useFileChanges'
+import { useChangedAt } from '@/api/useChangedAt'
 import { useFileTopics } from '@/api/useFileTopics'
 import { useThreads } from '@/api/useThreads'
 import { editTargetOf, MEMBER_FIELD_PREFIX, refusalReason } from '@estiva-app/conversation'
@@ -102,7 +106,7 @@ export function threadFor(
   /*
     Edits, applied here rather than in the fold — CON-4.
 
-    `foldFolder` is a two-repo contract whose conformance test walks the union
+    `readState` is a two-repo contract whose conformance test walks the union
     of keys, so the edit cannot be a field on `Message`; the package folds it
     beside the fold and this is where the two meet. A message with no edit is
     untouched, so the omitted case is exactly today's behaviour.
@@ -128,7 +132,7 @@ export function threadFor(
       id: m.id,
       // Read again by the shared fold with the page's reactions and resolutions (ONE-9).
       event: eventOf(m),
-      // A NIP-22 comment, or a reply to one, carries an `A`; chat does not (fold.ts).
+      // A NIP-22 comment, or a reply to one, carries an `A`; chat does not (conversations.ts).
       kind: m.anchor ? 1111 : 9,
       author: directory.personOf(m.author),
       at: m.createdAt,
@@ -222,7 +226,7 @@ export function resolveAnswer(state: FolderState, threadId: string, resolved: bo
   const folder = folderOfMessage(state, threadId)
   if (!folder) return Promise.resolve('That conversation is no longer on this page.')
   return answerOf(() => resolveThread({ folder, threadId, resolved, note })).then((answer) => {
-    if (answer !== true && !resolved) say(`Not reopened: ${refusalReason(answer)}.`, 'error')
+    if (answer !== true && !resolved) say(`Not reopened: ${refusalReason(answer)}.`, 'error', 'not-saved')
     return answer
   })
 }
@@ -515,6 +519,20 @@ export function pickerPeople(state: FolderState, directory: DirectoryView): Work
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/**
+ * A file's Copy link (LIN-4): the shared writer's link, `/<word>/<slug>-<d>` on
+ * this host, which opens the same file on every app's host. A file whose id no
+ * file can have (the relay refuses one) has none, and says so.
+ */
+export async function copyFileLink(address: string, title: string | undefined, say: Say) {
+  // Written in the click itself when the words are held (App reads them once the workspace is drawn): a browser may
+  // refuse a clipboard write that waits on the network after the click.
+  const held = heldLinkWords()
+  const url = held ? fileUrlOf(address, held, window.location.origin, title) : await fileUrl(address, title)
+  if (url) return copyText(url, 'Link copied', 'Copy this link:', say)
+  say('This file has no link.', 'error')
+}
+
 /** Put text on the clipboard, or show it when the clipboard is not available — the old app's fallback. */
 export async function copyText(text: string, done: string, prompt: string, say: Say) {
   try {
@@ -555,7 +573,7 @@ export function ProjectPage({
    * Folder's chat (`recordChannel`), and so Related and Move to Folder… know the
    * one it is in (`placedIn`). `undefined` while they are read.
    */
-  teams: readonly { id: string; name?: string; hasState: boolean; addresses?: readonly string[] }[] | undefined
+  teams: readonly { id: string; name?: string; hasState: boolean; addresses?: readonly string[]; ids?: readonly string[] }[] | undefined
   /** The object's `d`, which is all a §7.2 URL carries. */
   d: string
   view: ProjectViewName
@@ -567,8 +585,12 @@ export function ProjectPage({
 }) {
   const project = state.projects.find((candidate) => candidate.id === d)
   const [dialog, setDialog] = useState<'issue' | 'delete' | 'move' | 'archive' | null>(null)
+  const unfinished = useUnfinished('Issue')
   const newIssueHold = project && `new-issue:${project.addr}`
   useReopenHeld(newIssueHold, () => setDialog('issue'))
+  // ⌘K's Add issue here (KIN-6): this project's own Add issue, while it takes one (not archived, not deleted).
+  const takesIssues = !!project && !project.deleted && !archives.ofProject(project.addr)
+  useFormHere('issue', useMemo(() => (takesIssues ? () => setDialog('issue') : undefined), [takesIssues]))
   const record = recordChannel(project?.contentFolder, teams)
   /*
     The conversations this page draws, read for it (APP-5): its own Folders,
@@ -579,24 +601,35 @@ export function ProjectPage({
   const held = useThreads(state, project ? [project.contentFolder, ...(record ? [record] : [])] : [], project ? [project.addr] : [])
   // Each text shown is one a save may be edited from (ALO-5): the change it follows.
   useEffect(() => {
-    if (project) noteProjectText(project)
+    if (project) noteFileText(project)
   }, [project])
 
-  const issues = useMemo<IssuesTableRow[]>(() => {
-    if (!project) return []
-    // An issue archived on its own is out of the list (FOL-46); one archived
-    // only with this project is the project's, and on its page.
-    return state.issues
-      .filter((issue) => {
-        const archive = archives.ofIssue(issue)
-        return issue.projectAddr === project.addr && (!archive || !!archive.with)
-      })
-      .map((issue) => {
+  // An issue archived on its own is out of the list (FOL-46); one archived
+  // only with this project is the project's, and on its page.
+  const listed = useMemo(
+    () =>
+      project
+        ? state.issues.filter((issue) => {
+            const archive = archives.ofIssue(issue)
+            return issue.projectAddr === project.addr && (!archive || !!archive.with)
+          })
+        : [],
+    [project, state.issues, archives],
+  )
+  // Where issues are read by their fields the load holds no text save (ISS-4): when each last changed comes from the relay.
+  const changedAt = useChangedAt(
+    useMemo(() => listed.map((issue) => issue.addr), [listed]),
+    state.issueTexts !== undefined,
+  )
+  const issues = useMemo<IssuesTableRow[]>(
+    () =>
+      listed.map((issue) => {
         // Who follows an issue is not an update to it (SHI-31): a Join or an Add does not move it up the table.
         const touched = state.activity.filter((change) => change.target === issue.addr && !change.field.startsWith(MEMBER_FIELD_PREFIX)).at(-1)
-        return { ...rowFor(issue, state, directory), openedBy: directory.personOf(issue.author), at: touched?.createdAt ?? issue.createdAt }
-      })
-  }, [project, state, directory, archives])
+        return { ...rowFor(issue, state, directory), openedBy: directory.personOf(issue.author), at: Math.max(touched?.createdAt ?? issue.createdAt, changedAt[issue.addr] ?? 0) }
+      }),
+    [listed, state, directory, changedAt],
+  )
 
   const { events: elsewhere, reread: rereadElsewhere } = useMentionsElsewhere(project?.addr, state)
   const linksAnswered = useMentionLinks(project?.addr, state, elsewhere)
@@ -697,7 +730,8 @@ export function ProjectPage({
   // The Folder that lists the project, which is not its record's for a project
   // a retired `folder` change once pointed at a team (MAN-5) or one moved since
   // (FOL-7). The record's own Folder until the listings are read.
-  const listedIn = project && teams ? placedIn({ addr: project.addr, folder: project.contentFolder }, teams)[0]?.id : undefined
+  const team = project && teams ? placedIn({ addr: project.addr, folder: project.contentFolder }, teams)[0] : undefined
+  const listedIn = team?.id
   const related = useRelated(listedIn ?? project?.contentFolder, project?.addr)
   const topics = useFileTopics(project?.id)
   const shownRelated = useMemo(() => withoutTopics(related, topics.state), [related, topics.state])
@@ -731,13 +765,21 @@ export function ProjectPage({
     void assignMissingRefs(project, state).then(() => refresh())
   }, [project, issues, state, refresh])
 
+  // Its History from every change to it once History is open (where projects are read by their fields); until then,
+  // and for "Edited", the load's current ones. A History read that failed (`null`) shows what the load holds rather
+  // than stay pending. Folded once per read, not on every render.
+  const ownChanges = useMemo(
+    () => (project && state.texts !== undefined ? withChangesOf(project, state, everyChange ?? undefined) : state),
+    [project, state, everyChange],
+  )
+
   // After every hook: a link followed before its project is held draws this, then the page, with the same hooks.
   // A project you cannot read and one that is not there read the same, so the link says neither which nor its title (ALO-5).
   if (!project) return <NoAccessNotice what="project" />
   // A deleted project reached by navigating is held by its newest change only (ALO-5): its first title would show until the rest lands.
   if (project.deleted && state.texts && !state.texts.includes(project.addr)) return <PageSkeleton shape="project" />
 
-  const progress = progressOf(issues.map((issue) => issue.status), (value) => lookupStatus(ISSUE_STATUSES, value))
+  const progress = progressOf(issues)
   const set = (field: 'title' | 'description' | 'status' | 'lead', value: string, note: string, contentFormat?: string) => act(note, () => setProjectField(project, field, value, note, contentFormat), say, refresh)
   // Its own archive, which the ⋯ toggles; and the one the page shows, which may be its team's (FOL-46).
   const own = ownArchive(project, state.activity)
@@ -751,9 +793,6 @@ export function ProjectPage({
   const byFields = state.texts !== undefined
   const textPending = byFields && !state.texts!.includes(project.addr)
   const deleted = project.deleted
-  // Its History from every change to it once History is open; until then, and for "Edited", the load's current ones.
-  // A History read that failed (`null`) shows what the load holds rather than stay pending.
-  const ownChanges = byFields ? withChangesOf(project.addr, state, everyChange ?? undefined) : state
   // Where the load already holds every change (no fields read), History needs no read of its own and stays open.
   const historyFold = byFields
     ? { open: history.open, onOpenChange: history.setOpen, pending: history.open && everyChange === undefined }
@@ -808,6 +847,8 @@ export function ProjectPage({
           />
         }
         crumbs={{ projectsHref: href({ name: 'projects' }), title: project.title }}
+        // Its team, the one chip after the trail (Katerina, 18 November, D7), named as the sidebar names it.
+        {...(team ? { team: { id: team.id, name: team.name ?? team.id } } : {})}
         header={{
           title: project.title,
           description: project.description,
@@ -950,7 +991,7 @@ export function ProjectPage({
           // An older writer's `active` or `done` reads as the status it meant, as on Projects (SHIPS-7).
           status: projectStatus(project.status).value,
           // Each with its colour, so the picker draws the status's shape (ONE-6, step 4b).
-          statuses: PROJECT_STATUSES.map(({ value, label, colour }) => ({ value, label, colour })),
+          statuses: unlistedFirst(projectStatus(project.status).value, PROJECT_STATUSES),
           onStatusChange: (value) => void set('status', value, `Status → ${value}`),
           lead: project.lead ?? '',
           people,
@@ -968,8 +1009,8 @@ export function ProjectPage({
           archive: own ? 'own' : archive ? 'with' : 'none',
           onArchive: () => (own ? unarchive() : setDialog('archive')),
           onDelete: () => setDialog('delete'),
-          // The page's own address, without the open tab or the board: the short link (`href` leaves the defaults out).
-          onCopyLink: () => void copyText(new URL(href({ name: 'project', d: project.id, slug: project.title, view: 'table' }), window.location.origin).href, 'Link copied', 'Copy this link:', say),
+          // The file's link, without the open tab or the board.
+          onCopyLink: () => void copyFileLink(project.addr, project.title, say),
         }}
       />
 
@@ -978,13 +1019,13 @@ export function ProjectPage({
           projects={[{ value: project.addr, label: project.title }]}
           project={{ addr: project.addr, title: project.title }}
           holdKey={newIssueHold}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            unfinished.forget()
+            setDialog(null)
+          }}
           onCreate={async (draft) => {
-            const result = await createIssue(project, state, draft)
-            if (!result.ok) {
-              say(`Issue rejected — ${result.reason}`, 'error')
-              return false
-            }
+            const result = await createIssue(project, state, draft, unfinished.held())
+            if (!unfinished.landed(result, say)) return false
             await refresh([result.folder ?? project.contentFolder])
             say('Issue created')
             return true
@@ -1018,7 +1059,7 @@ export function ProjectPage({
           onConfirm={async () => {
             const result = await deleteProject(project)
             if (!result.ok) {
-              say(`Delete rejected — ${result.reason}`, 'error')
+              say(`Delete rejected — ${result.reason}`, 'error', 'not-deleted')
               return false
             }
             say('Project deleted')

@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FolderState } from '@/api'
+import { relayAnswer, timesAnswer } from '@/test/listRead'
+/** What each of Ship's statuses means, as the fold puts it beside the status (EAC-3). */
+const STAGE: Record<string, string> = { planned: 'open', todo: 'open', in_progress: 'started', completed: 'done', done: 'done', cancelled: 'dropped' }
+const issueStage = (status: string) => STAGE[status]
+const projectStage = (status: string) => STAGE[status]
 
 /*
   SHIPS-4: a topic's page in Ship, drawn from the real topics read (interop's
@@ -17,17 +22,20 @@ const answer = async (filters: Record<string, unknown>[]) => {
   asked.push(...filters)
   if (down) throw new Error('relay unreachable')
   if (refuseDocuments && filters.some((f) => (f.kinds as number[] | undefined)?.includes(30842))) throw new Error('rate limited')
-  return held.filter((e) => filters.some((f) => matches(f, e)))
+  // The list read (`fields: 'newest'`) answered as the relay does: each file with its fields' current changes.
+  return relayAnswer(held, filters, (e, f) => matches(f, e))
 }
 vi.mock('@/api/store', () => ({
   relay: { query: (filters: Record<string, unknown>[]) => answer(filters), queryAll: (filters: Record<string, unknown>[]) => answer(filters) },
   signer: { pubkey: 'c'.repeat(64) },
-  projectFieldsNow: async () => undefined,
+  times: async (filters: Record<string, unknown>[]) => timesAnswer(held as never, filters),
 }))
 vi.mock('@/api/nip44', () => ({ nip44: { decrypt: async () => undefined } }))
 
 import { TopicPage } from './TopicPage'
 import { prefetchTopics, resetTopicsForTests } from '@/api/topics'
+import { forgetManifestsForTests } from '@/api/foreign'
+import { forgetLinkWordsForTests } from '@/api/fileLinks'
 import { archivesOf } from '@/lib/archive'
 import { buildManifest } from '@/nostr/manifest'
 
@@ -77,6 +85,8 @@ const manifest = (app: string, host: string, kinds: string[]) => {
   return { ...event(unsigned.kind, [['d', app], ...kinds.map((k) => ['k', k]), ['web', `https://${host}/o/<bech32>`, 'naddr'], ...tags]), content }
 }
 const leafDocument = (d: string, title: string) => event(30842, [['d', d], ['title', title], ['h', 'team']])
+/** A file of Peek's own (a bare file, §6.7): what neither Ship nor Leaf draws. */
+const peekFile = (d: string, title: string) => event(30840, [['d', d], ['title', title], ['h', 'team']])
 const projectRoot = (d: string) => event(30850, [['d', d], ['title', d], ['h', 'team']])
 const issueRoot = (d: string) => event(30851, [['d', d], ['title', d], ['h', 'team']])
 const projectAddr = (d: string) => `30850:${OWNER}:${d}`
@@ -86,8 +96,8 @@ const issueAddr = (d: string) => `30851:${OWNER}:${d}`
 function ship(projects: { d: string; status: string; archived?: boolean }[], issues: { d: string; status: string; project?: string; archived?: boolean }[]) {
   const fields = (archived?: boolean) => (archived ? { archived: { value: 'true', by: OWNER, at: 1 } } : {})
   const state = {
-    projects: projects.map(({ d, status, archived }) => ({ addr: projectAddr(d), id: d, title: `Project ${d}`, status, fields: fields(archived) })),
-    issues: issues.map(({ d, status, project, archived }) => ({ addr: issueAddr(d), id: d, title: `Issue ${d}`, status, ...(project ? { projectAddr: projectAddr(project) } : {}), fields: fields(archived) })),
+    projects: projects.map(({ d, status, archived }) => ({ addr: projectAddr(d), id: d, title: `Project ${d}`, status, stage: projectStage(status), fields: fields(archived) })),
+    issues: issues.map(({ d, status, project, archived }) => ({ addr: issueAddr(d), id: d, title: `Issue ${d}`, status, stage: issueStage(status), ...(project ? { projectAddr: projectAddr(project) } : {}), fields: fields(archived) })),
     activity: [],
   } as unknown as FolderState
   return { state, archives: archivesOf(state as never) }
@@ -103,7 +113,15 @@ function Page(props: { d: string; state: FolderState; folders: never[] | { id: s
   return <TopicPage d={props.d} state={state} folders={props.folders as never} archives={props.archives} directory={DIRECTORY} say={() => {}} refresh={async () => {}} />
 }
 const page = () => document.querySelector('[data-surface="topic"]') as HTMLElement
-const workRows = () => [...page().querySelectorAll('[data-topic-work]')].map((row) => row.textContent)
+/** Each kind's list: the kit's `ItemList` under its heading, named "<initiative>’s <kind>s". */
+const LIST_OF: Record<string, RegExp> = { project: /’s projects$/, issue: /’s issues$/, document: /’s documents$/, file: /’s files$/ }
+const listsOnPage = () => [...page().querySelectorAll<HTMLElement>('[role="table"]')]
+/** A list's rows, past its hidden headings, with the rows folded under a row. */
+const rowsIn = (list: HTMLElement) => [...list.querySelectorAll<HTMLElement>('[role="rowgroup"] [role="row"]')]
+/** A kind's rows, in the page's order. */
+const kindRows = (kind: string) => listsOnPage().filter((list) => LIST_OF[kind]!.test(list.getAttribute('aria-label') ?? '')).flatMap(rowsIn)
+/** The projects and issues drawn, by name, in the page's order (the kit's `ItemList` rows). */
+const workRows = () => listsOnPage().flatMap(rowsIn).map((row) => row.querySelector('a > span')?.textContent)
 
 // A failed test leaves no fake clock or spy behind it.
 afterEach(() => {
@@ -112,52 +130,76 @@ afterEach(() => {
 })
 
 beforeEach(() => {
+  // Each test's manifests are its own: the link words are read again from them.
+  forgetLinkWordsForTests()
   held.length = 0
   asked.length = 0
   down = false
   refuseDocuments = false
   resetTopicsForTests()
+  // Each test publishes its own manifests; one a test before it read must not answer for them.
+  forgetManifestsForTests()
   history.replaceState(null, '', `/topic/${D}`)
 })
 
 describe("A topic's page in Ship", () => {
-  it('draws its title, team and summary, its projects as the Projects page does, its issues with their status, its Leaf documents opening Leaf, and Open in Peek in its ⋯ (TOPI-8)', async () => {
-    const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+  // SHI-64: a move leaves the topic's `h` in the team it left, and the team it went to lists it by its id.
+  it('names the team whose list names the topic by its id, not the team it was started in', async () => {
+    held.push(manifest('peek', 'peek.estiva.app', ['30840']), topic(D, 'Widgets'))
+    const { state, archives } = ship([], [])
+    render(<Page d={D} state={state} folders={[{ id: 'team', name: 'Started here', addresses: [] } as never, { id: 'moved', name: 'Moved here', addresses: [], ids: [D] } as never]} archives={archives} />)
+
+    await waitFor(() => expect(page().querySelector('[data-topic-loaded]')).not.toBeNull())
+    expect(within(page()).getByText('Moved here')).toBeTruthy()
+    expect(within(page()).queryByText('Started here')).toBeNull()
+  })
+
+  /** File ids, as every file has (LIN-1): a project's and an issue's row link to them. */
+  const P1 = '0b6e2a51-7c3d-4f8e-9a1b-2c3d4e5f6a71'
+  const I1 = '0b6e2a51-7c3d-4f8e-9a1b-2c3d4e5f6a72'
+  it('draws its title, team and summary, its projects as the Projects page does, its issues with their status, its Leaf documents opening Leaf; its team as the one chip and Open into Peek after its name, its ⋯ only Copy link (TOPI-8; D4, D5)', async () => {
     held.push(manifest('ship', 'ship.estiva.app', ['30850', '30851']), manifest('peek', 'peek.estiva.app', ['30840']), manifest('leaf', 'leaf.estiva.app', ['30842']))
-    held.push(projectRoot('p1'), issueRoot('i1'), leafDocument('doc1', 'Testing widgets'))
-    held.push(topic(D, 'Widgets', { summary: 'Small live cards' }), lists(D, 'i1'), lists(D, 'p1'), lists(D, 'doc1'))
+    held.push(projectRoot(P1), issueRoot(I1), leafDocument('doc1', 'Testing widgets'))
+    held.push(topic(D, 'Widgets', { summary: 'Small live cards' }), lists(D, I1), lists(D, P1), lists(D, 'doc1'))
     const { state, archives } = ship(
-      [{ d: 'p1', status: 'in_progress' }],
-      [{ d: 'i1', status: 'todo', project: 'p1' }, { d: 'i2', status: 'done' }, { d: 'i3', status: 'done', project: 'p1' }, { d: 'i4', status: 'cancelled', project: 'p1' }],
+      [{ d: P1, status: 'in_progress' }],
+      [{ d: I1, status: 'todo', project: P1 }, { d: 'i2', status: 'done' }, { d: 'i3', status: 'done', project: P1 }, { d: 'i4', status: 'cancelled', project: P1 }],
     )
     render(<Page d={D} state={state} folders={[{ id: 'team', name: 'HQ' } as never]} archives={archives} />)
 
     await waitFor(() => expect(page().querySelector('[data-topic-loaded]')).not.toBeNull())
     expect(screen.getByRole('heading', { name: 'Widgets' })).toBeTruthy()
-    expect(within(page()).getByText('HQ')).toBeTruthy()
+    // Its team: the one chip after its name, opening the team's page; said once, not again under the title (Katerina, 18 November, D4).
+    expect(screen.getByRole('link', { name: 'HQ' }).getAttribute('href')).toBe('/app/teams/team')
+    expect(within(page()).getAllByText('HQ')).toHaveLength(1)
     expect(within(page()).getByText('Small live cards')).toBeTruthy()
-    // No "Conversation in Peek" link: the ⋯ opens the topic in Peek, and the conversation is in the column beside the page.
+    // No "Conversation in Peek" link: Open after its name opens it in Peek, in a new tab, as Peek's and Leaf's Open into
+    // another app (D5); the conversation is in the column beside the page.
     expect(screen.queryByRole('link', { name: /Conversation in Peek/ })).toBeNull()
+    const open = screen.getByRole('link', { name: 'Open in Peek' })
+    expect(open.getAttribute('href')).toBe(`https://peek.estiva.app/topic/widgets-${D}`)
+    expect(open.getAttribute('target')).toBe('_blank')
+    expect(open.textContent).toBe('Open')
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in Peek' }))
-    expect(opened).toHaveBeenCalledWith(`https://peek.estiva.app/topic/widgets-${D}`, '_blank', 'noopener')
-    expect(screen.queryByRole('menuitem', { name: /Archive|Delete|Move/ })).toBeNull()
-    opened.mockRestore()
-    // The project first though the topic listed the issue first, drawn as the Projects page draws it, under All.
-    const [project, ...more] = [...page().querySelectorAll<HTMLElement>('[data-project]')]
+    await waitFor(() => expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Copy link']))
+    // No tabs: a project's status is a column of its row (Katerina, 18 November, A4: direction A).
+    expect(screen.queryByRole('tab')).toBeNull()
+    // The project first though the topic listed the issue first, with the Projects list's facts.
+    const [project, ...more] = kindRows('project')
     expect(more).toEqual([])
-    expect(within(project!).getByRole('link').textContent).toBe('Project p1')
-    expect(screen.getByRole('tab', { name: /All/ }).getAttribute('aria-selected')).toBe('true')
+    expect(within(project!).getByRole('link').textContent).toBe(`Project ${P1}`)
+    expect(within(project!).getByText('In Progress')).toBeTruthy()
     // Done of all but the cancelled one, so a finished project reads full (Miky, 3 Nov, SHIPS-7).
-    expect(within(project!).getByText('1 / 2')).toBeTruthy()
-    // An issue it does not list is not drawn.
-    const [issue, ...rest] = [...page().querySelectorAll<HTMLElement>('[data-topic-work]')]
+    // As the kit's small ring and its count (Katerina, 18 November: "the small progress which is a circle").
+    expect(within(project!).getByText('1/2')).toBeTruthy()
+    // An issue it does not list is not drawn; the one it lists names its project under its name, and its status.
+    const [issue, ...rest] = kindRows('issue')
     expect(rest).toEqual([])
-    expect(within(issue!).getByRole('link').textContent).toBe('Issue i1')
-    expect(within(issue!).getByText('Project p1')).toBeTruthy()
+    expect(within(issue!).getByText(`Issue ${I1}`)).toBeTruthy()
+    expect(within(issue!).getByText(`Project ${P1}`)).toBeTruthy()
     expect(within(issue!).getByText('Todo')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Project p1' }).getAttribute('href')).toBe('/project/project-p1-p1')
-    expect(screen.getByRole('link', { name: 'Issue i1' }).getAttribute('href')).toBe('/issue/issue-i1-i1')
+    expect(screen.getByRole('link', { name: `Project ${P1}` }).getAttribute('href')).toBe(`/project/project-${P1}-${P1}`)
+    expect(screen.getByRole('link', { name: new RegExp(`^Issue ${I1}`) }).getAttribute('href')).toBe(`/issue/issue-${I1}-${I1}`)
     await waitFor(() => expect(screen.getByRole('link', { name: /Testing widgets/ }).getAttribute('href')).toMatch(/^https:\/\/leaf\.estiva\.app\//))
     // The address bar gets the topic's slug.
     expect(location.pathname).toBe(`/topic/widgets-${D}`)
@@ -174,34 +216,48 @@ describe("A topic's page in Ship", () => {
     render(<Page d={D} state={state} folders={[{ id: 'team', name: 'HQ' } as never]} archives={archives} />)
 
     await waitFor(() => expect(page().querySelector('[data-topic-loaded]')).not.toBeNull())
-    const titles = [...page().querySelectorAll<HTMLElement>('[data-project], [data-topic-work]')].map((row) => within(row).getAllByRole('link')[0]!.textContent)
+    const titles = workRows()
     expect(titles).toEqual(['Project p2', 'Project p1', 'Issue i2', 'Issue i1'])
   })
 
-  it('says "No projects, issues or documents yet." for a topic listing none, with no Archived link', async () => {
+  it('says Peek’s own line for a topic listing none, with no Archived link (review of 23 November, B2)', async () => {
     held.push(manifest('peek', 'peek.estiva.app', ['30840']), topic(D, 'Empty'))
     const { state, archives } = ship([], [])
     render(<Page d={D} state={state} folders={[]} archives={archives} />)
-    await waitFor(() => expect(within(page()).getByText('No projects, issues or documents yet.')).toBeTruthy())
+    await waitFor(() => expect(within(page()).getByText('None yet. An initiative can be only a conversation.')).toBeTruthy())
     expect(screen.queryByRole('button', { name: /Archived/ })).toBeNull()
   })
 
-  it('draws its projects under the Projects page’s tabs: Active holds only the one in progress, in the topic’s order (TOPI-8)', async () => {
+  it('lists its projects in the topic’s order, each with its status, and no tabs (TOPI-8; A4)', async () => {
     held.push(manifest('ship', 'ship.estiva.app', ['30850', '30851']), manifest('peek', 'peek.estiva.app', ['30840']))
     held.push(projectRoot('p1'), projectRoot('p2'), projectRoot('p3'))
     held.push(topic(D, 'Widgets'), lists(D, 'p3'), lists(D, 'p1'), lists(D, 'p2'))
     const { state, archives } = ship([{ d: 'p1', status: 'in_progress' }, { d: 'p2', status: 'planned' }, { d: 'p3', status: 'completed' }], [])
     render(<Page d={D} state={state} folders={[]} archives={archives} />)
-    await waitFor(() => expect(page().querySelectorAll('[data-project]').length).toBe(3))
-    const names = () => [...page().querySelectorAll<HTMLElement>('[data-project]')].map((row) => within(row).getByRole('link').textContent)
-    expect(names()).toEqual(['Project p3', 'Project p1', 'Project p2'])
-    fireEvent.click(screen.getByRole('tab', { name: /Active/ }))
-    expect(names()).toEqual(['Project p1'])
-    fireEvent.click(screen.getByRole('tab', { name: /Completed/ }))
-    expect(names()).toEqual(['Project p3'])
+    await waitFor(() => expect(kindRows('project').length).toBe(3))
+    expect(workRows()).toEqual(['Project p3', 'Project p1', 'Project p2'])
+    const statuses = kindRows('project').map((row) => ['Completed', 'In Progress', 'Planned'].find((word) => within(row).queryByText(word)))
+    expect(statuses).toEqual(['Completed', 'In Progress', 'Planned'])
+    expect(screen.queryByRole('tab')).toBeNull()
   })
 
-  it('says who edited an issue and a document last, and folds a document open to its pages (TOPI-8)', async () => {
+  it('shows an issue’s assignee as a face on its row, and nothing where an issue has no such fact (A4)', async () => {
+    held.push(manifest('ship', 'ship.estiva.app', ['30850', '30851']), manifest('peek', 'peek.estiva.app', ['30840']))
+    held.push(issueRoot('i1'), topic(D, 'Widgets'), lists(D, 'i1'))
+    const { state, archives } = ship([], [{ d: 'i1', status: 'todo' }])
+    Object.assign((state as unknown as { issues: Record<string, unknown>[] }).issues[0]!, { assignee: OWNER })
+    render(<Page d={D} state={state} folders={[]} archives={archives} />)
+    const row = await waitFor(() => {
+      const found = (kindRows('issue')[0] ?? null)
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(within(row).getByLabelText('Ana Duarte')).toBeTruthy()
+    // A fact an issue does not have (progress) is an empty cell, not the dash that means "not read yet" (Katerina, 18 November).
+    expect(within(row).queryByText('–')).toBeNull()
+  })
+
+  it('says who edited an issue and a document last, and when, and folds a document open to its pages (TOPI-8; A4)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date((1_700_000_000 + 3 * 3600) * 1000))
     const KATERINA = 'b'.repeat(64)
@@ -230,34 +286,65 @@ describe("A topic's page in Ship", () => {
     })
     render(<Page d={D} state={state} folders={[]} archives={archives} />)
 
-    await waitFor(() => expect(page().querySelector('[data-topic-work]')).not.toBeNull())
-    expect(within(page().querySelector<HTMLElement>('[data-topic-work]')!).getByText('bbbbbbbb, 1h ago')).toBeTruthy()
+    await waitFor(() => expect((kindRows('issue')[0] ?? null)).not.toBeNull())
+    // The When column says who edited it last and when, in today's words (Katerina, 23 November: "if the who edited last is
+    // the current wording keep it"); its assignee is in the People column.
+    expect(within(kindRows('issue')[0]!).getByText('bbbbbbbb, 1h ago')).toBeTruthy()
     const row = await waitFor(() => {
-      const found = page().querySelector<HTMLElement>(`[data-topic-document="${SPEC}"]`)
+      const found = (kindRows('document').find((found) => within(found).queryByRole('link', { name: 'Widgets spec' })) ?? null)
       expect(found).not.toBeNull()
       return found!
     })
+    // The shared list's row: who edited it last and when in When, as the issue above it; it opens Leaf in a new tab.
     expect(within(row).getByText('bbbbbbbb, 2h ago')).toBeTruthy()
+    expect(within(row).getByRole('link', { name: 'Widgets spec' }).getAttribute('target')).toBe('_blank')
     expect(screen.queryByRole('link', { name: 'Row widget' })).toBeNull()
-    fireEvent.click(within(row).getByRole('button', { name: 'Show the pages in Widgets spec' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Show what is under Widgets spec' }))
     expect(screen.getByRole('link', { name: 'Row widget' })).toBeTruthy()
     vi.useRealTimers()
   })
 
-  it('keeps archived work behind "Archived · n", and when all of it is archived says so and shows it', async () => {
+  it('lists another app’s file under Files, after Documents, its type under its name, opening its app in a new tab (review of 23 November, A10)', async () => {
+    held.push(manifest('ship', 'ship.estiva.app', ['30850', '30851']), manifest('peek', 'peek.estiva.app', ['30840']), manifest('leaf', 'leaf.estiva.app', ['30842']))
+    held.push(projectRoot('p1'), leafDocument('doc1', 'Testing widgets'), peekFile('f1', 'Launch sketches'))
+    held.push(topic(D, 'Widgets'), lists(D, 'f1'), lists(D, 'p1'), lists(D, 'doc1'))
+    const { state, archives } = ship([{ d: 'p1', status: 'in_progress' }], [])
+    render(<Page d={D} state={state} folders={[]} archives={archives} />)
+
+    const row = await waitFor(() => {
+      const found = (kindRows('file')[0] ?? null)
+      expect(found).not.toBeNull()
+      return found!
+    })
+    // Each kind under its heading in the page's order; Files last, counted as the others are.
+    expect(workRows()).toEqual(['Project p1', 'Testing widgets', 'Launch sketches'])
+    expect(within(page()).getByText('Files')).toBeTruthy()
+    const link = within(row).getByRole('link', { name: /Launch sketches/ })
+    expect(link.getAttribute('href')).toMatch(/^https:\/\/peek\.estiva\.app\//)
+    expect(link.getAttribute('target')).toBe('_blank')
+    // Its type in its app's word, as Leaf's rows say it: Peek's file is a "topic" until Peek's manifest says otherwise
+    // (its `fileNoun`; review of 23 November, A9).
+    expect(within(row).getByText('Topic')).toBeTruthy()
+  })
+
+  it('keeps archived work in a shut Archived fold at the end, and when all of it is archived says so and opens it (A4)', async () => {
     held.push(manifest('peek', 'peek.estiva.app', ['30840']), issueRoot('live'), issueRoot('gone'))
     held.push(topic(D, 'Mixed'), lists(D, 'live'), lists(D, 'gone'))
     const { state, archives } = ship([], [{ d: 'live', status: 'todo' }, { d: 'gone', status: 'done', archived: true }])
     const { unmount } = render(<Page d={D} state={state} folders={[]} archives={archives} />)
-    await waitFor(() => expect(workRows()).toEqual(['Issue liveTodo']))
-    fireEvent.click(screen.getByRole('button', { name: 'Archived · 1' }))
-    expect(workRows()).toEqual(['Issue liveTodo', 'Issue goneDone'])
+    await waitFor(() => expect(within(page()).getByText('Issue live')).toBeTruthy())
+    const fold = screen.getByRole('button', { name: /^Archived/ })
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(fold)
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+    expect(workRows()).toEqual(['Issue live', 'Issue gone'])
     unmount()
 
     const all = ship([], [{ d: 'live', status: 'todo', archived: true }, { d: 'gone', status: 'done', archived: true }])
     render(<Page d={D} state={all.state} folders={[]} archives={all.archives} />)
-    await waitFor(() => expect(within(page()).getByText('All of its projects and issues are archived.')).toBeTruthy())
-    expect(workRows()).toEqual(['Issue liveTodo', 'Issue goneDone'])
+    await waitFor(() => expect(within(page()).getByText('Everything it lists is archived.')).toBeTruthy())
+    expect(screen.getByRole('button', { name: /^Archived/ }).getAttribute('aria-expanded')).toBe('true')
+    expect(workRows()).toEqual(['Issue live', 'Issue gone'])
   })
 
   it('reads the topics once more for a topic the held read lacks, then says it is not available', async () => {
@@ -266,7 +353,7 @@ describe("A topic's page in Ship", () => {
     const before = asked.filter((f) => (f.kinds as number[] | undefined)?.includes(30840)).length
     const { state, archives } = ship([], [])
     render(<Page d={D} state={state} folders={[]} archives={archives} />)
-    await waitFor(() => expect(screen.getByText("You can't open this topic")).toBeTruthy())
+    await waitFor(() => expect(screen.getByText("You can't open this initiative")).toBeTruthy())
     expect(asked.filter((f) => (f.kinds as number[] | undefined)?.includes(30840)).length).toBe(before * 2)
   })
 
@@ -278,18 +365,18 @@ describe("A topic's page in Ship", () => {
     asked.length = 0
     const { state, archives } = ship([], [])
     render(<Page d={D} state={state} folders={[]} archives={archives} />)
-    await waitFor(() => expect(screen.getByText("You can't open this topic")).toBeTruthy())
+    await waitFor(() => expect(screen.getByText("You can't open this initiative")).toBeTruthy())
     expect(asked.filter((f) => (f.kinds as number[] | undefined)?.includes(30840)).length).toBe(one)
   })
 
-  it('offers Try again, not "You can’t open this topic", when reading the topics again failed', async () => {
+  it('offers Try again, not "You can’t open this initiative", when reading the topics again failed', async () => {
     held.push(manifest('peek', 'peek.estiva.app', ['30840']), topic('other', 'Other'))
     await prefetchTopics()
     down = true
     const { state, archives } = ship([], [])
     render(<Page d={D} state={state} folders={[]} archives={archives} />)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy())
-    expect(screen.queryByText("You can't open this topic")).toBeNull()
+    expect(screen.queryByText("You can't open this initiative")).toBeNull()
     // The topic was started meanwhile, and the relay answers again.
     down = false
     held.push(topic(D, 'New one'))
@@ -304,7 +391,7 @@ describe("A topic's page in Ship", () => {
     refuseDocuments = true
     const { state, archives } = ship([], [])
     render(<Page d={D} state={state} folders={[]} archives={archives} />)
-    await waitFor(() => expect(screen.getByText('Documents didn’t load.')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('What it lists didn’t load.')).toBeTruthy())
     refuseDocuments = false
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(screen.getByRole('link', { name: /Testing widgets/ })).toBeTruthy())
@@ -339,3 +426,4 @@ describe("A topic's page in Ship", () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy())
   })
 })
+

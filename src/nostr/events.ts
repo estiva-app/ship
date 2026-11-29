@@ -12,6 +12,7 @@ import {
   addr,
   attachmentsInDocument,
   buildMessage,
+  changeTypeTags,
   embedTagsOf,
   imetaTag,
   threadTags,
@@ -23,7 +24,8 @@ import {
   type UnsignedEvent,
 } from '@estiva-app/protocol'
 import { buildComment, buildReply, mentionTagsFor, urgentTagsFor, type CommentRef } from '@estiva-app/conversation'
-import { KIND } from './kinds'
+import { stageTagFor } from '@estiva-app/interop'
+import { ISSUE_STATUSES, KIND, PROJECT_STATUSES } from './kinds'
 import { manifestContent } from './manifest'
 import { summaryText } from './summary'
 
@@ -275,6 +277,7 @@ export function buildChange(
   },
 ): UnsignedEvent {
   assertFolderId(args.folder)
+  const stage = stageTagFor(args.field, args.value, offeredOptions(args.target, args.field))
   return {
     pubkey,
     created_at: toNostrSeconds(createdAtMs),
@@ -284,6 +287,9 @@ export function buildChange(
       // The file it is about, by its id, as a comment names its file (SPEC §6.2).
       // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-change-is-about-its-file-as-a-comment-is.md
       ['O', args.target.split(':').slice(2).join(':')],
+      // The type of the file it changes, so a read can ask for changes by type (SPEC §6.2); none for a team itself.
+      // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-change-says-the-type-of-its-file.md
+      ...changeTypeTags(args.target),
       ['field', args.field],
       ['value', args.value],
       ['h', args.folder],
@@ -336,10 +342,23 @@ export function buildChange(
         a move to "No project" names nothing.
       */
       ...(isMove(args.target, args.field) && PROJECT_ADDRESS.test(args.value) ? [['A', args.value]] : []),
+      /*
+        What the chosen status means, last — SPEC §6.2's `stage` (EAC-4): the
+        stage of the option Ship offered, so any app counts the change without
+        Ship's list. Derived here, like `imeta` and `p`, so no caller can omit
+        it; interop's rule, so Ship and every declared action write the same
+        tag. A cleared value, or one Ship does not offer, carries none.
+        why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-companys-statuses-are-its-own-layer-of-a-types-properties.md
+      */
+      ...(stage ? [stage] : []),
     ],
     content: args.note ?? '',
   }
 }
+
+/** The options Ship offers for a field of the target's kind: its project or issue statuses for `status`, none otherwise. */
+const offeredOptions = (target: string, field: string) =>
+  field !== 'status' ? undefined : target.startsWith(`${KIND.PROJECT}:`) ? PROJECT_STATUSES : target.startsWith(`${KIND.ISSUE}:`) ? ISSUE_STATUSES : undefined
 
 /** Whether a change is a move: the field the manifest declares as `movedBy` for the target's kind — see `buildChange`. */
 const isMove = (target: string, field: string) => field === 'project' && target.startsWith(`${KIND.ISSUE}:`)
@@ -422,15 +441,10 @@ export function buildConversationMessage(
     linkTags?: readonly NostrTag[]
     /** The card the message asks for under it, one `embed` per file (SPEC §13.6.2) — `embedsToSend`. */
     embeds?: readonly Embed[]
-    /**
-     * The types the relay keeps in order (NIP-11 `files.requires_prev`): the
-     * file a comment is on, and a card's file, are named by their ids too (ALO-8).
-     */
-    inOrder?: readonly string[]
   },
 ): UnsignedEvent {
   assertFolderId(args.folder)
-  const embeds = embedTagsOf(args.embeds ?? [], args.inOrder)
+  const embeds = embedTagsOf(args.embeds ?? [])
 
   /*
     The tags the body earns (CON-25), the ones Peek appends: a `p` per person it
@@ -459,7 +473,6 @@ export function buildConversationMessage(
       body: args.body,
       comment: args.replyToComment,
       files: args.files,
-      inOrder: args.inOrder,
       tags: [...mentionTagsFor(args.body), ...earned({ address: args.replyToComment.anchor, event: args.replyToComment.id }), ...embeds],
     })
   }
@@ -470,7 +483,6 @@ export function buildConversationMessage(
       about: args.about,
       blockId: args.blockId,
       files: args.files,
-      inOrder: args.inOrder,
       tags: [...mentionTagsFor(args.body), ...earned({ address: args.about }), ...embeds],
     })
   }

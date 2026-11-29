@@ -92,12 +92,12 @@ import { fileContext, me, READ_DWELL_MS, useDirectory, useWorkspace } from '@/ap
 import { readTopicPlace } from '@/api/foreign'
 import { PUBLISH_DEBOUNCE_MS, resetReadStateForTests } from '@/api/readStateSync'
 import { signedIn } from '@/auth/estivaId'
-import { foldFolder } from '@/nostr/fold'
+import { readState } from '@/nostr/read'
 import { foldEdits } from '@estiva-app/conversation'
 import { store } from '@/api/store'
 import App from '@/App'
 
-const STATE = { projects: [], issues: [], activity: [], conversations: [], anchors: {}, edits: {}, attachments: {}, urgent: {}, parts: {}, embeds: {}, folders: [], events: [], threadsAt: { [TEAM]: 1 }, mentionsOf: [TOPIC] } as unknown as WorkspaceState
+const STATE = { projects: [], issues: [], activity: [], conversations: [], anchors: {}, edits: {}, attachments: {}, urgent: {}, parts: {}, embeds: {}, folders: [], events: [], threadsAt: {}, mentionsOf: [], ownOf: [TOPIC], liveAt: { [TEAM]: 1 } } as unknown as WorkspaceState
 /** The topic with a conversation Katerina started about it ten minutes ago, which the viewer has not read. */
 const SAID_AT = Math.floor(Date.now() / 1000) - 600
 const said = { id: 'd'.repeat(64), author: KATERINA, createdAt: SAID_AT, body: 'Shipping Friday?', folder: TEAM, about: [TOPIC] }
@@ -148,17 +148,19 @@ describe("A topic's page at the wire (TOPI-8)", () => {
     expect(published.filter((event) => event.kind === 1851)).toEqual([])
   })
 
-  it('Join from the members pill follows the topic at All, on the topic, in its team, as Peek’s switch writes it', async () => {
+  it('Join from the members pill puts you in the initiative with no level, on it, in its team, as Peek’s Join writes it, so it lights at Important', async () => {
     await open()
     fireEvent.click(await screen.findByRole('button', { name: /members?$/ }))
     const dialog = await screen.findByRole('dialog', { name: /Members/ })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Join' }))
     await waitFor(() => expect(published.some((event) => event.kind === 1851)).toBe(true))
-    const follow = published.find((event) => event.kind === 1851)!
-    expect(tag(follow, 'a')).toBe(TOPIC)
-    expect(tag(follow, 'h')).toBe(TEAM)
-    expect(tag(follow, 'field')).toBe(`follow:${follow.pubkey}`)
-    expect(tag(follow, 'value')).toBe('all')
+    const join = published.find((event) => event.kind === 1851)!
+    expect(tag(join, 'a')).toBe(TOPIC)
+    expect(tag(join, 'h')).toBe(TEAM)
+    expect(tag(join, 'field')).toBe(`member:${join.pubkey}`)
+    expect(tag(join, 'value')).toBe('true')
+    // No level: Important is the level of anyone in it who chose none (Katerina, 18 November).
+    expect(published.some((event) => event.kind === 1851 && tag(event, 'field')?.startsWith('follow:'))).toBe(false)
   })
 
   it('Leave from the members pill, for someone in the topic at All, takes them out of it, on the topic, in its team', async () => {
@@ -250,7 +252,7 @@ describe('A reaction from the topic page names whose message it is on (ACT-6)', 
   })
   /** The workspace holding one conversation about the topic: its events (message, replies, edits), folded as a read folds them. */
   const holding = (...events: (Signed & { created_at: number })[]) => {
-    const folded = foldFolder(events as never)
+    const folded = readState(events as never)
     return { ...STATE, conversations: folded.conversations, edits: foldEdits(events as never), anchors: { [MESSAGE]: [TOPIC] }, events } as unknown as WorkspaceState
   }
   /** Picks 👍 on the message reading `text`; on a reply, `replyId` says which card. */
@@ -261,10 +263,19 @@ describe('A reaction from the topic page names whose message it is on (ACT-6)', 
     // A reply is drawn once its thread is opened.
     if (replyId) await user.click(await within(column).findByText(/1 reply/))
     await screen.findByText(text)
-    const card = replyId ? (document.querySelector(`[data-reply-id="${replyId}"]`) as HTMLElement) : column
-    ;(replyId ? [card] : column.querySelectorAll('[data-comment-body], [data-reply-id]')).forEach((each) => fireEvent.mouseEnter(each))
-    await user.click(within(card).getByRole('button', { name: 'React' }))
-    await user.click(await screen.findByRole('button', { name: 'Makes sense' }))
+    // The card is found again on each try, and React pressed only while no picker is open: on a loaded CI runner
+    // (ship deploy run 44381099049) the reply's React was pressed and no picker opened, which a press on a card
+    // drawn again between finding it and pressing it would do; never reproduced locally.
+    await waitFor(() => {
+      const column = document.querySelector('[data-comments-column]') as HTMLElement
+      const card = replyId ? (document.querySelector(`[data-reply-id="${replyId}"]`) as HTMLElement) : column
+      if (!screen.queryByRole('button', { name: 'Makes sense' })) {
+        ;(replyId ? [card] : column.querySelectorAll('[data-comment-body], [data-reply-id]')).forEach((each) => fireEvent.mouseEnter(each))
+        fireEvent.click(within(card).getByRole('button', { name: 'React' }))
+      }
+      expect(screen.getByRole('button', { name: 'Makes sense' })).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: 'Makes sense' }))
   }
   async function reactWithThumbsUp(text?: string, replyId?: string) {
     await pickThumbsUp(text, replyId)

@@ -16,8 +16,10 @@
  * Generic over the shapes it reads, so this file knows no kinds.
  */
 import { archivedAncestorOf } from '@estiva-app/interop'
+import { listsFile } from './placement'
 import { archivedLine as sharedArchivedLine, type ArchiveDialogProps, type ArchivedNoticeProps } from '@estiva-app/ui'
 import { ago } from './time'
+import { ARCHIVED_OR_DELETED } from '../nostr/files'
 
 /** Ship wrote this note on every archive before FOL-46; it is not a resolution. */
 const PLACEHOLDER_NOTE = 'archived'
@@ -35,10 +37,12 @@ export interface ArchiveState {
 
 interface Archivable {
   addr: string
-  fields: Record<string, { value: string; by: string; at: number }>
+  /** Each field's winning change: its `id` names the change in the activity list. */
+  fields: Record<string, { value: string; by: string; at: number; id: string }>
 }
 
 interface ChangeLike {
+  id: string
   target: string
   field: string
   value: string
@@ -50,17 +54,17 @@ interface FolderLike {
   name?: string
   channel?: string
   addresses?: readonly string[]
+  ids?: readonly string[]
   archived?: { by: string; at: number; resolution?: string }
 }
 
 /** The file's own archive, if the winning `archived` change archived it. */
 export function ownArchive(file: Archivable, activity: readonly ChangeLike[]): ArchiveState | undefined {
   const winner = file.fields.archived
-  // Any non-empty value, as Ship's fold has always read a project's.
-  if (!winner?.value) return undefined
-  // The activity list is in the order the fold replays, so the last change to
-  // this field is the one that won, and its note is the resolution.
-  const change = activity.findLast((c) => c.target === file.addr && c.field === 'archived')
+  // Only `true`, as the fold and every manifest reader read it (SPEC §6.5, TES-2).
+  if (winner?.value !== ARCHIVED_OR_DELETED) return undefined
+  // The change that won, as the shared read counted it (MOV-4): its note is the resolution.
+  const change = activity.findLast((c) => c.id === winner.id && c.target === file.addr && c.field === 'archived')
   const note = change?.note.trim()
   return {
     by: winner.by,
@@ -144,7 +148,7 @@ export function archivesOf(
       continue
     }
     // Placed as the sidebar places it: by the states that list it, then by its own Folder.
-    const listing = folders.filter((folder) => folder.addresses?.includes(project.addr))
+    const listing = folders.filter((folder) => listsFile(folder, project.addr))
     const placed = listing.length ? listing : folders.filter((folder) => folder.id === project.contentFolder)
     const archivedTeam = placed.length && placed.every((folder) => folder.archived) ? placed[0] : undefined
     projects.set(

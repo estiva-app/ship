@@ -14,25 +14,33 @@
  * is, the layer has failed and that belongs on PRO-7 rather than being worked
  * around here.
  */
-import { pointerToAddress, referenceToPointer, type SignedEvent } from '@estiva-app/protocol'
+import { changeTypeOf, pointerToAddress, referenceToPointer, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
+import type { CreatableKindRead, LauncherApplied, LauncherApply } from '@estiva-app/launcher'
+import type { AddressPointer } from '@estiva-app/protocol'
 import {
   buildActionEvents,
+  createFile,
+  KIND_CHANNEL_METADATA,
+  TEXT_FIELD,
   resolveActingManifest,
   conversationCountsOf,
   archiveImpact,
   createLoadQuery,
+  withTimes,
   createPeopleCache,
   createProjectionCache,
   listFolders,
+  topLevelFolders,
   nestingOf,
   resolveFolderContents,
   resolveForeignEvent,
   resolveForeignObject,
   resolveForeignRoots,
-  resolveForeignObjects,
   fileCandidates,
   folderOf,
   isArchived,
+  openFile,
+  writeChange,
   searchFileReferences,
   readTopics,
   readYourTopics,
@@ -48,11 +56,13 @@ import {
 
 /** Chain-walking, from the runtime — one implementation, not one per consumer. */
 export { pickWidget } from '@estiva-app/interop'
-import { KIND_CHANGE, placeFilters, placeListing, type Listed, type ReferenceCandidate } from '@estiva-app/conversation'
+import { KIND_CHANGE, placeFilters, placeListing, teamMembersOf, type Listed, type ReferenceCandidate, type TeamMember } from '@estiva-app/conversation'
 import { relatedTo } from '@/lib/ownKinds'
 import { safeLink } from '@/lib/handoff'
 import { KIND } from '../nostr/kinds'
-import { inOrderOption, projectFieldsNow, relay, signer, timesOption } from './store'
+import { DOCUMENT_TYPE, ISSUE_TYPE, PROJECT_TYPE, TOPIC_TYPE } from '@estiva-app/protocol'
+import { relay, searchedTypes, signer, times } from './store'
+import { profileKeys } from './profileKeys'
 
 export type { ForeignObject, ResolvedSlot, FolderContents, FolderSummary } from '@estiva-app/interop'
 
@@ -67,9 +77,14 @@ export type { ForeignObject, ResolvedSlot, FolderContents, FolderSummary } from 
  * Each event once: the relay answers every filter on its own, so a file two filters match comes back twice — an
  * issue asked by its own card and as its project's (ALO-23) — and the project's card would list it twice.
  */
-const query = async (filters: Record<string, unknown>[]): Promise<SignedEvent[]> => [
-  ...new Map((await relay.query(filters as never)).map((event) => [event.id, event])).values(),
-]
+const query = withTimes(
+  async (filters: Record<string, unknown>[]): Promise<SignedEvent[]> => [
+    ...new Map((await relay.query(filters as never)).map((event) => [event.id, event])).values(),
+  ],
+  // The same reader's times read: a file the list read leaves out, a deleted one, is read by its current changes and
+  // still says who deleted it, never by every change it ever had (aa0ddf0c).
+  (filters) => times(filters),
+)
 
 /**
  * One load of Folder reads (APP-2): a Folder listing and the Folders' contents
@@ -101,7 +116,7 @@ let workspaceTook: () => void = () => undefined
 const workspaceStarted = new Promise<void>((resolve) => (workspaceTook = resolve))
 export function firstLoad(reader: 'workspace' | 'listing'): QueryFn | undefined {
   if (!firstLoadFor.delete(reader)) return undefined
-  const read = (firstLoadQuery ??= createLoadQuery((filters) => relay.queryAll(filters as never), { paged: true }))
+  const read = (firstLoadQuery ??= createLoadQuery(withTimes((filters) => relay.queryAll(filters as never), (filters) => times(filters)), { paged: true }))
   if (!firstLoadFor.size) firstLoadQuery = undefined
   if (reader === 'workspace') {
     workspaceTook()
@@ -140,6 +155,11 @@ export function firstLoad(reader: 'workspace' | 'listing'): QueryFn | undefined 
  * re-read on every tick, which is what keeps the widget live.
  */
 const manifests = createProjectionCache()
+
+/** Forgets the tab's manifests, for a test that publishes its own: the cache keeps a whole sweep (interop 0.118). */
+export function forgetManifestsForTests(): void {
+  manifests.clear()
+}
 
 /**
  * Who the people in a foreign object are, remembered for this tab (SHA-16).
@@ -286,14 +306,11 @@ function pubkeysOf(object: ForeignObject): string[] {
  */
 async function readCards(references: readonly string[]): Promise<Map<string, Promise<ForeignObject | null>>> {
   const answers = new Map<string, Promise<ForeignObject | null>>()
-  const read = await listRead().catch(() => ({}) as { listRead?: true })
-  const addressed = read.listRead
-    ? references.flatMap((reference) => {
-        const address = addressOfReference(reference)
-        return address ? [[reference, address] as const] : []
-      })
-    : []
-  // Without the list read, or for a reference that names no address, each its full read, as before.
+  const addressed = references.flatMap((reference) => {
+    const address = addressOfReference(reference)
+    return address ? [[reference, address] as const] : []
+  })
+  // A reference that names no address, each its full read.
   for (const reference of references) if (!addressed.some(([r]) => r === reference)) answers.set(reference, readFull(reference))
   if (!addressed.length) return answers
   const listed = readListed(addressed.map(([, address]) => address))
@@ -309,7 +326,7 @@ async function readCards(references: readonly string[]): Promise<Map<string, Pro
 
 /** Files by the list read, with the people they name; a failed people read leaves names to the next tick. */
 async function readListed(addresses: readonly string[]): Promise<Map<string | undefined, ForeignObject>> {
-  const objects = await resolveForeignRoots(addresses, query, manifests, { listRead: true, children: true })
+  const objects = await resolveForeignRoots(addresses, query, manifests, { children: true })
   const keys = [...new Set(objects.flatMap((object) => [object, ...(object.children ?? [])].flatMap(pubkeysOf)))]
   const people = keys.length ? await profiles.viaRelay(query)(keys).catch(() => ({})) : {}
   return new Map(
@@ -327,21 +344,41 @@ export async function parentArchiveOf(reference: string): Promise<ForeignObject[
   return file?.archived?.with ? file.archived : undefined
 }
 
+/** What a card's failure calls the file, as Peek's card says it. */
+const FILE_NOUN: Record<number, string> = { 30850: 'project', 30851: 'issue', 30840: 'topic', 30842: 'page' }
+
 /** The fields a card never writes: a file's words, and its archive. */
 const NOT_ON_A_CARD = new Set(['title', 'summary', 'description', 'archived'])
 
-/** The tags a §7.3 change carries: the file and its id, the field, its value, the Folder, the writer's clock, a person it names, and a staged option's stage. */
-const CHANGE_TAGS = new Set(['a', 'O', 'field', 'value', 'h', 'ts', 'p', 'stage'])
+/**
+ * The tags a §7.3 change carries: the file and its id, the field, its value, the Folder, the writer's clock, a person it
+ * names, a staged option's stage, and the change it follows where its type is kept in order (§6.2).
+ */
+const CHANGE_TAGS = new Set(['a', 'O', 'K', 'field', 'value', 'h', 'ts', 'p', 'stage', 'prev'])
+
+/** The type `address`'s kind has by name, or `undefined` for a kind with none or a named file (whose type the caller would pass). */
+function baseTypeOf(address: string): string | undefined {
+  try {
+    return changeTypeOf(address)
+  } catch {
+    return undefined
+  }
+}
 
 /** Whether what the runtime built is exactly one `kind:1851` change of `field` on `address`, in `folder`. */
-function isFieldChange(built: readonly { kind: number; tags: string[][] }[], want: { address: string; folder: string; field: string }): boolean {
+function isFieldChange(built: readonly { kind: number; tags: string[][] }[], want: { address: string; folder: string; field: string; prev?: string }): boolean {
   if (built.length !== 1 || built[0].kind !== KIND_CHANGE) return false
   const tags = built[0].tags
   const one = (name: string) => tags.filter((t) => t[0] === name)
   if (!tags.every((t) => CHANGE_TAGS.has(t[0]))) return false
+  // The change it follows: exactly the one asked for, or none when none was.
+  const prevs = one('prev')
+  if (want.prev ? prevs.length !== 1 || prevs[0][1] !== want.prev : prevs.length > 0) return false
   // The file's id beside its address (interop 0.73, §6.2): at most one, and the address's own.
   const id = want.address.split(':').slice(2).join(':')
   if (one('O').length > 1 || (one('O').length === 1 && one('O')[0][1] !== id)) return false
+  // The file's type (interop 0.110, §6.2): at most one, and the one its kind has; the relay refuses any other.
+  if (one('K').length > 1 || (one('K').length === 1 && one('K')[0][1] !== baseTypeOf(want.address))) return false
   // A staged option's stage (interop 0.73): at most one, about the field this change sets.
   if (one('stage').length > 1 || (one('stage').length === 1 && one('stage')[0][1] !== want.field)) return false
   return one('a').length === 1 && one('a')[0][1] === want.address && one('h').length === 1 && one('h')[0][1] === want.folder && one('field').length === 1 && one('field')[0][1] === want.field && one('value').length === 1
@@ -375,18 +412,7 @@ export async function applyCardAction(args: { reference: string; actionId: strin
   if (!file || !folder) return { ok: false, reason: 'That file can’t be read from here.' }
   // A move is the tree's control, and an archived file is read-only (Leaf's `saveCardChoice` refuses the same).
   if (file.archived || declared.emits.field === file.parentField) return { ok: false, reason: 'This can’t be changed from here.' }
-  const built = buildActionEvents({
-    manifest: resolved.manifest,
-    kind: pointer.kind,
-    address,
-    objectAuthor: pointer.pubkey,
-    folder,
-    actionId: args.actionId,
-    value: args.value,
-    pubkey: signer.pubkey,
-    createdAtMs: Date.now(),
-  })
-  if (typeof built === 'string') return { ok: false, reason: built }
+  const field = declared.emits.field
   /*
     The manifest is a stranger's text on a shared relay (anyone may publish a
     31990 and point a 31989 at it), and it names the kind and the tags the
@@ -394,9 +420,46 @@ export async function applyCardAction(args: { reference: string; actionId: strin
     this file, in its Folder — never a handler recommendation, a rename, read
     state or a deletion dressed as a "status".
   */
-  if (!isFieldChange(built, { address, folder, field: declared.emits.field })) return { ok: false, reason: 'This can’t be changed from here.' }
-  const result = await relay.publish(await signer.sign(built[0]))
-  return result.ok ? { ok: true } : { ok: false, reason: result.reason ?? 'The relay refused the change.' }
+  const build = (createdAtMs: number, prev?: string): UnsignedEvent | string => {
+    const built = buildActionEvents({
+      manifest: resolved.manifest,
+      kind: pointer.kind,
+      address,
+      objectAuthor: pointer.pubkey,
+      folder,
+      actionId: args.actionId,
+      value: args.value,
+      ...(prev ? { prev } : {}),
+      pubkey: signer.pubkey,
+      createdAtMs,
+    })
+    if (typeof built === 'string') return built
+    return isFieldChange(built, { address, folder, field, prev }) ? built[0] : 'This can’t be changed from here.'
+  }
+  /*
+    Every file type is kept in order (SPEC §6.2): the change names the one it follows, the field's current change as
+    the relay answers it now, or the file's first record for its first.
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/the-old-way-goes-once-miky-has-looked.md
+  */
+  const at = { kind: pointer.kind, pubkey: pointer.pubkey, d: pointer.identifier }
+  const opened = await openFile(query, at, { text: false }).catch(() => undefined)
+  const prev = opened ? (opened.fields[field]?.id ?? opened.root.id) : undefined
+  if (!prev) return { ok: false, reason: `That ${FILE_NOUN[pointer.kind] ?? 'file'} could not be read just now, so nothing was changed. Reload and try again.` }
+  const written = await writeChange({
+    field,
+    value: args.value,
+    prev,
+    build: (input) => build(input.createdAtMs, input.prev),
+    sign: (event) => signer.sign(event),
+    publish: async (event) => {
+      const result = await relay.publish(event)
+      return { ok: result.ok, reason: result.reason, eventId: event.id }
+    },
+    query,
+    current: async (asked) => (await openFile(query, at, { text: false }))?.fields[asked]?.event,
+  }).catch((error: unknown) => ({ ok: false as const, refused: error instanceof Error ? error.message : String(error) }))
+  if (written.ok) return { ok: true }
+  return { ok: false, reason: 'refused' in written ? written.refused : 'Someone changed this at the same time. Try again.' }
 }
 
 /**
@@ -417,16 +480,7 @@ export async function applyCardAction(args: { reference: string; actionId: strin
  * has heard of still arrives through the widget chain like everything else.
  */
 export async function readFolder(id: string, read: QueryFn = loadQuery()): Promise<FolderContents> {
-  return resolveFolderContents(id, read, profiles.viaRelay(query), manifests, await listRead())
-}
-
-/**
- * Where projects are read by their fields (ALO-5), a Folder's files are too:
- * each as its first record and its fields' current changes, not every change
- * ever made to it (§6.13). No row here draws a text, and a deleted file is left out.
- */
-async function listRead(): Promise<{ listRead?: true }> {
-  return (await projectFieldsNow()) ? { listRead: true } : {}
+  return resolveFolderContents(id, read, profiles.viaRelay(query), manifests)
 }
 
 /**
@@ -436,21 +490,25 @@ async function listRead(): Promise<{ listRead?: true }> {
  * under an archived project, moves with it (SHI-37).
  */
 export async function readFolderListing(id: string, read: QueryFn = loadQuery()): Promise<FolderContents['files']> {
-  return (await resolveFolderContents(id, read, async () => ({}), manifests, { includeArchived: true, ...(await listRead()) })).files
+  return (await resolveFolderContents(id, read, async () => ({}), manifests, { includeArchived: true })).files
 }
 
 /**
  * `[`'s search tier (PEE-21): the files whose current title or ref holds
  * `text`, as this identity can read them. Rejects on a refused read, which
- * `referenceSearch` answers as no hits for a while. Where the relay finds
- * projects by their words (ALO-5), they are found by their current summary,
- * key and text too, through the list read (§6.13).
+ * `referenceSearch` answers as no hits for a while. Every file is read by the
+ * list read; the types the relay finds by their words (`file_search.types`,
+ * ALO-6) are found by their current summary, key and text too (§6.13).
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/search-finds-a-file-by-the-words-of-its-current-fields.md
  */
 export async function searchFiles(text: string): Promise<ReferenceCandidate[]> {
-  const fields = await projectFieldsNow()
-  const byFields = fields?.search ? { kinds: [KIND.PROJECT], query: (filters: Record<string, unknown>[]) => relay.queryWithMatches(filters as never) } : undefined
-  return searchFileReferences(text, query, { cache: manifests, ...(fields ? { listRead: true } : {}), ...(byFields ? { byFields } : {}), ...(await inOrderOption()) })
+  const kinds = (await searchedTypes()).flatMap((type) => (type in KIND_OF_TYPE ? [KIND_OF_TYPE[type]!] : []))
+  const byFields = kinds.length ? { kinds, query: (filters: Record<string, unknown>[]) => relay.queryWithMatches(filters as never) } : undefined
+  return searchFileReferences(text, query, { cache: manifests, ...(byFields ? { byFields } : {}) })
 }
+
+/** The kind each type the relay may search is written as (TYPES.md). */
+const KIND_OF_TYPE: Readonly<Record<string, number>> = { [PROJECT_TYPE]: KIND.PROJECT, [ISSUE_TYPE]: KIND.ISSUE, [TOPIC_TYPE]: 30840, [DOCUMENT_TYPE]: 30842 }
 
 /** A topic as the Topics line draws it and a list entry names it (TOP-5). */
 export interface TopicOfFile {
@@ -468,7 +526,7 @@ export interface TopicOfFile {
 /** A topic as its chip and Add to topic's row draw it. */
 export function topicAsDrawn(address: string, folder: string, object: ForeignObject): TopicOfFile {
   // https only: the link comes from a manifest anyone may publish until WOR-2.
-  return { address, folder, title: object.slots.title?.value || 'Untitled topic', openUrl: safeLink(object.openUrl), archived: isArchived(object) }
+  return { address, folder, title: object.slots.title?.value || 'Untitled initiative', openUrl: safeLink(object.openUrl), archived: isArchived(object) }
 }
 
 /**
@@ -478,10 +536,10 @@ export function topicAsDrawn(address: string, folder: string, object: ForeignObj
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-topic-keeps-its-own-list-of-files.md
  */
 export async function readFileTopics(file: string): Promise<TopicOfFile[]> {
-  const [listing, read] = await Promise.all([topicsOfFile(query, file), listRead()])
+  const listing = await topicsOfFile(query, file)
   if (listing.length === 0) return []
   const roots = new Map(listing.map((topic) => [topic.address, topic.root]))
-  const objects = await resolveForeignRoots([...roots.keys()], query, manifests, { archivedWith: true, ...read })
+  const objects = await resolveForeignRoots([...roots.keys()], query, manifests, { archivedWith: true })
   return objects
     .flatMap((object) => {
       const root = object.address ? roots.get(object.address) : undefined
@@ -494,14 +552,13 @@ export async function readFileTopics(file: string): Promise<TopicOfFile[]> {
 /**
  * Every topic the reader can read, with its list, its archive and whether it
  * is theirs (SHIPS-2): interop's one read, which Add to topic and the Topics
- * page draw from. Paged, as a read of every topic must be. Each list by the
- * list read where the relay offers it: every move or look someone sets is a
- * change on the topic, and reading them all would grow with each (TOPI-5).
+ * page draw from. Paged, as a read of every topic must be. The topics, their
+ * lists and the parents walked for an archive are read by the list read: each
+ * field's current change, never every move or look someone set (TOPI-5, ALL-6).
  */
 export async function readAllTopics(): Promise<TopicsRead> {
-  const lists = await listRead()
-  // The parents walked to see whether a topic is archived with one are read by the same list read (ALO-17).
-  return readTopics((filters) => relay.queryAll(filters as never), signer.pubkey, { cache: manifests, ...lists, ...(lists.listRead ? { parentsListRead: true } : {}) })
+  // The parents walked for an archive include a deleted one, read by the times read (aa0ddf0c).
+  return readTopics(withTimes((filters) => relay.queryAll(filters as never), (filters) => times(filters)), signer.pubkey, { cache: manifests })
 }
 
 /**
@@ -513,24 +570,20 @@ export async function readAllTopics(): Promise<TopicsRead> {
  * to one goes to Peek on every page; the sidebar leaves them out itself.
  */
 export async function readSidebarTopics(decrypt: (ciphertext: string) => Promise<string | undefined>): Promise<YourTopicsRead> {
-  return readYourTopics(query, signer.pubkey, { cache: manifests, decrypt, spaces: true, ...(await listRead()), ...(await timesOption()) })
+  return readYourTopics(query, signer.pubkey, { cache: manifests, decrypt, spaces: true, times })
 }
 
 /**
  * The Leaf documents a topic lists: what each is called now, where it opens,
  * who changed it last and when, and the pages directly under it (SHIPS-4,
- * TOPI-8). Where the relay has the list read, one read for all of them and
- * their pages, by their fields' current changes and never their text; without
- * it, each document's full read, as before. People are named by Ship's own
+ * TOPI-8). One read for all of them and their pages, by their fields'
+ * current changes and never their text. People are named by Ship's own
  * directory, so none are looked up here. One the reader cannot read is not
  * returned.
  */
 export async function readTopicDocuments(addresses: readonly string[]): Promise<ForeignObject[]> {
   if (addresses.length === 0) return []
-  const read = await listRead()
-  if (read.listRead) return resolveForeignRoots(addresses, query, manifests, { archivedWith: true, listRead: true, children: true })
-  const objects = await resolveForeignObjects(addresses, query, async () => ({}), manifests, { archivedWith: true })
-  return Object.values(objects).filter((object): object is ForeignObject => !!object && !object.unreachable)
+  return resolveForeignRoots(addresses, query, manifests, { archivedWith: true, children: true })
 }
 
 const KIND_ROSTER = 39002
@@ -573,22 +626,25 @@ function answersFilter(event: SignedEvent, filter: Record<string, unknown>): boo
 }
 
 /**
- * How many people each topic lists, for Explore's Members (TOPI-9; Miky,
- * 6 Nov: the same columns in every app): conversation's `placeListing`, the
- * rule Peek's people list draws — who chose a level, was added or made it,
- * and its team's members.
+ * Who each topic lists, by key, for Explore's Members (TOPI-9; Miky, 6 Nov:
+ * the same columns in every app): conversation's `placeListing`, the rule
+ * Peek's people list draws — who chose a level, was added or made it, and its
+ * team's members. How many is the list's length; the first three are a row's
+ * faces (Katerina, 18 November, as Peek's `topicMembersAsViewer`).
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-place-lists-who-chose-a-level-and-its-teams-members.md
  *
  * One paged read for every topic asked: each topic's `placeFilters` without
  * the viewer's private teams list (a topic's listing never needs it), merged
  * by shape. A failed read rejects: a failed read is not "nobody".
  */
-export async function readTopicMembers(topics: readonly ReadTopic[]): Promise<Map<string, number | undefined>> {
+export async function readTopicMembers(topics: readonly ReadTopic[]): Promise<Map<string, string[] | undefined>> {
   if (topics.length === 0) return new Map()
+  const people = await profileKeys()
+  if (!people) throw new Error('The people could not be read just now.')
   const asked = topics.map((topic) => {
     const place = { address: topic.address, team: topic.folder }
     try {
-      const filters = (placeFilters(place, signer.pubkey) as Record<string, unknown>[]).filter((filter) => !(filter.kinds as number[]).includes(KIND_APP_DATA))
+      const filters = (placeFilters(place, signer.pubkey, people) as Record<string, unknown>[]).filter((filter) => !(filter.kinds as number[]).includes(KIND_APP_DATA))
       return { topic, place, filters }
     } catch {
       // A topic whose team is no team id cannot be read for its people: it draws no count, and the others still do.
@@ -597,15 +653,52 @@ export async function readTopicMembers(topics: readonly ReadTopic[]): Promise<Ma
   })
   const events: SignedEvent[] = await relay.queryAll(mergedFilters(asked.flatMap(({ filters }) => filters ?? [])) as never)
   return new Map(
-    asked.map(({ topic, place, filters }): [string, number | undefined] => {
+    asked.map(({ topic, place, filters }): [string, string[] | undefined] => {
       if (!filters) return [topic.address, undefined]
       const mine = events.filter((event) => filters.some((filter) => answersFilter(event, filter)))
       const roster = mine.filter((event) => event.kind === KIND_ROSTER || ROSTER_COMMANDS.includes(event.kind))
       const listing = mine.filter((event) => event.kind === KIND_FOLDER_STATE || event.kind === KIND_FOLDER_COMMAND)
       const own = mine.filter((event) => !roster.includes(event) && !listing.includes(event))
-      return [topic.address, placeListing(place, { events: own, roster, listing }).length]
+      // Who, by key, in the listing's order: the count is how many, and a row's faces are the first three (as Peek's topicMembersAsViewer).
+      return [topic.address, placeListing(place, { events: own, roster, listing }).map((listed) => listed.pubkey)]
     }),
   )
+}
+
+/** How many stored roster commands one team's read asks for at most, as Peek's team read does. */
+const ROSTER_COMMANDS_LIMIT = 1_000
+
+/**
+ * Who is in a team, for its page's members pill (D6, Katerina 18 November: "a team's page as Peek's"): its current
+ * `kind:39002` and the stored commands naming it, read as Peek reads a team's roster (its `teamsFilters`'s first two),
+ * and conversation's `teamMembersOf` — everyone the list names, in the order they joined; never a follower (§11.8).
+ * One read. **Throws when the read failed**: a failed read is not "nobody".
+ */
+export async function readTeamMembers(team: string): Promise<TeamMember[]> {
+  const events: SignedEvent[] = await relay.queryAll([
+    { kinds: [KIND_ROSTER], '#d': [team] },
+    { kinds: [...ROSTER_COMMANDS], '#h': [team], limit: ROSTER_COMMANDS_LIMIT },
+  ] as never)
+  return teamMembersOf(team, events)
+}
+
+/** A roster event's team: a `kind:39002` names it in `d`, a stored command in `h`. */
+const rosterTeamOf = (event: SignedEvent) => event.tags.find((tag) => tag[0] === (event.kind === KIND_ROSTER ? 'd' : 'h'))?.[1]
+
+/**
+ * The teams the viewer is in, for the sidebar's Other teams (Katerina, 23 November: "as Peek's Teams column"): every
+ * team's `kind:39002` and the stored commands naming it, in one read, as Peek's teams read asks for them, and
+ * conversation's `teamMembersOf` for each, the rule {@link readTeamMembers} draws a team's page by. **Throws when the
+ * read failed**: a failed read is not "in no team".
+ */
+export async function readTeamsYouAreIn(teams: readonly string[], viewer: string): Promise<ReadonlySet<string>> {
+  if (teams.length === 0) return new Set()
+  const events: SignedEvent[] = await relay.queryAll([
+    { kinds: [KIND_ROSTER], '#d': [...teams] },
+    { kinds: [...ROSTER_COMMANDS], '#h': [...teams], limit: ROSTER_COMMANDS_LIMIT },
+  ] as never)
+  const ofTeam = (team: string) => events.filter((event) => rosterTeamOf(event) === team)
+  return new Set(teams.filter((team) => teamMembersOf(team, ofTeam(team)).some((member) => member.pubkey === viewer)))
 }
 
 /**
@@ -617,7 +710,9 @@ export async function readTopicMembers(topics: readonly ReadTopic[]): Promise<Ma
  */
 export async function readTopicPlace(topic: { address: string; folder: string }): Promise<{ listed: Listed[]; events: SignedEvent[] }> {
   const place = { address: topic.address, team: topic.folder }
-  const filters = (placeFilters(place, signer.pubkey) as Record<string, unknown>[]).filter((filter) => !(filter.kinds as number[]).includes(KIND_APP_DATA))
+  const people = await profileKeys()
+  if (!people) throw new Error('The people could not be read just now.')
+  const filters = (placeFilters(place, signer.pubkey, people) as Record<string, unknown>[]).filter((filter) => !(filter.kinds as number[]).includes(KIND_APP_DATA))
   const events: SignedEvent[] = await relay.queryAll(filters as never)
   const roster = events.filter((event) => event.kind === KIND_ROSTER || ROSTER_COMMANDS.includes(event.kind))
   const listing = events.filter((event) => event.kind === KIND_FOLDER_STATE || event.kind === KIND_FOLDER_COMMAND)
@@ -635,11 +730,10 @@ export async function fileCandidatesOf(
   files: readonly ForeignObject[] | { addresses: readonly string[]; at: ReadonlyMap<string, number> },
   tier: number,
 ): Promise<ReferenceCandidate[]> {
-  // A project the relay keeps in order is picked as its id link (ALO-8, SPEC §13.1): interop's `pickedFileUri`.
-  const [read, inOrder] = await Promise.all([listRead(), inOrderOption()])
-  if (!('addresses' in files)) return fileCandidates(files, tier, query, { cache: manifests, ...read, ...inOrder })
-  const objects = await resolveForeignRoots(files.addresses, query, manifests, read)
-  return fileCandidates(objects, tier, query, { cache: manifests, at: files.at, ...read, ...inOrder })
+  // A file is picked as its id link (ALO-8, SPEC §13.1): interop's `pickedFileUri`.
+  if (!('addresses' in files)) return fileCandidates(files, tier, query, { cache: manifests })
+  const objects = await resolveForeignRoots(files.addresses, query, manifests)
+  return fileCandidates(objects, tier, query, { cache: manifests, at: files.at })
 }
 
 /** The foreign files placed under one of Ship's objects, with their conversation counts. */
@@ -700,7 +794,7 @@ export async function readRelated(folder: string, address: string): Promise<Rela
 
 /** Every Folder this identity can see, for the sidebar. */
 export async function readFolders(read: QueryFn = loadQuery()): Promise<FolderSummary[]> {
-  return listFolders(read, await listRead())
+  return listFolders(read)
 }
 
 /**
@@ -731,6 +825,177 @@ function countOf(kind: number, n: number): string {
 const KIND_WORDS: Record<number, [string, string]> = {
   30850: ['project', 'projects'],
   30851: ['issue', 'issues'],
-  30840: ['topic', 'topics'],
+  30840: ['initiative', 'initiatives'],
   39000: ['team', 'teams'],
+}
+
+/*
+  KIN-9 — Ship's ⌘K makes another app's file in Ship by following the action that app's manifest declares, as Peek's
+  and Leaf's ⌘K do: Leaf's New document, signed by the person in Ship, in a team, and the page stays.
+  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-makes-another-apps-file-in-place-from-its-declared-action.md
+
+  The steps are Leaf's `src/launcher/creations.ts` (KIN-11), on Ship's reads and signer, so the events are the ones
+  Leaf's own New document writes. Ship's own Add issue and Add project stay its forms (`ownActions`); this is only for
+  another app's file.
+*/
+
+/** A Leaf document: the other app's file Ship may make (Estiva ID's allowed kinds for Ship, KIN-9). */
+export const LEAF_DOCUMENT = 30842
+
+/** A change to a file's field (SPEC §6.2): the only kind a new file's text goes out as. */
+const FILE_CHANGE = 1851
+
+/** Whether Ship may sign an event of this kind from its ⌘K: its own project and issue, and a Leaf document (KIN-9). */
+export function shipMaySign(kind: number): boolean {
+  return kind === KIND.PROJECT || kind === KIND.ISSUE || kind === LEAF_DOCUMENT
+}
+
+/**
+ * What another app declares can be made on a team, with the teams you are in as the choices of where: Ship's ⌘K reads
+ * only a team, since Ship's own creations are its forms. Null when there is none to read.
+ */
+export async function creatableUnder(parentKind: number): Promise<CreatableKindRead | null> {
+  if (parentKind !== KIND_CHANNEL_METADATA) return null
+  // Teams only, as Ship's sidebar and New project list them: never a Peek topic, a file's own channel or an archived team.
+  const [roots, folders] = await Promise.all([query([{ kinds: [parentKind], limit: 1 }]), readFolders().then(topLevelFolders)])
+  const [root] = roots
+  const identifier = root?.tags.find((t) => t[0] === 'd')?.[1]
+  if (!root || !identifier) return null
+  // A team's record is the relay's (NIP-29), so every team's address is the relay's key and the team's id.
+  const object = await resolveForeignObject(pointerToAddress({ kind: root.kind, pubkey: root.pubkey, identifier, relays: [] }), query, async () => ({}), 0, manifests).catch(() => null)
+  const borrowed = (object?.actions ?? []).filter((a) => a.control === 'form' && a.declaredBy)
+  if (borrowed.length === 0) return null
+  const teams = folders.map((folder) => ({ address: `${KIND_CHANNEL_METADATA}:${root.pubkey}:${folder.id}`, title: folder.name ?? folder.id }))
+  return { actions: borrowed, parents: teams, parentsFor: Object.fromEntries(borrowed.map((a) => [a.id, teams])) }
+}
+
+const refuse = (reason: string): LauncherApplied => ({ ok: false, reason })
+
+/**
+ * Make what another app's declared creation makes, in the team the person chose (`naddr`), signed by them in Ship: the
+ * file, its text as its first change, then the team command that lists it (SPEC §6.1, §7.3). Anything but a creation
+ * of a kind Ship may sign is refused.
+ */
+export async function applyCreation(args: LauncherApply): Promise<LauncherApplied> {
+  const pubkey = signer.pubkey
+  if (!pubkey) return refuse('Sign in to create it.')
+  if (typeof args.value === 'string') return refuse('Ship does not do this.')
+  let pointer: AddressPointer
+  try {
+    pointer = referenceToPointer(args.naddr) as AddressPointer
+  } catch {
+    return refuse('That team could not be found. Pick it again.')
+  }
+  if (pointer.kind !== KIND_CHANNEL_METADATA) return refuse('Ship does not do this.')
+  const address = pointerToAddress(pointer)
+
+  // The declaring manifest, as interop answers it only where resolving the team would have offered the action (MAN-8).
+  const resolved = await resolveActingManifest(pointer, args.declaredBy, query, manifests).catch(() => null)
+  if (!resolved) return refuse('That app no longer offers this here.')
+  const declared = resolved.manifest.actions?.find((action) => action.id === args.actionId)
+  if (!declared || declared.input?.type !== 'object' || !declared.input.properties) return refuse('Ship does not do this.')
+  const kind = declared.emits.kind
+  if (kind === KIND.PROJECT || kind === KIND.ISSUE || !shipMaySign(kind)) return refuse('Ship cannot make this.')
+
+  const folder = pointer.identifier
+  const team = (await readFolders().then(topLevelFolders).catch(() => null))?.find((f) => f.id === folder)
+  if (!team) return refuse('That team is not one you are in, so nothing was made.')
+
+  const value = Object.fromEntries(Object.entries(args.value).map(([k, v]) => [k, v === '@me' ? pubkey : v]))
+  // A new file needs an identifier, and the runtime invents none: a `d` is a uuid (RFC 0.4 §4.3).
+  const newId = crypto.randomUUID()
+  const common = {
+    manifest: resolved.manifest,
+    kind: pointer.kind,
+    address,
+    objectAuthor: pointer.pubkey,
+    folder,
+    actionId: args.actionId,
+    newId,
+    pubkey,
+    ...(declared.emits.listed === true ? { folderHasState: team.hasState } : {}),
+  }
+
+  // A new file's text is its first change, after the record (SPEC §7.3), written as the file's own app declares its
+  // text, and only from the app that offered the creation.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-new-files-text-is-its-first-change.md
+  const { [TEXT_FIELD]: text = '', ...rest } = value
+  const textOf = (manifest: typeof resolved.manifest) =>
+    manifest.actions?.find(
+      (candidate) => candidate.emits.field === TEXT_FIELD && candidate.emits.kind === FILE_CHANGE && [candidate.appliesTo].flat().includes(String(kind)),
+    )
+  let textManifest = resolved.manifest
+  let textAction = textOf(textManifest)
+  if (text && !textAction) {
+    // The declaring manifest whole, read by its own address: the newest manifest for the kind could be any key's until
+    // WOR-2, and one planted there must not stop the text (KIN-9 security review).
+    const [, author, d] = resolved.address.split(':')
+    const events = await query([{ kinds: [31990], authors: [author], '#d': [d] }]).catch(() => [] as SignedEvent[])
+    const newest = events.filter((e) => e.pubkey === author).sort((a, b) => b.created_at - a.created_at)[0]
+    let whole: typeof resolved.manifest | null = null
+    try {
+      whole = newest ? (JSON.parse(newest.content) as typeof resolved.manifest) : null
+    } catch {
+      /* not a manifest: no text action */
+    }
+    if (whole) {
+      textManifest = whole
+      textAction = textOf(whole)
+    }
+  }
+  if (text && !textAction) return refuse('Its app does not take this text from Ship yet, so nothing was made.')
+  const built = buildActionEvents({ ...common, value: rest, createdAtMs: Date.now() })
+  if (typeof built === 'string') return refuse(built)
+  const [record, ...commands] = built as UnsignedEvent[]
+  const file = { kind, pubkey, d: newId }
+  let rootOut = false
+  const publishSigned = async (event: SignedEvent) => {
+    const result = await relay.publish(event)
+    if (result.ok && event.kind === kind) rootOut = true
+    return { ok: result.ok, reason: result.reason, eventId: event.id }
+  }
+  const made = await createFile({
+    root: record,
+    ...(text ? { text: { value: text, ...(args.contentFormat ? { format: args.contentFormat } : {}) } } : {}),
+    build: (input) => {
+      const one = buildActionEvents({
+        ...common,
+        manifest: textManifest,
+        kind,
+        address: `${kind}:${pubkey}:${newId}`,
+        objectAuthor: pubkey,
+        actionId: textAction!.id,
+        newId: undefined,
+        folderHasState: undefined,
+        value: input.value,
+        contentFormat: input.format,
+        prev: input.prev,
+        createdAtMs: input.createdAtMs,
+      })
+      if (typeof one === 'string') return one
+      // Built by the action's id, so the event is checked too: Ship signs only a file change as the text.
+      return one[0].kind === FILE_CHANGE ? (one[0] as UnsignedEvent) : 'Its app does not take this text from Ship yet.'
+    },
+    sign: (event) => signer.sign(event),
+    publish: publishSigned,
+    query,
+    current: async (field) => (await openFile(query, file, { text: field === TEXT_FIELD }).catch(() => undefined))?.fields[field]?.event,
+  }).catch((error: unknown) => ({
+    ok: false as const,
+    // A throw after the record went out (signing the text, say) still made the file: never "not created", or a second
+    // Create makes a second one.
+    created: rootOut,
+    refused: error instanceof Error ? error.message : String(error),
+  }))
+  if (!made.ok && !made.created) return refuse(made.refused)
+  const created = `${kind}:${pubkey}:${newId}`
+  // The team commands in order, stopping at the first refusal or throw: the file exists by then, and only its listing is behind.
+  for (const command of commands) {
+    const followed = await signer
+      .sign(command)
+      .then((signed) => relay.publish(signed))
+      .catch((error: unknown) => ({ ok: false, reason: error instanceof Error ? error.message : String(error) }))
+    if (!followed.ok) return { ok: true, created, ...(made.ok ? {} : { textNotSaved: true }), incomplete: followed.reason ?? 'The team did not list it.' }
+  }
+  return made.ok ? { ok: true, created } : { ok: true, created, textNotSaved: true }
 }

@@ -7,7 +7,7 @@
  * of the state, "two apps agree on the data" would be measuring Ship's
  * cache rather than the shared record.
  */
-import type { Embed, Imeta, NostrTag, PartPointer, PublishResult, Relay } from '@estiva-app/protocol'
+import type { Embed, FileTimes, Imeta, NostrTag, PartPointer, PublishResult, Relay } from '@estiva-app/protocol'
 import { MAX_FILTERS_PER_QUERY, RELAY_PAGE_CEILING, partsOf } from '@estiva-app/protocol'
 import type { Signer } from './signer'
 import {
@@ -20,17 +20,16 @@ import {
   assertFolderId,
   buildChange,
   buildConversationMessage,
-  buildDeletion,
   buildIssue,
   buildProject,
-  issueAddr,
   projectAddr,
   type CommentRef,
 } from './events'
 import { findNaddrs, naddrToAddr, buildReaction, buildResolution, buildEdit, buildDeletion as buildEventDeletion, imetaTag, needsRelayKey, RELAY_KEY_FILTER, type Authored } from '@estiva-app/protocol'
-import { listFiles, openFile, writeChange, TEXT_FIELD, type WriteChangeResult } from '@estiva-app/interop'
-import { createLoadQuery, planArchiveFolder, planCreateFolder, planDeleteFolder, planListInTopic, planMoveFromFolders, planPlaceFile, planRemoveFromTopic, planRenameFolder, planUnlistFile, readMentionedIn, readMoveRefusal, type ListHolder, type FolderRef, type MovableFile, type MoveRefusal } from '@estiva-app/interop'
-import { foldFolder, type FolderState } from './fold'
+import { DELETED_FIELD, createFile, finishCreating, listFiles, listsField, openFile, writeChange, TEXT_FIELD, type CreateFileArgs, type CreateFileResult, type FileFields, type WriteChangeResult } from '@estiva-app/interop'
+import { createLoadQuery, withTimes, type TimesFn, planArchiveFolder, planCreateFolder, planDeleteFolder, planListInTopic, planMoveFromFolders, planPlaceFile, planRemoveFromTopic, planRenameFolder, readMentionedIn, readMoveRefusal, type ListHolder, type FolderRef, type MovableFile, type MoveRefusal } from '@estiva-app/interop'
+import { readState, type FolderState } from './read'
+import { type Issue } from './files'
 import { buildMembershipChange, buildMutedEvent, buildPlaceAdd, switchWrites, type Following, type Place, decorationsOf, foldAttachments, foldEdits, foldEmbeds, URGENT_TAG, type Decorations, type EditFold, type QueryFn } from '@estiva-app/conversation'
 import { anchorIndex, type AnchorIndex } from './references'
 import { directoryFrom, type Directory } from './profiles'
@@ -98,7 +97,7 @@ function referencedAddresses(body: string): string[] {
 /**
  * The fold, plus the one thing it deliberately does not record — CON-7.
  *
- * A superset of `FolderState`, never a replacement for it. `foldFolder` is a
+ * A superset of `FolderState`, never a replacement for it. `readState` is a
  * contract between this repository and `estiva-agent`, held to a recorded state
  * by `scripts/conformance.test.ts`, and adding a field to it is a change to
  * what the workspace *means* that has to land in both repos at once. Attachment
@@ -112,12 +111,18 @@ function referencedAddresses(body: string): string[] {
  * into both — so no amount of subtracting one from the other separates them.
  */
 export interface WorkspaceState extends FolderState {
+  /**
+   * The deleted issues this read holds (SPEC §6.5): one opened by its link, or
+   * read for the Archived tab. Never in `issues`, so no list, count or picker
+   * shows one; its page and the Deleted filter read them here.
+   */
+  deletedIssues?: Issue[]
   /** Message id → the addresses it is a comment on, by §6.4's per-tag rule. `references.ts` reads it. */
   anchors: AnchorIndex
   /**
    * Message id → its current text, where it was edited (CON-4).
    *
-   * Beside the fold rather than inside it. `foldFolder` is a contract with
+   * Beside the fold rather than inside it. `readState` is a contract with
    * `estiva-agent` and its conformance test walks the union of keys, so an
    * `edited` field on `Message` would turn both repos red. The fold is
    * `@estiva-app/conversation`'s (SPEC §6.8, CON-5).
@@ -158,7 +163,7 @@ export interface WorkspaceState extends FolderState {
   /**
    * Every Folder this read actually fetched (PER-3).
    *
-   * Beside the fold, like the three above, and for the same reason: `foldFolder`
+   * Beside the fold, like the three above, and for the same reason: `readState`
    * is a contract with `estiva-agent` whose conformance test walks the union of
    * its keys, so a `folders` field on `FolderState` would turn both repos red.
    *
@@ -172,8 +177,13 @@ export interface WorkspaceState extends FolderState {
   /** The Folders whose conversations were read, and the files whose mentions were (APP-5): see `WorkspaceEvents`. */
   threadsAt?: Readonly<Record<string, number>>
   mentionsOf?: readonly string[]
+  /** The files whose own conversation this holds, and the Folders kept live from then on (ALO-27): see `WorkspaceEvents`. */
+  ownOf?: readonly string[]
+  liveAt?: Readonly<Record<string, number>>
   /** The projects whose current text this holds, where projects are read by their fields: see `WorkspaceEvents`. */
   texts?: readonly string[]
+  /** The issues whose current text this holds, where issues are read by their fields: see `WorkspaceEvents`. */
+  issueTexts?: readonly string[]
   /**
    * The events this was folded from, as the relay answered them: what the
    * shared "Mentioned in" reader (interop's `mentionedInOf`) reads, since it
@@ -183,7 +193,7 @@ export interface WorkspaceState extends FolderState {
 }
 
 /**
- * Fold a set of events, and read off the same set the two things `foldFolder`
+ * Fold a set of events, and read off the same set the two things `readState`
  * deliberately does not carry: tag-vs-body provenance, edits, and attachments.
  */
 /** `WorkspaceState.urgent`: every event's `urgent` tag keys, by event id. An edit carries none (§6.6), so none is read off one. */
@@ -206,10 +216,18 @@ export function partsIndex(events: readonly SignedEvent[]): Record<string, PartP
   return out
 }
 
-function read(events: SignedEvent[], folders: string[], threads: Required<Pick<WorkspaceState, 'threadsAt' | 'mentionsOf'>> & Pick<WorkspaceState, 'texts'> = { threadsAt: {}, mentionsOf: [] }): WorkspaceState {
+function read(
+  events: SignedEvent[],
+  folders: string[],
+  threads: Required<Pick<WorkspaceState, 'threadsAt' | 'mentionsOf'>> & Pick<WorkspaceState, 'texts' | 'issueTexts' | 'ownOf' | 'liveAt'> = { threadsAt: {}, mentionsOf: [] },
+): WorkspaceState {
+  const folded = readState(events, referencedAddresses)
   return {
     ...threads,
-    ...foldFolder(events, referencedAddresses),
+    ...folded,
+    // A deleted issue leaves every list (SPEC §6.5); its page and the Deleted filter find it in `deletedIssues`.
+    issues: folded.issues.filter((issue) => !issue.deleted),
+    deletedIssues: folded.issues.filter((issue) => issue.deleted),
     anchors: anchorIndex(events),
     edits: foldEdits(events),
     attachments: foldAttachments(events),
@@ -260,12 +278,32 @@ export interface WorkspaceEvents {
    */
   mentionsOf: string[]
   /**
+   * The files whose own conversation this holds, read by what it is about and
+   * not as their Folders' whole conversation (ALO-27): every comment and reply
+   * naming one by `A`, every message naming one by `a`, and the replies and
+   * edits naming those by `e`. Asked for again on every whole read.
+   */
+  ownOf?: string[]
+  /**
+   * The Folders whose new messages, comments and edits a re-read carries from
+   * a time on (ms, as `readAt`), without holding their whole conversation
+   * (ALO-27): a file's own conversation keeps taking replies live. Not in
+   * `threadsAt`, so a screen drawing the Folder's conversation still reads it.
+   */
+  liveAt?: Record<string, number>
+  /**
    * Where projects are read by their fields (ALO-5): the projects whose
    * current text this holds. A list read carries none (§6.13), and a project
    * missing here folds its first record's seed in place of its text, so nothing
    * may be saved on it. Absent where every change is read: every text is held.
    */
   texts?: string[]
+  /**
+   * `texts` for issues, which switch on their own (ISS-4): the issues whose
+   * current text this holds where issues are read by their fields. Absent where
+   * every issue change is read.
+   */
+  issueTexts?: string[]
 }
 
 /** The Folders and files a screen draws conversations for (APP-5) — see `Store.readThreads`. */
@@ -280,13 +318,19 @@ export interface ThreadsWanted {
    * only (ALO-5). Held once `texts` holds them.
    */
   changes?: readonly string[]
+  /** Files whose own conversation the screen draws, read by what it is about, not by its Folder (ALO-27). */
+  own?: readonly string[]
+  /** Folders whose new conversation the screen draws from now on, without the rest of it: an `own` file's (ALO-27). */
+  live?: readonly string[]
 }
 
 /** Whether `events` holds every conversation `wanted` asks for, and every project's changes. */
-export function holdsThreads(events: Pick<WorkspaceState, 'threadsAt' | 'mentionsOf' | 'texts'>, wanted: ThreadsWanted): boolean {
+export function holdsThreads(events: Pick<WorkspaceState, 'threadsAt' | 'mentionsOf' | 'texts' | 'ownOf' | 'liveAt'>, wanted: ThreadsWanted): boolean {
   return (
     wanted.folders.every((folder) => events.threadsAt?.[folder] !== undefined) &&
     wanted.about.every((addr) => events.mentionsOf?.includes(addr)) &&
+    (wanted.own ?? []).every((addr) => events.ownOf?.includes(addr)) &&
+    (wanted.live ?? []).every((folder) => events.threadsAt?.[folder] !== undefined || events.liveAt?.[folder] !== undefined) &&
     (!events.texts || (wanted.changes ?? []).every((addr) => events.texts!.includes(addr)))
   )
 }
@@ -379,8 +423,15 @@ class Deletions {
 }
 
 /** Fold a workspace read. `loadAll` is `foldWorkspace(await loadAllEvents())`. */
-export function foldWorkspace(snapshot: Pick<WorkspaceEvents, 'events' | 'folders'> & Partial<Pick<WorkspaceEvents, 'threadsAt' | 'mentionsOf' | 'texts'>>): WorkspaceState {
-  return read(snapshot.events, snapshot.folders, { threadsAt: snapshot.threadsAt ?? {}, mentionsOf: snapshot.mentionsOf ?? [], ...(snapshot.texts ? { texts: snapshot.texts } : {}) })
+export function foldWorkspace(snapshot: Pick<WorkspaceEvents, 'events' | 'folders'> & Partial<Pick<WorkspaceEvents, 'threadsAt' | 'mentionsOf' | 'texts' | 'issueTexts' | 'ownOf' | 'liveAt'>>): WorkspaceState {
+  return read(snapshot.events, snapshot.folders, {
+    threadsAt: snapshot.threadsAt ?? {},
+    mentionsOf: snapshot.mentionsOf ?? [],
+    ...(snapshot.texts ? { texts: snapshot.texts } : {}),
+    ...(snapshot.issueTexts ? { issueTexts: snapshot.issueTexts } : {}),
+    ...(snapshot.ownOf ? { ownOf: snapshot.ownOf } : {}),
+    ...(snapshot.liveAt ? { liveAt: snapshot.liveAt } : {}),
+  })
 }
 
 function folderOfEvent(event: SignedEvent): string | undefined {
@@ -395,11 +446,24 @@ function folderOfEvent(event: SignedEvent): string | undefined {
 export const MAX_MENTION_THREADS = 24
 const MENTION_THREAD_PAGE = 500
 
+/** Ids per `#e` filter in a file's own conversation (`ownThreads`), as interop's readers ask: all of them go in one request. */
+const IDS_PER_FILTER = 100
+
 /** The opened page's records by `d`, one request (`loadOpened`): one per author, so far fewer than this. */
 const OPENED_RECORDS_LIMIT = 100
 
 /** Issue addresses per `#a` filter: about 900 issues are a handful of filters in one request. */
 const ISSUES_PER_FILTER = 200
+
+/** At most this many pages of a list read: 100,000 files, far past any workspace, so a relay that ignores `until` cannot loop. */
+const MAX_LIST_PAGES = 100
+
+/** `values` in runs of `size`. */
+function chunk<T>(values: readonly T[], size: number): T[][] {
+  const runs: T[][] = []
+  for (let at = 0; at < values.length; at += size) runs.push(values.slice(at, at + size))
+  return runs
+}
 
 /** Every change to `addrs`, by `#a` (§6.2), {@link ISSUES_PER_FILTER} addresses per filter. */
 function changeFilters(addrs: readonly string[]): Record<string, unknown>[] {
@@ -419,11 +483,21 @@ export interface ProjectFields {
   search?: true
 }
 
+/** Every type, since ALL-8: read by the list read, opened with its text. */
+const IN_ORDER: ProjectFields = { text: true }
+
+/** The file types, each kept in order by the relay (SPEC §6.13): topic, page, project, issue, named file. */
+const FILE_KINDS_IN_ORDER: readonly number[] = [30840, 30842, 30850, 30851, 30852]
+
 export class Store {
   /** What this tab deleted, which a re-read since a time cannot learn — see `reloadFolders`. */
   private readonly deleted = new Deletions()
   /** Every filter paged to its end, outside any load: a re-read must see what changed since one. */
-  private readonly queryAll: QueryFn = (filters) => this.relay.queryAll(filters as never)
+  // The same reader's times read rides on every query handed to interop: a file the list read leaves out, a deleted one,
+  // is read by its current changes and still says who deleted it, never by every change it ever had (aa0ddf0c).
+  private readonly times: TimesFn = (filters) => this.relay.queryTimes(filters as never)
+  private readonly read: QueryFn = withTimes((filters) => this.relay.query(filters as never), this.times)
+  private readonly queryAll: QueryFn = withTimes((filters) => this.relay.queryAll(filters as never), this.times)
 
   constructor(
     private readonly relay: Relay,
@@ -433,78 +507,137 @@ export class Store {
      * unknown — see `RELAY_DRIFT_SECS`.
      */
     private readonly clockSkewMs: () => Promise<number | null> = () => Promise.resolve(null),
-    /** Whether projects are read by their fields and written in order (`api/fileReads.ts`); off when it answers nothing. */
-    readonly projectFields: () => Promise<ProjectFields | undefined> = () => Promise.resolve(undefined),
-    /**
-     * The types the relay keeps in order (`api/store.ts` `inOrderTypes`): a
-     * comment, card or listing names a file of one by its id too (ALO-8).
-     */
-    readonly inOrderTypes: () => Promise<readonly string[]> = () => Promise.resolve([]),
   ) {}
-
-  /** `inOrder` for the shared builders, absent while the relay keeps no type in order. */
-  private async inOrderOption(): Promise<{ inOrder?: readonly string[] }> {
-    const inOrder = await this.inOrderTypes()
-    return inOrder.length > 0 ? { inOrder } : {}
-  }
 
   /** Projects opened on this page: each whole load reads its current text too, which a list never carries (§6.13). */
   private readonly openedProjects = new Set<string>()
+  /** Issues opened on this page, as `openedProjects`, where issues are read by their fields (ISS-4). */
+  private readonly openedIssues = new Set<string>()
 
   /**
    * The current fields of the projects `addrs` names, read by the list read —
    * and for each one in `opened`, its current text as well (§6.13: one text,
    * however long its history). A deleted project is in no read by its fields,
-   * `#d` included (§6.13), but stays readable by its id. Only its newest change
-   * is read by `#a`: its `deleted` change and who signed it, for the Archived
-   * view's deleted filter and count. Every change of it is read where it is
-   * shown — its page (`opened`) here, the Archived tab by `openTexts` — or when
-   * its newest change is not the delete. On production 4 Nov every change of the
-   * 19 deleted was 138 KB of each cold load, one throwaway's 121 changes 86 KB.
+   * `#d` included (§6.13), but stays readable by its id. Only its `deleted`
+   * change is read, found by the times read and read by its id
+   * (`currentDeletes`): who signed it, for the Archived view's deleted filter
+   * and count. Every change of it is read only where it is shown — its page
+   * (`opened`) here, the Archived tab by `openTexts`. On production 24 Nov the
+   * old way was 77 one-change reads and every change of 4 projects (281).
+   *
+   * Issues the same way once they switch (ISS-4), `kind` saying which. A whole
+   * load's issues come already `listed` (`listEvery`): their roots are the
+   * list's own, so nothing is unlisted and only the opened ones' texts are read.
    */
-  private async projectFileEvents(read: QueryFn, fields: ProjectFields, roots: readonly SignedEvent[], opened: ReadonlySet<string>, scope: 'all' | 'these' = 'all'): Promise<{ events: SignedEvent[]; texts: string[] }> {
-    const own = roots.filter((root) => root.kind === KIND.PROJECT)
+  private async fileEvents(
+    kind: number,
+    read: QueryFn,
+    fields: ProjectFields,
+    roots: readonly SignedEvent[],
+    opened: Set<string>,
+    scope: 'all' | 'these' = 'all',
+    listedAlready?: readonly FileFields[],
+  ): Promise<{ events: SignedEvent[]; texts: string[] }> {
+    const own = roots.filter((root) => root.kind === kind)
     const dOf = (root: SignedEvent) => root.tags.find((t) => t[0] === 'd')?.[1] ?? ''
+    const addrOf = (root: SignedEvent) => `${kind}:${root.pubkey}:${dOf(root)}`
     if (scope === 'these' && !own.length) return { events: [], texts: [] }
     const open = (addr: string) => {
       const [, pubkey, ...d] = addr.split(':')
-      return openFile(read, { kind: KIND.PROJECT, pubkey: pubkey!, d: d.join(':') }, { text: true })
+      return openFile(read, { kind, pubkey: pubkey!, d: d.join(':') }, { text: true })
     }
-    const addrs = [...new Set(own.map((root) => `${KIND.PROJECT}:${root.pubkey}:${dOf(root)}`))]
+    const addrs = [...new Set(own.map(addrOf))]
     // The texts beside the list, not after it: a deleted one answers no text either (§6.13), and is dropped below.
     const asked = fields.text ? [...opened].filter((addr) => scope === 'all' || addrs.includes(addr)) : []
+    // A file opened with its text comes back with its fields too, so it is not list-read beside it (ISS-9): one read for an opened issue, not two.
+    const withTextAsked = new Set(asked)
+    const ds = [...new Set(own.filter((root) => !withTextAsked.has(addrOf(root))).map(dOf))]
     const [listed, opens] = await Promise.all([
-      listFiles(read, { kinds: [KIND.PROJECT], ...(scope === 'these' ? { '#d': [...new Set(own.map(dOf))] } : {}) }),
+      listedAlready ??
+        (scope === 'these'
+          ? Promise.all(chunk(ds, ISSUES_PER_FILTER).map((part) => listFiles(read, { kinds: [kind], '#d': part }))).then((parts) => parts.flat())
+          : listFiles(read, { kinds: [kind] })),
       Promise.all(asked.map(open)),
     ])
-    const held = new Set(listed.map((file) => file.address))
+    const held = new Set([...listed, ...opens.flatMap((file) => (file ? [file] : []))].map((file) => file.address))
     const unlisted = addrs.filter((addr) => !held.has(addr))
     const withText = asked.filter((addr, i) => held.has(addr) && opens[i])
     const texts = opens.filter((file, i) => file && held.has(asked[i]!))
     const shown = unlisted.filter((addr) => opened.has(addr))
     const rest = unlisted.filter((addr) => !opened.has(addr))
     // Read whole this once, not kept: its page, while it shows, asks for it again by `readThreads`.
-    for (const addr of shown) this.openedProjects.delete(addr)
-    const [whole, newest] = await Promise.all([this.changesOf(read, shown), this.newestChanges(rest)])
-    // A change written after the delete (a stale tab's) hides it: that one is read whole, as before.
-    const resting = new Set(rest)
-    const unsure = foldFolder([...own.filter((root) => resting.has(`${KIND.PROJECT}:${root.pubkey}:${dOf(root)}`)), ...newest], referencedAddresses)
-      .projects.filter((project) => !project.deleted)
-      .map((project) => project.addr)
-    const strays = await this.changesOf(read, unsure)
+    for (const addr of shown) opened.delete(addr)
+    const [whole, current] = await Promise.all([this.changesOf(read, shown), this.currentDeletes(kind, rest)])
     return {
-      events: [...listed, ...texts.flatMap((file) => (file ? [file] : []))].flatMap((file) => file.events).concat(whole, newest, strays),
-      // Every change of a deleted one read whole is held, its text with them.
-      texts: [...shown, ...unsure, ...withText],
+      events: [...(listedAlready ? [] : listed), ...texts.flatMap((file) => (file ? [file] : []))].flatMap((file) => file.events).concat(whole, current.events),
+      // Every change of a deleted one read whole is held, its text with them; so is every current change of one in no list though not deleted.
+      texts: [...shown, ...current.whole, ...withText],
     }
   }
 
-  /** The newest change to each of `addrs`, by `#a`, one filter each: `limit` is per filter, which the paged read does not keep. */
-  private async newestChanges(addrs: readonly string[]): Promise<SignedEvent[]> {
-    const filters = addrs.map((addr) => ({ kinds: [KIND.CHANGE], '#a': [addr], limit: 1 }))
-    const reads: Promise<SignedEvent[]>[] = []
-    for (let at = 0; at < filters.length; at += MAX_FILTERS_PER_QUERY) reads.push(this.relay.query(filters.slice(at, at + MAX_FILTERS_PER_QUERY) as never))
-    return (await Promise.all(reads)).flat()
+  /**
+   * The change that deletes each of `addrs` — files in no list read (§6.13) —
+   * by the times read and one read by id: its `deleted` change and who signed
+   * it, for the Archived view, never every change it ever had. One the times
+   * read answers with no `deleted` change is in no list though not deleted:
+   * each of its current changes is read by id, and it is `whole`. One the times
+   * read does not answer adds nothing.
+   */
+  private async currentDeletes(kind: number, addrs: readonly string[]): Promise<{ events: SignedEvent[]; whole: string[] }> {
+    if (!addrs.length) return { events: [], whole: [] }
+    const ds = [...new Set(addrs.map((addr) => addr.split(':').slice(2).join(':')))]
+    const filters = chunk(ds, ISSUES_PER_FILTER).map((part) => ({ fields: 'times', kinds: [kind], '#d': part }))
+    const rows = (await Promise.all(chunk(filters, MAX_FILTERS_PER_QUERY).map((part) => this.relay.queryTimes(part as never)))).flat()
+    const wanted = new Set(addrs)
+    const ids: string[] = []
+    const whole: string[] = []
+    for (const row of rows) {
+      if (!wanted.has(row.a)) continue
+      const deletes = row.changes.filter((change) => change.fields.includes(DELETED_FIELD))
+      if (!deletes.length) whole.push(row.a)
+      ids.push(...(deletes.length ? deletes : row.changes).map((change) => change.id))
+    }
+    const unique = [...new Set(ids)]
+    if (!unique.length) return { events: [], whole }
+    const events = (await Promise.all(chunk(unique, IDS_PER_FILTER).map((part) => this.relay.query([{ ids: part }] as never)))).flat()
+    return { events, whole }
+  }
+
+  /**
+   * Every file of `kind` by the list read (§6.13): its first record and each
+   * field's newest change, never its text (ISS-4). The relay answers at most
+   * `RELAY_PAGE_CEILING` first records a filter, with their changes beside
+   * them, so this pages on the first records' times, not on the answer's
+   * length, which the changes make longer than any page.
+   */
+  private async listEvery(kind: number): Promise<FileFields[]> {
+    const query: QueryFn = this.read
+    const files: FileFields[] = []
+    const seen = new Set<string>()
+    let until: number | undefined
+    for (let page = 0; page < MAX_LIST_PAGES; page++) {
+      const answer = await listFiles(query, { kinds: [kind], limit: RELAY_PAGE_CEILING, ...(until === undefined ? {} : { until }) })
+      for (const file of answer) {
+        if (seen.has(file.address)) continue
+        seen.add(file.address)
+        files.push(file)
+      }
+      // A short page is not the end: the relay takes its first records up to
+      // the limit and then leaves the deleted ones out, so any page holding a
+      // deleted file comes back short (buzz `with_newest_changes`). The list
+      // ends where the `until` cursor stops moving, as the protocol's
+      // `queryAll` pages, at one more read; a full page whose cursor cannot
+      // move means more first records share one second than a page holds — a
+      // throw, never a quietly shorter list.
+      if (!answer.length) break
+      const oldest = Math.min(...answer.map((file) => file.root.created_at))
+      if (until !== undefined && oldest >= until) {
+        if (answer.length >= RELAY_PAGE_CEILING) throw new Error(`listEvery: more than ${RELAY_PAGE_CEILING} first records share created_at=${until}`)
+        break
+      }
+      until = oldest
+    }
+    return files
   }
 
   /**
@@ -515,21 +648,35 @@ export class Store {
    * is read instead, for its page, and only while it is shown — kept, every
    * whole load would read it whole again. `changes` (the Archived tab's deleted
    * ones) is read that way alone, with no text asked for. Nothing where
-   * projects are not read by their fields.
+   * projects are not read by their fields. Issues the same, by `issueTexts`
+   * (ISS-4).
    */
-  private async openTexts(addrs: readonly string[], changes: readonly string[], held: readonly string[] | undefined): Promise<{ events: SignedEvent[]; texts: string[] }> {
-    const unheld = (addr: string) => addr.startsWith(`${KIND.PROJECT}:`) && !held?.includes(addr)
+  private async openTexts(
+    addrs: readonly string[],
+    changes: readonly string[],
+    held: Pick<WorkspaceEvents, 'texts' | 'issueTexts'>,
+  ): Promise<{ events: SignedEvent[]; texts: string[]; issueTexts: string[] }> {
+    const [projects, issues] = await Promise.all([
+      this.openTextsOf(KIND.PROJECT, addrs, changes, held.texts, this.openedProjects),
+      this.openTextsOf(KIND.ISSUE, addrs, [], held.issueTexts, this.openedIssues),
+    ])
+    return { events: [...projects.events, ...issues.events], texts: projects.texts, issueTexts: issues.texts }
+  }
+
+  /** `openTexts` for one kind: `held` is absent where that kind is not read by its fields. */
+  private async openTextsOf(kind: number, addrs: readonly string[], changes: readonly string[], held: readonly string[] | undefined, opened: Set<string>): Promise<{ events: SignedEvent[]; texts: string[] }> {
+    const unheld = (addr: string) => addr.startsWith(`${kind}:`) && !held?.includes(addr)
     const wanted = addrs.filter(unheld)
     const whole = changes.filter((addr) => unheld(addr) && !wanted.includes(addr))
-    if (!held || !(wanted.length || whole.length) || !(await this.projectFields())) return { events: [], texts: [] }
-    const query: QueryFn = (filters) => this.relay.query(filters as never)
+    if (!held || !(wanted.length || whole.length)) return { events: [], texts: [] }
+    const query: QueryFn = this.read
     const files = await Promise.all(
       wanted.map((addr) => {
         const [, pubkey, ...d] = addr.split(':')
-        return openFile(query, { kind: KIND.PROJECT, pubkey: pubkey!, d: d.join(':') }, { text: true })
+        return openFile(query, { kind, pubkey: pubkey!, d: d.join(':') }, { text: true })
       }),
     )
-    for (const addr of wanted.filter((_, i) => files[i])) this.openedProjects.add(addr)
+    for (const addr of wanted.filter((_, i) => files[i])) opened.add(addr)
     const read = await this.changesOf(this.queryAll, [...wanted.filter((_, i) => !files[i]), ...whole])
     return { events: [...files.flatMap((file) => file?.events ?? []), ...read], texts: [...wanted, ...whole] }
   }
@@ -538,15 +685,6 @@ export class Store {
   private changesOf(read: QueryFn, addrs: readonly string[]): Promise<SignedEvent[]> {
     if (!addrs.length) return Promise.resolve([])
     return read(changeFilters(addrs))
-  }
-
-  /**
-   * Every change to `issues`, by `#a` (§6.2): issues are not read by their
-   * fields until their stage, so their History and Updated column stay whole,
-   * while project changes leave the load. A few hundred addresses per filter.
-   */
-  private issueChanges(read: QueryFn, issues: readonly string[]): Promise<SignedEvent[]> {
-    return this.changesOf(read, issues)
   }
 
   /**
@@ -677,28 +815,42 @@ export class Store {
     team: { folder: string; hasState: boolean }
     /** Filed in the team's Folder by `h`, where the relay keeps projects in order: see `buildProject`. */
     filedIn?: boolean
-  }): Promise<{ result: PublishResult; placed?: PublishResult; addr: string; id: string; folder: string }> {
+  }): Promise<{ result: PublishResult; placed?: PublishResult; addr: string; id: string; folder: string; created?: CreateFileResult }> {
     assertFolderId(args.team.folder)
     const id = crypto.randomUUID()
     const folder = args.team.folder
     const addr = projectAddr(this.signer.pubkey, id)
-
-    const result = await this.publish(
+    const record = (description?: string) =>
       buildProject(this.signer.pubkey, Date.now(), {
         projectId: id,
         title: args.title,
-        description: args.description,
+        description,
         lead: args.lead,
         key: args.key,
         summary: args.summary,
         folder,
         filedIn: args.filedIn,
-      }),
-    )
+      })
+
+    /*
+      Where projects are kept in order, a new project's text is its first
+      change and never in its first record (SPEC §6.1; Miky, 18 Nov, ISS-1's
+      kickoff): the relay refuses the old shape from the issues switch. A
+      project whose text did not land is still listed, and `created` says so.
+      why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-new-files-text-is-its-first-change.md
+    */
+    let created: CreateFileResult | undefined
+    let result: PublishResult
+    if (args.filedIn) {
+      created = await this.createInOrder(record(), folder, args.description)
+      result = created.ok || created.created ? { ok: true } : { ok: false, reason: created.refused }
+    } else {
+      result = await this.publish(record(args.description))
+    }
     if (!result.ok) return { result, addr, id, folder }
 
-    const { result: placed } = await this.publishInOrder(planPlaceFile(this.signer.pubkey, Date.now(), { folder, address: addr, hasState: args.team.hasState, ...(await this.inOrderOption()) }))
-    return { result, placed, addr, id, folder }
+    const { result: placed } = await this.publishInOrder(planPlaceFile(this.signer.pubkey, Date.now(), { folder, address: addr, hasState: args.team.hasState }))
+    return { result, placed, addr, id, folder, ...(created ? { created } : {}) }
   }
 
   /**
@@ -749,7 +901,6 @@ export class Store {
       from: args.from,
       to: args.to,
       listings: args.listings ?? new Map(),
-      ...(await this.inOrderOption()),
     })
     if (!plan.ok) return { refused: plan.reason }
     for (const [index, event] of plan.events.entries()) {
@@ -835,90 +986,6 @@ export class Store {
     assertFolderId(folder)
     const [remove] = planDeleteFolder(this.signer.pubkey, Date.now(), { folder })
     return this.publish(remove)
-  }
-
-  /**
-   * Ask the relay to drop a project's record.
-   *
-   * It only removes the *record*. The issues in the Folder are separate events
-   * with their own authors; they survive, and simply stop being reachable from
-   * this app once the project they hung off is gone. Callers should say that
-   * out loud before publishing.
-   *
-   * Who may do it is the relay's call and not this method's — the author, or
-   * the NIP-OA owner of an authoring agent (SPEC §6.5, corrected 2026-09-06).
-   * This comment used to say "only the project's author can do this", which is
-   * the rule SHI-14 found wrong and CON-3 withdrew.
-   *
-   * **Then it is unlisted from its team** (FOL-48), `createProject` in
-   * reverse. A Folder with state lists what its `kind:30890` names, deleted or
-   * not, so without the `kind:1852` remove the team keeps a row pointing at
-   * nothing — measured on production on 2026-09-24. Delete first, as
-   * `planUnlistFile` says: a refused remove then leaves a stale row, where the
-   * other order would unlist a project the relay kept. A team without state
-   * lists by `h` and needs nothing.
-   *
-   * `unlisted` is reported separately, as `placed` is: a refused delete is a
-   * project that still exists, a refused unlist is a deleted project Peek
-   * still shows a row for.
-   *
-   * **Every Folder that lists it**, not its `contentFolder` alone (FOL-7).
-   * Once a project can be moved, the Folder listing it and the Folder its
-   * conversation lives in are different Folders, and unlisting only the second
-   * leaves the first with a row pointing at nothing. `unlisted` is the first
-   * refusal, or the last answer when none was refused.
-   */
-  async deleteProject(args: {
-    recordFolder: string
-    project: string
-    reason?: string
-    /** The Folders that list it, each with `hasState` — from a read, never a guess. */
-    folders: readonly { folder: string; hasState: boolean }[]
-  }): Promise<{ result: PublishResult; unlisted?: PublishResult }> {
-    const result = await this.publish(
-      buildDeletion(this.signer.pubkey, Date.now(), {
-        target: args.project,
-        folder: args.recordFolder,
-        reason: args.reason,
-      }),
-    )
-    if (!result.ok) return { result }
-
-    let unlisted: PublishResult | undefined
-    const inOrder = await this.inOrderOption()
-    for (const listing of args.folders) {
-      for (const command of planUnlistFile(this.signer.pubkey, Date.now(), { folder: listing.folder, address: args.project, hasState: listing.hasState, ...inOrder })) {
-        const answer = await this.publish(command)
-        if (!unlisted || unlisted.ok) unlisted = answer
-      }
-    }
-    return { result, unlisted }
-  }
-
-  /**
-   * Ask the relay to drop an issue's record.
-   *
-   * The same shape as `deleteProject`, and the same caveats: NIP-09 is a
-   * *request*, and it removes the record rather than the discussion. An
-   * issue's conversations are separate events in the same Folder with their
-   * own authors — they survive, and stop being reachable from the issue.
-   *
-   * Who may do it is the relay's call, not this method's. It accepts a
-   * deletion from the target's author **or** from the owner of an authoring
-   * agent, and only the relay can evaluate the second half (SHI-14).
-   */
-  deleteIssue(args: {
-    folder: string
-    issue: string
-    reason?: string
-  }): Promise<PublishResult> {
-    return this.publish(
-      buildDeletion(this.signer.pubkey, Date.now(), {
-        target: args.issue,
-        folder: args.folder,
-        reason: args.reason,
-      }),
-    )
   }
 
   /**
@@ -1011,7 +1078,6 @@ export class Store {
       body: args.body,
       embeds: args.embeds,
       mediaTags: args.files?.map(imetaTag),
-      ...(await this.inOrderOption()),
     })
     // A file the body names by its id as well keeps its `o` beside its `a` (ALO-8).
     const linkTags = (args.linkTags ?? []).filter((t) => t[0] === 'a' || t[0] === 'o' || t[0] === 'q').map((t) => [...t])
@@ -1026,11 +1092,21 @@ export class Store {
     projectAddr?: string
     ref?: string
   }): Promise<{ result: PublishResult; addr: string; id: string }> {
-    const id = crypto.randomUUID()
-    const result = await this.publish(
-      buildIssue(this.signer.pubkey, Date.now(), { issueId: id, ...args }),
-    )
-    return { result, addr: issueAddr(this.signer.pubkey, id), id }
+    // In order, as every file is made (SPEC §6.1): its first record, then its text as its first change.
+    const created = await this.createIssueInOrder(args)
+    const addr = 'address' in created && created.address ? created.address : ''
+    const result: PublishResult = created.ok ? { ok: true } : { ok: false, reason: 'refused' in created ? created.refused : 'its text did not land' }
+    return { result, addr, id: addr.split(':').slice(2).join(':') }
+  }
+
+  /**
+   * `createIssue` where issues are kept in order (ISS-5): its first record says
+   * what it is (title, team, project, ref, summary) and carries no text; the
+   * text is its first change (SPEC §6.1, `createInOrder`).
+   */
+  async createIssueInOrder(args: { folder: string; title: string; description?: string; summary?: string; projectAddr?: string; ref?: string }): Promise<CreateFileResult> {
+    const { description, ...record } = args
+    return this.createInOrder(buildIssue(this.signer.pubkey, Date.now(), { issueId: crypto.randomUUID(), ...record }), args.folder, description)
   }
 
   /**
@@ -1076,7 +1152,6 @@ export class Store {
         urgent: args.urgent,
         linkTags: args.linkTags,
         embeds: args.embeds,
-        ...(await this.inOrderOption()),
       }),
     )
   }
@@ -1106,7 +1181,7 @@ export class Store {
    * absent from the next read rather than something to reconcile.
    */
   decorationsFor(targets: readonly { id: string; at: number }[]): Promise<Decorations> {
-    const query: QueryFn = (filters) => this.relay.query(filters as never)
+    const query: QueryFn = this.read
     return decorationsOf(targets, query)
   }
 
@@ -1290,7 +1365,7 @@ export class Store {
    * Deliberately takes an *address*, not an object we loaded — the caller may
    * be acting on something another app created, and this path must not care.
    */
-  setField(args: {
+  async setField(args: {
     folder: string
     target: string
     field: string
@@ -1299,12 +1374,24 @@ export class Store {
     /** SPEC §13.4, for a field that carries a body. See `buildChange`. */
     contentFormat?: string
   }): Promise<PublishResult> {
-    return this.publish(buildChange(this.signer.pubkey, Date.now(), args))
+    /*
+      A file's field follows the change it replaces (SPEC §6.2, the one way since ALL-8): its current change as the
+      relay answers it now, or the file's first record for its first. Anything else (a Folder's own address) is a plain
+      change.
+      why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/the-old-way-goes-once-miky-has-looked.md
+    */
+    const [kind, pubkey, ...d] = args.target.split(':')
+    if (!FILE_KINDS_IN_ORDER.includes(Number(kind))) return this.publish(buildChange(this.signer.pubkey, Date.now(), args))
+    const opened = await openFile(this.read, { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }, { text: args.field === TEXT_FIELD }).catch(() => undefined)
+    if (!opened) return { ok: false, reason: 'The file could not be read just now, so nothing was changed. Try again.' }
+    const written = await this.writeField({ ...args, prev: opened.fields[args.field]?.id ?? opened.root.id })
+    if (written.ok) return { ok: true }
+    return { ok: false, reason: 'refused' in written ? written.refused : 'Someone changed it at the same time. Try again.' }
   }
 
   /**
-   * Set one field of a project after the change it follows (SPEC §6.2), with
-   * the switch on: `prev` is the field's change as this page read it, or the
+   * Set one field of a project or an issue after the change it follows (SPEC
+   * §6.2), with its type's switch on: `prev` is the field's change as this page read it, or the
    * record's id for its first. interop's `writeChange` answers the relay's
    * `conflict:` — a field set again keeps the later without asking (Miky, 30
    * Oct), a text merges onto the newer one, and a block both changed asks with
@@ -1321,9 +1408,11 @@ export class Store {
     prev: string
     /** The text the tab loaded, for a text written again after the switch (ALO-8): words saved since are merged, not written over. */
     base?: { value: string; format?: string }
+    /** 1 for a change that must not be set again after someone's newer one: an automatic ref claim takes the current value (SPEC §6.1). */
+    tries?: number
   }): Promise<WriteChangeResult> {
-    const [, pubkey, ...d] = args.target.split(':')
     return writeChange({
+      ...(args.tries ? { tries: args.tries } : {}),
       field: args.field,
       value: args.value,
       ...(args.contentFormat ? { format: args.contentFormat } : {}),
@@ -1344,10 +1433,97 @@ export class Store {
         const result = await this.relay.publish(event)
         return { ok: result.ok, reason: result.reason, eventId: event.id }
       },
-      query: (filters) => this.relay.query(filters as never),
-      current: async (field) =>
-        (await openFile((filters) => this.relay.query(filters as never), { kind: KIND.PROJECT, pubkey: pubkey!, d: d.join(':') }, { text: field === TEXT_FIELD && !!(await this.projectFields())?.text }))?.fields[field]?.event,
+      query: this.read,
+      current: this.currentOf(args.target),
     })
+  }
+
+  /**
+   * A field's current change, read again, for `writeChange` and `createFile`:
+   * of a project or an issue, its text where that type's switch reads it.
+   */
+  private currentOf(target: string): (field: string) => Promise<SignedEvent | undefined> {
+    const [kind, pubkey, ...d] = target.split(':')
+    return async (field) =>
+      (await openFile(this.read, { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }, { text: field === TEXT_FIELD }))?.fields[field]?.event
+  }
+
+  /**
+   * Create a project or an issue where the relay keeps its type in order
+   * (SPEC §6.1): its first record with no text, then the text as its first
+   * change, `prev` the first record's id. An answer of `created: true` with
+   * `ok: false` is a file that exists without its text: the caller keeps the
+   * words and sends them again with `finishCreating`, never the record.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-new-files-text-is-its-first-change.md
+   */
+  async createInOrder(root: UnsignedEvent, folder: string, text: string | undefined): Promise<CreateFileResult> {
+    return createFile({ root, ...(await this.creating(root, folder, text)) })
+  }
+
+  /** The rest of a creation whose text did not land: the text, and a title the person changed since, after the first record. */
+  async finishCreating(root: SignedEvent, folder: string, text: string | undefined, title?: string): Promise<CreateFileResult> {
+    const others = title !== undefined ? [{ field: 'title', value: title }] : []
+    return finishCreating({ ...(await this.creating(root, folder, text)), others }, root)
+  }
+
+  private async creating(root: UnsignedEvent, folder: string, text: string | undefined): Promise<Omit<CreateFileArgs, 'root'>> {
+    const d = root.tags.find((t) => t[0] === 'd')?.[1] ?? ''
+    const target = `${root.kind}:${this.signer.pubkey}:${d}`
+    return {
+      ...(text ? { text: { value: text } } : {}),
+      build: (input) =>
+        buildChange(this.signer.pubkey, input.createdAtMs, { folder, target, field: input.field, value: input.value, contentFormat: input.format, prev: input.prev }),
+      sign: (event) => this.signer.sign(event),
+      publish: async (event) => {
+        const result = await this.relay.publish(event)
+        return { ok: result.ok, reason: result.reason, eventId: event.id }
+      },
+      query: this.read,
+      current: this.currentOf(target),
+    }
+  }
+
+  /**
+   * Every deleted issue this reader can read, with each one's changes (SPEC
+   * §6.5, "Finding a team's deleted files"): the times read of issues, page by
+   * page until its `until` cursor stops, then one read by `ids` of the changes
+   * of each row that names `deleted`, and their first records. Decided on the
+   * signed events, never on the rows. For the Archived tab and for numbering
+   * (§6.1: deleted issues count), never on a load.
+   */
+  /**
+   * An issue by the `d` its link carries, its first record and every change
+   * (SPEC §6.5): a deleted issue opened by its link, which no load carries,
+   * since the list read leaves deleted files out and teams are asked for no
+   * issues (ISS-4). Every author's issue with that `d`; the page picks.
+   */
+  async issueByLink(d: string): Promise<SignedEvent[]> {
+    const roots = await this.relay.query([{ kinds: [KIND.ISSUE], '#d': [d] }])
+    if (!roots.length) return []
+    return [...roots, ...(await this.changesOf(this.queryAll, roots.map((root) => `${KIND.ISSUE}:${root.pubkey}:${d}`)))]
+  }
+
+  async deletedIssueEvents(): Promise<SignedEvent[]> {
+    const rows: FileTimes[] = []
+    let until: number | undefined
+    for (;;) {
+      const page = await this.relay.queryTimes([{ fields: 'times', kinds: [KIND.ISSUE], limit: RELAY_PAGE_CEILING, ...(until !== undefined ? { until } : {}) }])
+      rows.push(...page)
+      const oldest = Math.min(...page.map((row) => row.created_at))
+      if (page.length === 0 || oldest === until) break
+      until = oldest
+    }
+    const named = new Map<string, FileTimes>()
+    for (const row of rows) if (row.changes.some((change) => change.fields.includes(DELETED_FIELD))) named.set(row.a, row)
+    if (named.size === 0) return []
+    const ids = [...new Set([...named.values()].flatMap((row) => row.changes.map((change) => change.id)))]
+    const ds = [...named.keys()].map((addr) => addr.split(':').slice(2).join(':'))
+    const read = await Promise.all([
+      ...chunk(ids, ISSUES_PER_FILTER).map((part) => this.relay.query([{ ids: part }])),
+      ...chunk(ds, ISSUES_PER_FILTER).map((part) => this.relay.query([{ kinds: [KIND.ISSUE], '#d': part }])),
+    ])
+    // A row's address names its author: a first record by anyone else with the same `d` is another file.
+    return read.flat().filter((event) => event.kind !== KIND.ISSUE || named.has(`${KIND.ISSUE}:${event.pubkey}:${event.tags.find((t) => t[0] === 'd')?.[1] ?? ''}`))
   }
 
   /**
@@ -1366,27 +1542,39 @@ export class Store {
    * `file` is the listed file's id. The file is not touched: listing grants
    * nothing, so its own editors are not asked.
    */
-  setListedInTopic(args: { topic: ListHolder; file: string; listed: boolean }): Promise<PublishResult> {
+  async setListedInTopic(args: { topic: ListHolder; file: string; listed: boolean }): Promise<PublishResult> {
     const plan = args.listed ? planListInTopic : planRemoveFromTopic
-    const [entry] = plan(this.signer.pubkey, Date.now(), { topic: args.topic, file: args.file })
-    return this.publish(entry)
-  }
-
-  /**
-   * Join a topic (TOPI-9, Explore topics' Join): the public changes
-   * conversation's `switchWrites` gives for All, the ones Peek's switch signs
-   * for the same pick — a `follow:<you>` = `all` on the topic, after a leave
-   * when you had left. Whether a mute is to be taken out is the answer's
-   * `clearsMute`; the caller does it ({@link publishMuted}).
-   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-persons-level-on-a-place-is-theirs-alone.md
-   */
-  async joinPlace(args: { place: Place; following: Following }): Promise<PublishResult & { clearsMute?: boolean }> {
-    const writes = switchWrites(this.signer.pubkey, Date.now(), { place: args.place, folder: args.place.team, choice: 'all', following: args.following })
-    for (const change of writes.changes) {
-      const result = await this.publish(change)
-      if (!result.ok) return result
+    /*
+      Where topics are kept in order (SPEC §6.14, ALL-6): the entry follows the file's current entry on this topic, or
+      the topic's first record for a file never listed, read now, as Peek's. Each file is its own field, so two people
+      adding different files never clash, and an entry crossed by a newer one is written again after it.
+      why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/every-file-type-is-kept-in-order-and-a-delete-only-marks-the-file.md
+      A tab that did not know is told by the relay's refusal, and the entry is written again in order, once, as a card's.
+    */
+    {
+      const [kind, pubkey, ...d] = args.topic.address.split(':')
+      const pointer = { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }
+      const query = this.read
+      const field = listsField(args.file)
+      const opened = await openFile(query, pointer, { text: false }).catch(() => undefined)
+      const prev = opened ? (opened.fields[field]?.id ?? opened.root.id) : undefined
+      if (!prev) return { ok: false, reason: 'The topic could not be read just now, so nothing was changed. Try again.' }
+      const written = await writeChange({
+        field,
+        value: args.listed ? 'true' : 'false',
+        prev,
+        build: (input) => plan(this.signer.pubkey, input.createdAtMs, { topic: args.topic, file: args.file, prev: input.prev })[0]!,
+        sign: (event) => this.signer.sign(event),
+        publish: async (event) => {
+          const result = await this.relay.publish(event)
+          return { ok: result.ok, reason: result.reason, eventId: event.id }
+        },
+        query,
+        current: async (asked) => (await openFile(query, pointer, { text: false }))?.fields[asked]?.event,
+      }).catch((error: unknown) => ({ ok: false as const, refused: error instanceof Error ? error.message : String(error) }))
+      if (written.ok) return { ok: true }
+      return { ok: false, reason: 'refused' in written ? written.refused : 'The topic changed at the same time. Try again.' }
     }
-    return { ok: true, clearsMute: writes.clearsMute }
   }
 
   /**
@@ -1510,67 +1698,43 @@ export class Store {
    * screen draws, asked as each Folder is read; `loadAll` reads every one.
    */
   async loadAllEvents(read: QueryFn = this.loadQuery(), threads: (folder: string) => boolean = () => true): Promise<WorkspaceEvents> {
-    const at = Date.now()
-    const fields = await this.projectFields()
-    if (fields) return this.loadByFields(read, threads, fields, at)
-    /*
-      Two discovery queries, not one, and the second is the whole of SHI-7.
-
-      Discovering only projects and widening into their Folders loses every
-      issue whose parent does not resolve. On production that was 13 of 93,
-      and none of them for the reason anybody assumed: twelve had a project
-      record that was *deleted*, one never carried an `a` tag, and all
-      thirteen sat in Folders this reader could already see. So it was never
-      an access problem — nothing had asked for them.
-
-      Asking for `kind:30851` directly is the same unscoped shape the coverage
-      report already used to *count* them. The count was honest and the read
-      was not; this closes that gap.
-    */
-    const changes = read([{ kinds: [KIND.CHANGE] }])
-    // Awaited below; a load that fails before then reports that failure, not this one too.
-    changes.catch(() => undefined)
-    // Widened first without the changes, so the Folder reads need not wait for them.
-    const fetched = new Set<string>()
-    const threadsAt: Record<string, number> = {}
-    const kinds = loadKinds(threads)
-    const roots = await this.widen(await read([{ kinds: [KIND.PROJECT] }, { kinds: [KIND.ISSUE] }]), fetched, {}, read, kinds, threadsAt)
-    // Then again with them, in case a change names a Folder the roots alone did not.
-    const all = await this.widen([...roots.events, ...(await changes)], fetched, {}, read, kinds, threadsAt)
-    // Only the changes in Folders read, as the Folder reads gave them: the rest are other apps' (a Leaf document's).
-    const folders = new Set(all.folders)
-    const events = all.events.filter((event) => event.kind !== KIND.CHANGE || folders.has(folderOfEvent(event) ?? ''))
-    // Every Folder that answered, as read when the load began: its changes were read from then on.
-    return {
-      events,
-      folders: all.folders,
-      readAt: Object.fromEntries([...foldersOf(events)].filter((folder) => folders.has(folder)).map((folder) => [folder, at])),
-      threadsAt,
-      mentionsOf: [],
-    }
+    return this.loadByFields(read, threads, Date.now())
   }
 
   /**
-   * `loadAllEvents` with the switch on (ALO-5): no read of every change. Each
+   * `loadAllEvents` by the fields (ALO-5, ALL-8): no read of every change. Each
    * project is its first record and its fields' current changes, without the
    * text (§6.13) — about 3 KB however often it was edited, where every change
    * to every project was 25.7 MB of a cold load on 29 Oct. Issue changes are
    * read by the issues' `#a` once their roots are in: one more round trip.
    * Every other step is `loadAllEvents`'s.
+   *
+   * Issues switch on their own (ISS-4): with theirs on, each issue is its first
+   * record and its fields' current changes from the list read, which is also
+   * how they are found — about 5 MB for 958 issues where every change to every
+   * issue was 25.6 MB on 16 Nov, and further edits add nothing. Which project
+   * one is in is its newest `project` change, which the list carries. Each
+   * switch off reads that kind's every change by `#a`, as before.
    * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-is-its-fields-each-kept-in-order-by-the-relay.md
    */
-  private async loadByFields(read: QueryFn, threads: (folder: string) => boolean, fields: ProjectFields, at: number): Promise<WorkspaceEvents> {
+  private async loadByFields(read: QueryFn, threads: (folder: string) => boolean, at: number): Promise<WorkspaceEvents> {
     const fetched = new Set<string>()
     const threadsAt: Record<string, number> = {}
-    const kinds = loadKinds(threads)
-    const found = await read([{ kinds: [KIND.PROJECT] }, { kinds: [KIND.ISSUE] }])
-    const issues = [...new Set(found.filter((event) => event.kind === KIND.ISSUE).map((event) => `${KIND.ISSUE}:${event.pubkey}:${event.tags.find((t) => t[0] === 'd')?.[1] ?? ''}`))]
-    const projects = this.projectFileEvents(read, fields, found, this.openedProjects)
-    const changes = Promise.all([projects.then((p) => p.events), this.issueChanges(read, issues)]).then((parts) => parts.flat())
+    // With issues listed, a team's read asks for no issue first records: the list already holds every
+    // issue there is, and leaves a deleted one out, which a team read would bring back with no changes
+    // (a Todo nobody set) and 3.4 MB of first records a second time (ISS-4, measured 18 Nov).
+    const kinds = (folder: string) => loadKinds(threads)(folder).filter((kind) => kind !== KIND.ISSUE)
+    const listing = this.listEvery(KIND.ISSUE)
+    listing.catch(() => undefined)
+    const [plain, listed] = await Promise.all([read([{ kinds: [KIND.PROJECT] }]), listing])
+    const found = [...plain, ...listed.flatMap((file) => file.events)]
+    const projects = this.fileEvents(KIND.PROJECT, read, IN_ORDER, found, this.openedProjects)
+    const issues = this.fileEvents(KIND.ISSUE, read, IN_ORDER, found, this.openedIssues, 'all', listed)
+    const changes = Promise.all([projects, issues]).then((parts) => parts.flatMap((part) => part.events))
     changes.catch(() => undefined)
     const roots = await this.widen(found, fetched, {}, read, kinds, threadsAt)
     const all = await this.widen([...roots.events, ...(await changes)], fetched, {}, read, kinds, threadsAt)
-    const { texts } = await projects
+    const [{ texts }, { texts: issueTexts }] = await Promise.all([projects, issues])
     const folders = new Set(all.folders)
     const events = all.events.filter((event) => event.kind !== KIND.CHANGE || folders.has(folderOfEvent(event) ?? ''))
     return {
@@ -1580,6 +1744,7 @@ export class Store {
       threadsAt,
       mentionsOf: [],
       texts,
+      issueTexts,
     }
   }
 
@@ -1607,31 +1772,11 @@ export class Store {
   async loadOpened(opened: { kind: 'project' | 'issue'; d: string }): Promise<WorkspaceEvents> {
     const byD = (kind: number, ds: string[]): Promise<SignedEvent[]> =>
       this.relay.query([{ kinds: [kind], '#d': ds, limit: OPENED_RECORDS_LIMIT }])
-    const fields = await this.projectFields()
-    let events = await byD(opened.kind === 'project' ? KIND.PROJECT : KIND.ISSUE, [opened.d])
-    if (fields) return this.openedByFields(opened, events, fields, byD)
-    const read = new Set<string>()
-    const threadsAt: Record<string, number> = {}
-    for (let round = 0; round < 3; round++) {
-      const state = foldFolder(events, referencedAddresses)
-      const issues = opened.kind === 'issue' ? state.issues.filter((issue) => issue.id === opened.d) : []
-      const parents = new Set(issues.flatMap((issue) => (issue.projectAddr ? [issue.projectAddr] : [])))
-      const projects = state.projects.filter((project) => (opened.kind === 'project' ? project.id === opened.d : parents.has(project.addr)))
-      const folders = [...new Set([...projects.map((project) => project.contentFolder), ...issues.map((issue) => issue.folder)])].filter((folder) => folder && !read.has(folder))
-      const missing = [...parents].filter((addr) => !projects.some((project) => project.addr === addr)).map((addr) => addr.split(':').slice(2).join(':'))
-      if (!folders.length && !missing.length) break
-      for (const folder of folders) read.add(folder)
-      const [inFolders, records] = await Promise.all([
-        this.readFolderEvents(folders, {}, {}, this.queryAll, FOLDER_KINDS, threadsAt),
-        missing.length ? byD(KIND.PROJECT, missing) : Promise.resolve([]),
-      ])
-      events = mergeRead(events, [...inFolders, ...records])
-    }
-    return { events, folders: [...read], readAt: {}, threadsAt, mentionsOf: [] }
+    return this.openedByFields(opened, await byD(opened.kind === 'project' ? KIND.PROJECT : KIND.ISSUE, [opened.d]), byD)
   }
 
   /**
-   * `loadOpened` with the switch on (ALO-5): the Folders are read without their
+   * `loadOpened` by the fields (ALO-5, ALL-8): the Folders are read without their
    * changes, the projects by their fields — the opened one with its current
    * text, and kept so every whole load reads that text again — and the issues'
    * changes by `#a`. Opening a project reads none of its history; its Overview
@@ -1640,7 +1785,6 @@ export class Store {
   private async openedByFields(
     opened: { kind: 'project' | 'issue'; d: string },
     found: SignedEvent[],
-    fields: ProjectFields,
     byD: (kind: number, ds: string[]) => Promise<SignedEvent[]>,
   ): Promise<WorkspaceEvents> {
     let events = found
@@ -1648,15 +1792,17 @@ export class Store {
     const threadsAt: Record<string, number> = {}
     // Each Folder's conversation is paged as every Folder read is; its projects and issues come at once, so their changes need not wait for it.
     const talk: Promise<SignedEvent[]>[] = []
-    const query: QueryFn = (filters) => this.relay.query(filters as never)
-    // An opened project's fields and text need only its record, so they are read beside its Folder, not after it.
-    const isOwn = (event: SignedEvent) => opened.kind === 'project' && event.kind === KIND.PROJECT && event.tags.some((t) => t[0] === 'd' && t[1] === opened.d)
+    const query: QueryFn = this.read
+    // An opened file's fields and text need only its record, so they are read beside its Folder, not after it — where its kind is read by its fields.
+    const ownKind = opened.kind === 'project' ? KIND.PROJECT : KIND.ISSUE
+    const ownOpened = opened.kind === 'project' ? this.openedProjects : this.openedIssues
+    const isOwn = (event: SignedEvent) => event.kind === ownKind && event.tags.some((t) => t[0] === 'd' && t[1] === opened.d)
     const own = found.filter(isOwn)
-    for (const project of foldFolder(own, referencedAddresses).projects) this.openedProjects.add(project.addr)
-    const first = this.projectFileEvents(query, fields, own, this.openedProjects, 'these')
+    for (const root of own) ownOpened.add(`${ownKind}:${root.pubkey}:${opened.d}`)
+    const first = this.fileEvents(ownKind, query, IN_ORDER, own, ownOpened, 'these')
     first.catch(() => undefined)
     for (let round = 0; round < 3; round++) {
-      const state = foldFolder(events, referencedAddresses)
+      const state = readState(events, referencedAddresses)
       const issues = opened.kind === 'issue' ? state.issues.filter((issue) => issue.id === opened.d) : []
       const parents = new Set(issues.flatMap((issue) => (issue.projectAddr ? [issue.projectAddr] : [])))
       const projects = state.projects.filter((project) => (opened.kind === 'project' ? project.id === opened.d : parents.has(project.addr)))
@@ -1668,27 +1814,30 @@ export class Store {
       const said =this.readFolderEvents(folders, {}, {}, this.queryAll, THREAD_KINDS, threadsAt)
       said.catch(() => undefined)
       talk.push(said)
-      const [inFolders, records] = await Promise.all([
+      const [inFolders, records, current] = await Promise.all([
         this.openedRead(folders.map((folder) => ({ kinds: [KIND.PROJECT, KIND.ISSUE], '#h': [folder] }))),
         missing.length ? byD(KIND.PROJECT, missing) : Promise.resolve([]),
+        // An opened issue's current fields, beside its own Folder: a moved one's project is its newest `project` change, so the next round reads that project.
+        round === 0 && opened.kind === 'issue' ? first.then((file) => file.events) : Promise.resolve([]),
       ])
-      events = mergeRead(events, [...inFolders, ...records])
+      events = mergeRead(events, [...inFolders, ...records, ...current])
     }
-    const state = foldFolder(events, referencedAddresses)
     const rest = events.filter((event) => !isOwn(event))
-    const [early, projects, changed, conversations] = await Promise.all([
+    const [early, projects, issues, conversations] = await Promise.all([
       first,
-      this.projectFileEvents(query, fields, rest, this.openedProjects, 'these'),
-      this.openedRead(changeFilters(state.issues.map((issue) => issue.addr))),
+      this.fileEvents(KIND.PROJECT, query, IN_ORDER, rest, this.openedProjects, 'these'),
+      this.fileEvents(KIND.ISSUE, query, IN_ORDER, rest, this.openedIssues, 'these'),
       Promise.all(talk),
     ])
+    const ownTexts = (on: boolean) => (on ? early.texts : [])
     return {
-      events: mergeRead(events, [...conversations.flat(), ...early.events, ...projects.events, ...changed]),
+      events: mergeRead(events, [...conversations.flat(), ...early.events, ...projects.events, ...issues.events]),
       folders: [...read],
       readAt: {},
       threadsAt,
       mentionsOf: [],
-      texts: [...early.texts, ...projects.texts],
+      texts: [...ownTexts(opened.kind === 'project'), ...projects.texts],
+      issueTexts: [...ownTexts(opened.kind === 'issue'), ...issues.texts],
     }
   }
 
@@ -1733,20 +1882,70 @@ export class Store {
       : new Set<string>()
     const folders = [...new Set([...wanted.folders, ...[...mentioning].filter((folder) => known.has(folder))])].filter((folder) => previous.threadsAt[folder] === undefined)
     const threadsAt = { ...previous.threadsAt }
+    const own = (wanted.own ?? []).filter((addr) => !previous.ownOf?.includes(addr))
+    // Stamped before the read, as `readAt`: a re-read of a live Folder from then misses nothing said meanwhile.
+    const at = Date.now()
+    const live = (wanted.live ?? []).filter((folder) => threadsAt[folder] === undefined && previous.liveAt?.[folder] === undefined)
     // A project the screen draws, opened by navigating: its current text, which no list read carries (ALO-5).
-    const [fresh, opened] = await Promise.all([this.readFolderEvents(folders, {}, {}, this.queryAll, THREAD_KINDS, threadsAt), this.openTexts(about, wanted.changes ?? [], previous.texts)])
+    const [fresh, owned, opened] = await Promise.all([
+      this.readFolderEvents(folders, {}, {}, this.queryAll, THREAD_KINDS, threadsAt),
+      this.ownThreads(own),
+      this.openTexts(about, wanted.changes ?? [], previous),
+    ])
+    const ownOf = [...(previous.ownOf ?? []), ...own]
+    const liveAt = { ...previous.liveAt, ...Object.fromEntries(live.map((folder) => [folder, at])) }
     return {
       ...previous,
-      events: this.deleted.drop(mergeRead(previous.events, [...fresh, ...opened.events])),
+      events: this.deleted.drop(mergeRead(previous.events, [...fresh, ...owned, ...opened.events])),
       threadsAt,
       mentionsOf: [...previous.mentionsOf, ...about],
+      ...(ownOf.length ? { ownOf } : {}),
+      ...(Object.keys(liveAt).length ? { liveAt } : {}),
       ...(previous.texts ? { texts: [...previous.texts, ...opened.texts] } : {}),
+      ...(previous.issueTexts ? { issueTexts: [...previous.issueTexts, ...opened.issueTexts] } : {}),
     }
+  }
+
+  /**
+   * The conversations about `files`, read by what they are about rather than as
+   * the whole conversation of the Folder they sit in (ALO-27): a topic's page in
+   * Ship read its team's whole chat, 0.38 MB on 13 Nov and growing with every
+   * message anyone in the team wrote, to draw one topic's.
+   *
+   * A comment on a file and every reply under it name the file by `A` (§6.4: a
+   * reply keeps its comment's `A`), and an older message about one names it by
+   * `a`; so one read finds them, and one more by `#e` brings what names them
+   * only by id: the edits, and a `kind:9` reply to a `kind:9` message. Only
+   * when such replies came back, a third brings their edits. A reply counts
+   * only in its root's own Folder, as in a Folder's read.
+   */
+  private async ownThreads(files: readonly string[]): Promise<SignedEvent[]> {
+    if (!files.length) return []
+    const about = await this.queryAll([
+      { kinds: [...THREAD_KINDS], '#a': [...files] },
+      { kinds: [KIND.COMMENT], '#A': [...files] },
+    ])
+    const held = new Map(about.map((event) => [event.id, event]))
+    const named = async (ids: readonly string[], kinds: readonly number[]) => {
+      if (!ids.length) return []
+      const filters = []
+      for (let at = 0; at < ids.length; at += IDS_PER_FILTER) filters.push({ kinds: [...kinds], '#e': ids.slice(at, at + IDS_PER_FILTER) })
+      return (await this.queryAll(filters)).filter((event) => !held.has(event.id))
+    }
+    const messages = (events: Iterable<SignedEvent>) => [...events].filter((event) => event.kind !== KIND.MESSAGE_EDIT).map((event) => event.id)
+    const byId = await named(messages(held.values()), [KIND.MESSAGE, KIND.MESSAGE_EDIT])
+    const replies = byId.filter((event) => event.kind === KIND.MESSAGE)
+    const inRootsFolder = replies.filter((reply) =>
+      reply.tags.some((t) => t[0] === 'e' && held.get(t[1] ?? '') && folderOfEvent(held.get(t[1]!)!) === folderOfEvent(reply)),
+    )
+    for (const event of [...byId.filter((event) => event.kind === KIND.MESSAGE_EDIT), ...inRootsFolder]) held.set(event.id, event)
+    for (const event of await named(messages(inRootsFolder), [KIND.MESSAGE_EDIT])) held.set(event.id, event)
+    return [...held.values()]
   }
 
   /** A query for one load (`createLoadQuery`, paged): see `loadAllEvents`. */
   private loadQuery(): QueryFn {
-    return createLoadQuery((filters) => this.relay.queryAll(filters as never), { paged: true })
+    return createLoadQuery(this.queryAll, { paged: true })
   }
 
   /**
@@ -1782,24 +1981,31 @@ export class Store {
     // The relay dated nothing it took more than its drift after its own clock; a minute more for the read itself.
     const newest = previous.events.reduce((max, event) => Math.max(max, event.created_at), 0)
     const latest = newest - RELAY_DRIFT_SECS - COMMIT_FLOOR_SECS - 60
-    const since: Record<string, number> = {}
-    for (const folder of scope) {
-      const at = previous.readAt[folder]
-      if (at === undefined) continue
+    const sinceOf = (at: number) => {
       const local = Math.floor((at - (skew ?? 0)) / 1000) - COMMIT_FLOOR_SECS - (skew === null ? RELAY_DRIFT_SECS : 0)
-      since[folder] = skew === null && newest ? Math.max(0, Math.min(local, latest)) : local
+      return skew === null && newest ? Math.max(0, Math.min(local, latest)) : local
     }
-    const kept = previous.events.filter((event) => {
-      const folder = folderOfEvent(event)
-      return !folder || !scope.has(folder) || since[folder] !== undefined
-    })
+    const since: Record<string, number> = {}
+    for (const folder of scope) if (previous.readAt[folder] !== undefined) since[folder] = sinceOf(previous.readAt[folder])
     const readAt = { ...previous.readAt }
     const threadsAt = { ...previous.threadsAt }
+    const liveAt = { ...previous.liveAt }
+    // A live Folder's new conversation, from when it was last asked (ALO-27): its whole conversation is never read here.
+    const live = new Set([...scope].filter((folder) => threadsAt[folder] === undefined && liveAt[folder] !== undefined))
+    const kept = previous.events.filter((event) => {
+      const folder = folderOfEvent(event)
+      if (folder && live.has(folder) && THREAD_KINDS.includes(event.kind)) return true
+      return !folder || !scope.has(folder) || since[folder] !== undefined
+    })
     // A Folder's conversation only where it is held (APP-5): one a screen has not asked for stays unread.
     const kinds = (folder: string) => [...(threadsAt[folder] === undefined ? FOLDER_KINDS_BUT_THREADS : FOLDER_KINDS), KIND.DELETION]
-    const fresh = await this.readFolderEvents([...scope], readAt, since, this.queryAll, kinds)
+    const liveSince = [...live].map((folder) => ({ kinds: [...THREAD_KINDS], '#h': [folder], since: sinceOf(liveAt[folder]!) }))
+    const at = Date.now()
+    const fresh = await this.readFolderEvents([...scope], readAt, since, this.queryAll, kinds, undefined, liveSince)
+    for (const folder of live) liveAt[folder] = at
     for (const event of fresh) if (event.kind === KIND.DELETION) this.deleted.note(event)
-    const lost = await this.lostFolders(this.deleted.drop(kept), Object.keys(since), foldersOf(fresh))
+    // A live Folder keeps its held conversation through a whole re-read, so it is checked for lost access as well.
+    const lost = await this.lostFolders(this.deleted.drop(kept), [...new Set([...Object.keys(since), ...live])], foldersOf(fresh))
     if (lost.size) {
       // Read whole, as a Folder never read: what this reader may still see, and nothing if it may see nothing.
       for (const folder of lost) delete readAt[folder]
@@ -1808,8 +2014,15 @@ export class Store {
     const stillHeld = lost.size ? kept.filter((event) => !lost.has(folderOfEvent(event) ?? '')) : kept
     const read = mergeRead(stillHeld, fresh.filter((event) => event.kind !== KIND.DELETION))
     const widened = await this.widen(this.deleted.drop(read), new Set([...previous.folders, ...scope]), readAt, this.queryAll, FOLDER_KINDS_BUT_THREADS, threadsAt, previous.mentionsOf)
-    // A text read before stays held: a newer one is a change in its Folder, which this re-read brings.
-    return previous.texts ? { ...widened, texts: previous.texts } : widened
+    // A text read before stays held: a newer one is a change in its Folder, which this re-read brings. So does a
+    // file's own conversation: what is new in it is in its live Folder's re-read.
+    return {
+      ...widened,
+      ...(previous.texts ? { texts: previous.texts } : {}),
+      ...(previous.issueTexts ? { issueTexts: previous.issueTexts } : {}),
+      ...(previous.ownOf ? { ownOf: previous.ownOf } : {}),
+      ...(Object.keys(liveAt).length ? { liveAt } : {}),
+    }
   }
 
   /**
@@ -1858,7 +2071,7 @@ export class Store {
      * on 2026-10-02: 0 of the 24 formerly re-pointed Folders would go unread.
      */
     for (let pass = 0; pass < 4; pass++) {
-      const state = foldFolder(events, referencedAddresses)
+      const state = readState(events, referencedAddresses)
       const wanted = new Set<string>()
       for (const project of state.projects) {
         if (project.contentFolder && !fetched.has(project.contentFolder)) wanted.add(project.contentFolder)
@@ -1940,6 +2153,11 @@ export class Store {
     read: QueryFn = this.queryAll,
     kinds: KindsOf = FOLDER_KINDS,
     threadsAt?: Record<string, number>,
+    /**
+     * Filters sent in the same request: a live Folder's new conversation (ALO-27). They mark nothing as held; an
+     * answer from one of `folders` stamps its `readAt` as any answer does, which is right, since it was asked too.
+     */
+    alongside: readonly Record<string, unknown>[] = [],
   ): Promise<SignedEvent[]> {
     for (const folder of folders) assertFolderId(folder)
     if (!folders.length) return []
@@ -1948,12 +2166,13 @@ export class Store {
     const asked = new Map(folders.map((folder) => [folder, [...kindsFor(kinds, folder)]]))
     // One filter per Folder, and the relay clamps per filter — so this gets the
     // ceiling for each Folder rather than sharing one across all of them.
-    const events = await read(
-      folders.map((folder) => {
+    const events = await read([
+      ...folders.map((folder) => {
         const of = asked.get(folder) ?? []
         return since[folder] === undefined ? { kinds: of, '#h': [folder] } : { kinds: of, '#h': [folder], since: since[folder] }
       }),
-    )
+      ...alongside,
+    ])
     for (const folder of foldersOf(events)) if (folders.includes(folder)) readAt[folder] = at
     if (threadsAt) for (const [folder, of] of asked) if (of.includes(KIND.COMMENT)) threadsAt[folder] = at
     return events
@@ -1985,10 +2204,10 @@ export class Store {
       for (const event of events) read.set(event.id, event)
       return events
     }
-    const query: QueryFn = async (filters) => keep(await this.relay.query(filters as never))
+    const query: QueryFn = withTimes(async (filters) => keep(await this.relay.query(filters as never)), this.times)
     await readMentionedIn(query, address, { commentKinds: [KIND.COMMENT] })
     const loaded = new Set(known)
-    const outside = foldFolder([...read.values()], referencedAddresses)
+    const outside = readState([...read.values()], referencedAddresses)
       .conversations.filter((conversation) => !loaded.has(conversation.root.folder))
       .sort((a, b) => b.lastAt - a.lastAt)
       .slice(0, MAX_MENTION_THREADS)

@@ -46,10 +46,13 @@
 import { createServer } from 'node:http'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { extname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { chromium, type ConsoleMessage, type Page } from 'playwright-core'
-import { addrToNaddr } from '@estiva-app/protocol'
+import { addrToNaddr, type SignedEvent } from '@estiva-app/protocol'
+import { listAnswer, timesAnswer } from '../src/test/listRead'
 
-const ROOT = new URL('..', import.meta.url).pathname
+// A path on every system: a URL's pathname is `/K:/…` on Windows, which `join` turns into `K:\K:\…`.
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
 /**
  * Vite writes here, and the image serves exactly this directory at `/`.
  *
@@ -117,6 +120,8 @@ function matches(event: Event, filter: Record<string, unknown>): boolean {
   if (kinds && !kinds.includes(event.kind)) return false
   const authors = filter.authors as string[] | undefined
   if (authors && !authors.includes(event.pubkey)) return false
+  const ids = filter.ids as string[] | undefined
+  if (ids && !ids.includes(event.id)) return false
   for (const [key, want] of Object.entries(filter)) {
     if (!key.startsWith('#')) continue
     const name = key.slice(1)
@@ -260,7 +265,15 @@ async function main() {
       */
       queryCalls.push(filters.length)
       const live = stored.filter((event) => !deleted.has(event.id))
+      /*
+        The file reads every relay answers since ALL-8 (SPEC §6.13): the times read, an object of rows, and the list
+        and open reads (`"fields": "newest"`), each file with its fields' current changes and a deleted one left out.
+      */
+      if (filters.length && filters.every((filter) => filter.fields === 'times')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ times: timesAnswer(live as SignedEvent[], filters) }) })
+      }
       const hits = filters.flatMap((filter) => {
+        if (filter.fields === 'newest') return listAnswer(live, filter, (event, f) => matches(event, f))
         const eligible = live
           .filter((event) => matches(event, filter))
           .sort((a, b) => b.created_at - a.created_at)
@@ -361,10 +374,13 @@ async function main() {
   // ── Lands straight on Topics (SHIPS-5); there is no workspace to choose ───
   await page.waitForSelector('[data-surface="topics"]')
   check('the app opens on Topics with no setup step', page.url().includes('/topics'))
+  const sidebarLinks = (await sidebar().getByRole('link').allInnerTexts()).map((text) => text.replace(/\s*\d+$/, '')).join()
   check(
-    // A new person is in no topic: no topic rows, then Explore topics where the top Topics was (TOPI-9).
-    'the sidebar reads Projects, Issues, Explore topics',
-    (await sidebar().getByRole('link').allInnerTexts()).map((text) => text.replace(/\s*\d+$/, '')).join() === 'Projects,Issues,Explore topics',
+    // A new person is in no initiative: no initiative rows, then Explore initiatives where the top Topics was (TOPI-9),
+    // in Peek's words since Katerina's rename (16 November).
+    'the sidebar reads Projects, Issues, Explore initiatives',
+    sidebarLinks === 'Projects,Issues,Explore initiatives',
+    sidebarLinks,
   )
   await shot(page, '01-topics-empty')
 
@@ -399,19 +415,19 @@ async function main() {
   const project = stored.find((e) => e.kind === 30850)
   check('no kind:9007 — a project gets no Folder of its own (FOL-2)', !stored.some((e) => e.kind === 9007))
   check(
-    'the project record points at its team, and is not filed under it',
-    // REW-11 made the record global: `buzz-channel` names the Folder, and there
-    // is deliberately no `h`. Asserting the absence too, because a record that
-    // carried both would fold correctly and still be the old shape.
-    !!project && tagValue(project, 'buzz-channel') === TEAM_ID,
-    `buzz-channel=${tagValue(project!, 'buzz-channel')?.slice(0, 8)}`,
+    'the project record is filed in its team by `h`, where the relay keeps projects in order',
+    // ALL-8: every file type is kept in order, so a project is filed in its team's Folder by `h`, as an issue is.
+    // Asserting the old `buzz-channel` is gone too: a record carrying both would fold and still be the old shape.
+    !!project && tagValue(project, 'h') === TEAM_ID,
+    `h=${tagValue(project!, 'h')?.slice(0, 8)}`,
   )
-  check('  …with no `h` of its own', !!project && tagValue(project, 'h') === undefined)
+  check('  …with no `buzz-channel`', !!project && tagValue(project, 'buzz-channel') === undefined)
   const listing = stored.find((e) => e.kind === 1852)
   check(
-    '  …and a kind:1852 lists it in the team, so Peek places it',
+    '  …and a kind:1852 lists it in the team, by its id (SPEC §3.3), so Peek places it',
     !!project && !!listing && tagValue(listing, 'h') === TEAM_ID && tagValue(listing, 'op') === 'add' &&
-      tagValue(listing, 'a') === `30850:${project.pubkey}:${tagValue(project, 'd')}`,
+      tagValue(listing, 'o') === tagValue(project, 'd'),
+    JSON.stringify(listing?.tags),
   )
   await shot(page, '02-projects')
 
@@ -438,7 +454,7 @@ async function main() {
   const issue = stored.find((e) => e.kind === 30851)
   check(
     'the issue landed in the Folder the project points at',
-    !!issue && !!project && tagValue(issue, 'h') === tagValue(project, 'buzz-channel'),
+    !!issue && !!project && tagValue(issue, 'h') === tagValue(project, 'h'),
   )
   check('the issue names its parent project', !!issue && !!tagValue(issue!, 'a'))
   await shot(page, '03-project-overview')
@@ -522,7 +538,8 @@ async function main() {
 
   // Leaving the field saves it; Escape leaves and keeps the text (Notion's Esc, Katerina 29 September).
   await editor.press('Escape')
-  await until(() => stored.some((e) => e.kind === 1851 && tagValue(e, 'field') === 'description'))
+  const issueAddress = issue ? `30851:${issue.pubkey}:${tagValue(issue, 'd')}` : ''
+  await until(() => stored.some((e) => e.kind === 1851 && tagValue(e, 'field') === 'description' && tagValue(e, 'a') === issueAddress))
   const leftBox = await editor.boundingBox()
   check(
     'the field is the same size writing and after it is left — the report itself',
@@ -530,7 +547,8 @@ async function main() {
     `writing ${Math.round(editingBox?.height ?? 0)}px, left ${Math.round(leftBox?.height ?? 0)}px`,
   )
 
-  const described = stored.filter((e) => e.kind === 1851).find((e) => tagValue(e, 'field') === 'description')
+  // The issue's description as just written: the project's own text is its first change too (SPEC §6.1).
+  const described = stored.filter((e) => e.kind === 1851 && tagValue(e, 'field') === 'description' && tagValue(e, 'a') === issueAddress).at(-1)
   check('the description was published as a block document', !!described)
   check(
     '  …declaring its format on the event, never in the body',
@@ -550,9 +568,11 @@ async function main() {
   // The fields are a row on the page (ONE-6, step 4b); Mentioned in and History are the Overview's (step 4d).
   await pick('Status', 'In Progress')
   await showOverview()
-  // History's rows are the panel's only list items: Activity's mentions are the kit's cards.
-  const history = overviewColumn()
-  await history.locator('li').first().waitFor()
+  // History is folded on every visit and read only once opened, and only for an Estiva ID session (ALO-19): this run
+  // signs with its own key, so it checks the fold opens, and the change itself on the wire below.
+  const historyToggle = overviewColumn().getByRole('button', { name: 'History' })
+  await historyToggle.click()
+  check('History opens from the Overview', (await historyToggle.getAttribute('aria-expanded')) === 'true')
   const change = stored.find((e) => e.kind === 1851)
   check('a kind:1851 change was published, not an edit', !!change)
   check(
@@ -867,10 +887,10 @@ async function main() {
     move for a reason that has nothing to do with the change being published.
   */
   await showOverview()
-  const historyRows = await history.locator('li').count()
-  // The page's fields stay on screen beside the Overview, so the change shows up in History as it is made.
+  // The page's fields stay on screen beside the Overview; History draws only for an Estiva ID session, so the
+  // change is awaited on the wire.
   await pick('Assignee', 1)
-  await history.locator('li').nth(historyRows).waitFor()
+  await until(() => stored.some((e) => e.kind === 1851 && tagValue(e, 'field') === 'assignee'))
   check(
     'assigning publishes a second change',
     stored.filter((e) => e.kind === 1851 && tagValue(e, 'field') === 'assignee').length === 1,
@@ -1165,7 +1185,8 @@ async function main() {
   await page.waitForSelector(`[data-folder="${FOLDER_ID}"]`)
   const folderView = page.locator(`[data-folder="${FOLDER_ID}"]`)
   check('the Folder resolves from its relay-maintained state', (await folderView.getAttribute('data-source')) === 'state')
-  const rows = folderView.locator('[data-foreign-object]')
+  // A row of Ship's own is a link to its page, in the kit's `ItemList` since the team page became Peek's (D6).
+  const rows = folderView.locator('a[href^="/project/"], a[href^="/issue/"]')
   /*
     Navigation is by kind (RFC 0.5 §10.7, be4deec): Ship draws its own kinds and
     only counts the rest, because Peek — which lists everything — is where they
@@ -1181,8 +1202,8 @@ async function main() {
   )
   check(
     'the Folder appears in the sidebar',
-    // A team is a collapsible section now, not a link; its header is the button.
-    await sidebar().getByRole('button', { name: 'Onboarding', exact: true }).isVisible(),
+    // A team is Peek's row again, a link to its page (Katerina, 18 November, C1).
+    await sidebar().getByRole('link', { name: 'Onboarding', exact: true }).isVisible(),
   )
   await shot(page, '10-folder-view')
 
@@ -1220,22 +1241,14 @@ async function main() {
   const topicPage = page.locator('[data-surface="topic"]')
   check('a Peek topic link on Ship opens the topic’s page here (SHIPS-4)', await topicPage.isVisible())
   check('  …with the topic’s title', (await topicPage.innerText().catch(() => '')).includes('Who will extract the conversation package'))
-  // Its ⋯ holds "Open in Peek" (TOPI-8), which opens a tab: the URL it opens is caught, not followed.
-  await page.evaluate(() => {
-    ;(window as unknown as { opened?: string }).opened = undefined
-    window.open = ((url?: string | URL) => {
-      ;(window as unknown as { opened?: string }).opened = String(url)
-      return null
-    }) as typeof window.open
-  })
-  await topicPage.getByRole('button', { name: 'More actions' }).click().catch(() => {})
-  await page.getByRole('menuitem', { name: 'Open in Peek' }).click().catch(() => {})
-  const opened = await page.evaluate(() => (window as unknown as { opened?: string }).opened)
+  // Open, after its team chip, opens it in Peek (TOPI-8; in the ⋯'s place since 18 November, D5): a link to a new tab,
+  // read rather than followed.
+  const opened = await topicPage.getByRole('link', { name: 'Open in Peek' }).getAttribute('href', { timeout: 5_000 }).catch(() => null)
   // The same path on Peek's host — only the host changes (Miky, 2026-10-01) — with the topic's current slug.
   check(
-    '  …and its ⋯ "Open in Peek" opens it in Peek',
+    '  …and its Open opens it in Peek',
     opened === `https://peek.estiva.app/topic/who-will-extract-the-conversation-package-${HANDOFF_D}`,
-    opened ?? 'nothing opened',
+    opened ?? 'no Open',
   )
   await shot(page, '10b-topic')
 
@@ -1279,7 +1292,8 @@ async function main() {
   const moveWrites = stored.slice(beforeMove).filter((e) => e.kind === 1852 || e.kind === 1851)
   check(
     '"Move to team…" publishes one move into the new team, naming the one it leaves, and no kind:1851',
-    moveWrites.map((e) => `${e.kind} ${tagValue(e, 'op')} ${tagValue(e, 'h')?.slice(0, 8)} ${tagValue(e, 'from')?.slice(0, 8)} ${tagValue(e, 'a') === projectAddr}`).join(' | ') ===
+    // It names the project by its id (`o`, SPEC §3.3), as the team's listing does.
+    moveWrites.map((e) => `${e.kind} ${tagValue(e, 'op')} ${tagValue(e, 'h')?.slice(0, 8)} ${tagValue(e, 'from')?.slice(0, 8)} ${tagValue(e, 'o') === projectAddr.split(':')[2]}`).join(' | ') ===
       `1852 move ${TEAM_ID.slice(0, 8)} ${FOLDER_ID.slice(0, 8)} true`,
     moveWrites.map((e) => `${e.kind} ${tagValue(e, 'op')} ${tagValue(e, 'h')?.slice(0, 8)} from ${tagValue(e, 'from')?.slice(0, 8)}`).join(' | ') || 'nothing published',
   )
@@ -1314,11 +1328,14 @@ async function main() {
   await page.goto(`http://localhost:${PORT}/#/folder/${newFolderId}`)
   await page.waitForSelector(`[data-folder="${newFolderId}"]`)
   const beforeRename = stored.length
-  await page.getByRole('button', { name: 'Edit team name' }).click()
-  const nameField = page.getByRole('textbox', { name: 'Team name' })
+  // A team is renamed from its page's ⋮, in Peek's dialog (D6), no longer by editing its title in place.
+  await page.locator(`[data-folder="${newFolderId}"]`).getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Rename' }).click()
+  const renameDialog = page.getByRole('dialog', { name: 'Rename team' })
+  const nameField = renameDialog.getByRole('textbox', { name: 'Team name' })
   await nameField.fill('Smoke folder renamed')
   await nameField.press('Enter')
-  await nameField.waitFor({ state: 'detached' })
+  await renameDialog.waitFor({ state: 'hidden' })
   const renameWrites = stored.slice(beforeRename).filter((e) => e.kind === 9002 || e.kind === 1852)
   check(
     'renaming it from its title publishes the kind:9002 alone, with the new name',

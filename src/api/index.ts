@@ -14,15 +14,17 @@ import type { ThreadsWanted, WorkspaceEvents } from '../nostr/store'
 import type { Directory } from '../nostr/profiles'
 import { naddrToAddr } from '@estiva-app/protocol'
 
-export type { Change, Conversation, FolderState, Issue, Message, Project } from '../nostr/fold'
+export type { Change, Issue, Project } from '../nostr/files'
+export type { Conversation, Message } from '../nostr/conversations'
+export type { FolderState } from '../nostr/read'
 export type { ThreadsWanted, WorkspaceEvents, WorkspaceState } from '../nostr/store'
 export { holdsThreads } from '../nostr/store'
 export { foldWorkspace } from '../nostr/store'
 export { useMentionsElsewhere } from './mentionsElsewhere'
 export type { Directory, Profile } from '../nostr/profiles'
 export { initials } from '../nostr/profiles'
-export { ISSUE_STATUSES, PROJECT_STATUSES, lookupStatus, progressOf, projectStatus, type VocabEntry } from '../nostr/kinds'
-export { conversationsAbout, eventOf } from '../nostr/fold'
+export { ISSUE_STATUSES, PROJECT_STATUSES, issueStage, lookupStatus, progressOf, projectStatus, unlistedFirst, type VocabEntry } from '../nostr/kinds'
+export { conversationsAbout, eventOf } from '../nostr/conversations'
 export { keyProblem, projectKeys, suggestKey, takenKeys } from '../nostr/keys'
 /*
   The two lists, and the rule that separates them — SPEC §6.4, CON-7.
@@ -82,11 +84,14 @@ export {
   setMembership,
   setProjectField,
   setProjectDeleted,
-  noteProjectText,
+  setIssueDeleted,
+  readDeletedIssues,
+  noteFileText,
   startConversation,
   workFolder,
   type CardEdit,
   type CreateResult,
+  type Unfinished,
   type MoveResult,
   type WriteResult,
 } from './writes'

@@ -54,13 +54,17 @@ const LIVE = D('01')
 const OLD = D('02')
 const MINE = D('03')
 
+/** What each of Ship's issue statuses means, as the fold puts it beside the status (EAC-3). */
+const STAGE: Record<string, 'open' | 'started' | 'done' | 'dropped'> = { todo: 'open', in_progress: 'started', done: 'done', cancelled: 'dropped' }
+
 // `archived` and the field it is folded from, together, as the fold writes them (FOL-46 reads the field).
 const project = (d: string, title: string, archived = false) => ({
-  addr: `30850:x:${d}`, id: d, author: OTHER, createdAt: 1, title, description: '', descriptionFormat: 'marker' as const, contentFolder: 'f', status: 'planned', archived,
-  fields: (archived ? { archived: { value: 'true', by: OTHER, at: 1, format: 'marker' as const } } : {}) as WorkspaceState['projects'][number]['fields'],
+  addr: `30850:x:${d}`, id: d, author: OTHER, createdAt: 1, title, description: '', descriptionFormat: 'marker' as const, contentFolder: 'f', status: 'planned', stage: 'open' as const, archived,
+  // The winning change is the one the tests below put in the activity list, by its id.
+  fields: (archived ? { archived: { value: 'true', by: OTHER, at: 1, format: 'marker' as const, id: 'c'.repeat(64) } } : {}) as WorkspaceState['projects'][number]['fields'],
 })
 const issue = (d: string, projectAddr: string | undefined, status: string) => ({
-  addr: `30851:x:${d}`, id: d, author: OTHER, createdAt: 1, title: `issue ${d.slice(-2)}`, description: '', descriptionFormat: 'marker' as const, folder: 'f', projectAddr, status, fields: {},
+  addr: `30851:x:${d}`, id: d, author: OTHER, createdAt: 1, title: `issue ${d.slice(-2)}`, description: '', descriptionFormat: 'marker' as const, folder: 'f', projectAddr, status, stage: STAGE[status], fields: {},
 })
 
 const STATE: WorkspaceState = {
@@ -127,7 +131,7 @@ describe('sidebarProps — the old app\'s counting rules', () => {
     expect(props.openIssues).toBe(2)
     // Every project here is Planned, so none is on Active, the tab the entry opens (SHIPS-7).
     expect(props.activeProjects).toBe(0)
-    const started = { ...STATE, projects: STATE.projects.map((p) => ({ ...p, status: 'in_progress' })) }
+    const started = { ...STATE, projects: STATE.projects.map((p) => ({ ...p, status: 'in_progress', stage: 'started' as const })) }
     // Old is archived; Live and Mine are in progress.
     expect(sidebarProps(started, { name: 'issues' }).activeProjects).toBe(2)
     expect(props.current).toEqual({ entry: 'issues' })
@@ -179,6 +183,13 @@ describe('App — the shell around the route', () => {
     render(<App />)
     expect(screen.getByText(/Could not read from the relay — relay refused/)).toBeInTheDocument()
     expect(within(screen.getByRole('banner')).getByText('Me Myself')).toBeInTheDocument()
+  })
+
+  it('an issue opened past the relay’s per-minute limit shows the issue’s loading shape, not a blank page (SHI-61)', () => {
+    goTo(`/issue/${D('14')}`)
+    vi.mocked(useWorkspace).mockReturnValue({ state: null, partial: false, error: null, clock: null, loading: false, busy: true, refresh, wantThreads: () => {}, live: false })
+    render(<App />)
+    expect(document.querySelector('[data-loading="workspace"]')).toHaveAttribute('data-shape', 'issue')
   })
 
   it('says the clock sentence, not the read error, when a wrong clock is why the read failed (SHI-53)', () => {
@@ -290,7 +301,8 @@ describe('Projects page — cards from the fold', () => {
     await userEvent.click(dialog.getByRole('combobox', { name: 'Team' }))
     await userEvent.click(await screen.findByRole('option', { name: 'Ship' }))
     fireEvent.click(dialog.getByRole('button', { name: 'Create project' }))
-    await waitFor(() => expect(createProject).toHaveBeenCalledWith({ title: 'Mobile app', summary: '', description: '', key: 'MOB', team: { folder: '3167adea-877f-43c4-96fb-517a2b2d5d24', hasState: true } }))
+    // No creation is waiting to be finished: a new project, not the rest of one (SPEC §6.1).
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith({ title: 'Mobile app', summary: '', description: '', key: 'MOB', team: { folder: '3167adea-877f-43c4-96fb-517a2b2d5d24', hasState: true } }, undefined))
     await waitFor(() => expect(refresh).toHaveBeenCalled())
     expect(await screen.findByText('Project created')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New project' })).not.toBeInTheDocument())
@@ -327,7 +339,7 @@ describe('Projects page — cards from the fold', () => {
     const dialog = within(screen.getByRole('dialog', { name: 'New project' }))
     fireEvent.change(dialog.getByPlaceholderText('New project title'), { target: { value: 'Mobile app' } })
     fireEvent.click(dialog.getByRole('button', { name: 'Create project' }))
-    await waitFor(() => expect(createProject).toHaveBeenCalledWith(expect.objectContaining({ title: 'Mobile app', team: { folder: '3167adea-877f-43c4-96fb-517a2b2d5d24', hasState: true } })))
+    await waitFor(() => expect(createProject).toHaveBeenCalledWith(expect.objectContaining({ title: 'Mobile app', team: { folder: '3167adea-877f-43c4-96fb-517a2b2d5d24', hasState: true } }), undefined))
   })
 
   it('shows the archived list when the route asks for it', () => {
@@ -344,8 +356,8 @@ describe('Issues page — rows from the fold', () => {
     goTo('/issues')
     render(<App />)
     const main = within(screen.getByRole('main'))
-    // Issue 13 is in the archived project, so it is archived with it (FOL-46).
-    expect(main.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['All3', 'Assigned to me1'])
+    // Issue 13 is in the archived project, so it is archived with it (FOL-46), and listed under Archived (Miky, 19 Nov).
+    expect(main.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['All3', 'Assigned to me1', 'Archived1'])
     expect(main.getByRole('tab', { name: /Assigned to me/ })).toHaveAttribute('aria-selected', 'true')
     expect(main.getByRole('link', { name: /X-4/ })).toBeInTheDocument()
     fireEvent.click(main.getByRole('tab', { name: /^All/ }))
@@ -369,7 +381,7 @@ describe('Issues page — rows from the fold', () => {
     render(<App />)
     const main = within(screen.getByRole('main'))
     expect(await main.findByRole('heading', { name: 'Ship · Issues' })).toBeInTheDocument()
-    expect(main.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['All2', 'Assigned to me0'])
+    expect(main.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['All2', 'Assigned to me0', 'Archived0'])
     fireEvent.click(main.getByRole('tab', { name: /^All/ }))
     const hrefs = main.getAllByRole('link').map((a) => a.getAttribute('href') ?? '').filter((h) => h.startsWith('/issue/') && !h.includes('thread'))
     expect(new Set(hrefs.map((h) => h.slice(-36)))).toEqual(new Set([D('11'), D('12')]))
@@ -447,8 +459,9 @@ describe('Project page — one project from the fold', () => {
     // Replies fold behind the replies button, and it opens them.
     fireEvent.click(main.getByRole('button', { name: /1 reply/ }))
     expect(main.getByText('reply')).toBeInTheDocument()
-    // Changed on purpose (Katerina, 1 November: the page never names its Folder): no Folder line and no link to it.
-    expect(main.queryByRole('link', { name: 'Ship' })).not.toBeInTheDocument()
+    // Changed on purpose twice: no Folder line (Katerina, 1 November); now its team is the one chip after the trail,
+    // opening the team's page (Katerina, 18 November, D7: "OK" to the team chip on Ship's own file pages). Once only.
+    expect(main.getAllByRole('link', { name: 'Ship' })).toHaveLength(1)
     expect(shut(await pageMenuRow(main, 'Archive project'))).toBe(false)
     // No pairing is left (FOL-3).
     expect(screen.queryByRole('menuitem', { name: /Folder link|Pair/ })).not.toBeInTheDocument()
@@ -615,6 +628,21 @@ describe('Issue page — one issue from the fold', () => {
     expect(main.getByRole('combobox', { name: 'Status' })).toHaveTextContent('In Progress')
   })
 
+  it('a status Ship does not list is the picker’s current value, by its id and not pickable, above the four (EAC-3)', async () => {
+    const blocked = { ...STATE, issues: STATE.issues.map((i) => (i.id === D('14') ? { ...i, status: 'blocked', stage: 'started' as const } : i)) }
+    vi.mocked(useWorkspace).mockReturnValue({ state: blocked, partial: false, error: null, clock: null, loading: false, busy: false, refresh, wantThreads: () => {}, live: false })
+    goTo(`/issue/${D('14')}`)
+    render(<App />)
+    const main = within(screen.getByRole('main'))
+    expect(main.getByRole('combobox', { name: 'Status' })).toHaveTextContent('blocked')
+    fireEvent.click(main.getByRole('combobox', { name: 'Status' }))
+    const options = await screen.findAllByRole('option')
+    // The current one carries the kit's tick after its name.
+    expect(options.map((option) => option.textContent)).toEqual([expect.stringMatching(/^blocked/), 'Todo', 'In Progress', 'Done', 'Cancelled'])
+    expect(options[0]).toHaveAttribute('aria-disabled', 'true')
+    expect(options[1]).not.toHaveAttribute('aria-disabled', 'true')
+  })
+
   it('asks before deleting an issue, says the conversations survive, and requests the deletion', async () => {
     vi.mocked(deleteIssue).mockResolvedValue({ ok: true })
     goTo(`/issue/${D('14')}`)
@@ -689,10 +717,11 @@ describe('Issue page — one issue from the fold', () => {
     expect(main.getByRole('link', { name: 'Live' })).toHaveAttribute('href', `/project/live-${LIVE}`)
   })
 
-  it('says so when the issue is not in this workspace', () => {
+  it('says so when the issue is not in this workspace', async () => {
     goTo(`/issue/${D('98')}`)
     render(<App />)
-    expect(screen.getByText(/not in this workspace/)).toBeInTheDocument()
+    // Once its link has been looked up (a deleted issue still opens by it, SPEC §6.5).
+    expect(await screen.findByText(/not in this workspace/)).toBeInTheDocument()
   })
 })
 

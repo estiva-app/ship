@@ -29,7 +29,8 @@ import { secretKeySigner } from '../src/nostr/signer'
 import { addrToNaddr, toRenderTree } from '@estiva-app/protocol'
 import { linkTagsOf, mentionedInOf } from '@estiva-app/interop'
 import { Store } from '../src/nostr/store'
-import { conversationsAbout, foldFolder } from '../src/nostr/fold'
+import { conversationsAbout } from '../src/nostr/conversations'
+import { readState } from '../src/nostr/read'
 import { KIND } from '../src/nostr/kinds'
 
 const RELAY_URL = process.env.RELAY_URL ?? 'http://localhost:3000'
@@ -138,7 +139,7 @@ async function main() {
   // ── 4. Read back and fold ──────────────────────────────────────────────────
   // Read as Ravi, to prove this is the shared record and not one client's cache.
   const raw = await ravi.store.rawFolders([folder])
-  const state = foldFolder(raw)
+  const state = readState(raw)
 
   console.log(`\nread back ${raw.length} events from the relay\n`)
 
@@ -230,7 +231,7 @@ async function main() {
   await must('Ravi then honestly sets it to done', () =>
     ravi.store.setField({ folder, target: webhook.addr, field: 'status', value: 'done' }),
   )
-  const afterLie = foldFolder(await ravi.store.rawFolders([folder])).issues.find(
+  const afterLie = readState(await ravi.store.rawFolders([folder])).issues.find(
     (issue) => issue.addr === webhook.addr,
   )
   check(
@@ -381,9 +382,8 @@ async function main() {
   )
 
   // ── 8. Archive and delete ─────────────────────────────────────────────────
-  // Two operations with different reach, and the difference is the point.
-  // Archiving is a change event, so anyone in the Folder can do it and it can
-  // be undone. Deleting is NIP-09, author-scoped, and irreversible.
+  // Both are changes anyone in the Folder can make and undo: archive hides a
+  // project from the lists, delete takes it out of every list and search.
   await must('Ravi archives Ana\'s project', () =>
     ravi.store.archiveProject({
       recordFolder: folder,
@@ -391,7 +391,7 @@ async function main() {
       archived: true,
     }),
   )
-  const archivedState = foldFolder(await ravi.store.rawFolders([folder]))
+  const archivedState = readState(await ravi.store.rawFolders([folder]))
   const archivedProject = archivedState.projects.find((p) => p.addr === project.addr)
   check('a non-author can archive', archivedProject?.archived === true)
   check(
@@ -404,31 +404,21 @@ async function main() {
   )
   check(
     'archiving is reversible',
-    foldFolder(await ravi.store.rawFolders([folder])).projects.find(
+    readState(await ravi.store.rawFolders([folder])).projects.find(
       (p) => p.addr === project.addr,
     )?.archived === false,
   )
 
-  // NIP-09 is scoped to the pubkey that signed the original. Ravi asking for
-  // Ana's project to go away must not work, or "delete" would be an attack.
-  await ravi.store.deleteProject({ recordFolder: folder, project: project.addr, folders: [{ folder, hasState: false }] })
-  const afterRavi = await ravi.store.rawFolders([folder])
-  check(
-    'a non-author CANNOT delete somebody else\'s project',
-    afterRavi.some((e) => e.kind === KIND.PROJECT),
-  )
-
-  await must('Ana deletes her own project', async () =>
-    (await ana.store.deleteProject({ recordFolder: folder, project: project.addr, folders: [{ folder, hasState: false }] })).result,
-  )
+  // A delete is the `deleted` field (SPEC §6.5): a change anyone in the Folder may make, and Restore undoes, so it is
+  // no attack. The record, its changes and its issues all stay; the project leaves every list.
+  await must('Ravi deletes Ana\'s project', () => ravi.store.setField({ folder, target: project.addr, field: 'deleted', value: 'true', note: 'Delete' }))
+  const deletedProject = readState(await ravi.store.rawFolders([folder])).projects.find((p) => p.addr === project.addr)
+  check('a non-author can delete, and it is attributed to him', deletedProject?.deleted?.by === ravi.identity.pubkey)
+  await must('Ana restores it', () => ana.store.setField({ folder, target: project.addr, field: 'deleted', value: '', note: 'Restore' }))
   const afterAna = await ana.store.rawFolders([folder])
+  check('deleting is reversible', readState(afterAna).projects.find((p) => p.addr === project.addr)?.deleted === undefined)
   check(
-    'the author\'s deletion is honoured',
-    !afterAna.some((e) => e.kind === KIND.PROJECT),
-    `${afterAna.filter((e) => e.kind === KIND.PROJECT).length} project event(s) left`,
-  )
-  check(
-    '  …but the issues are separate events and survive',
+    '  …and the issues were never touched',
     afterAna.filter((e) => e.kind === KIND.ISSUE).length === 2,
     `${afterAna.filter((e) => e.kind === KIND.ISSUE).length} issue(s) still in the Folder`,
   )

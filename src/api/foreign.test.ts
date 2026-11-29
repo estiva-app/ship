@@ -8,10 +8,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 */
 const query = vi.fn()
 const queryAll = vi.fn()
-vi.mock('./store', () => ({ relay: { query: (filters: unknown[]) => query(filters), queryAll: (filters: unknown[]) => queryAll(filters) }, projectFieldsNow: async () => undefined }))
+vi.mock('./store', () => ({ relay: { query: (filters: unknown[]) => query(filters), queryAll: (filters: unknown[]) => queryAll(filters) } }))
 
 import { encodeNevent } from '@estiva-app/protocol'
-import { isEventReference, loadQuery, readFolder, readFolders, resolveForeign } from './foreign'
+import { isEventReference, loadQuery, readFolder, readFolders, readTeamsYouAreIn, resolveForeign } from './foreign'
 
 const AUTHOR = 'a'.repeat(64)
 const KIND = 30850
@@ -256,13 +256,14 @@ describe('readFolder and readFolders — one load asks for each change once (APP
     event({ kind: 1851, tags: [['a', SECOND], ['field', 'description'], ['value', 'Text'], ['h', FOLDER]] }),
   ]
 
-  /** How many times the relay was asked for each file's changes. */
+  /** How many times the relay was asked for each file's current fields (the list read, SPEC §6.13), by its address. */
   const changeAsks = () => {
     const counts = new Map<string, number>()
     for (const [filters] of query.mock.calls as [Record<string, unknown>[]][])
       for (const filter of filters)
-        if ((filter.kinds as number[] | undefined)?.includes(1851))
-          for (const value of (filter['#a'] as string[] | undefined) ?? []) counts.set(value, (counts.get(value) ?? 0) + 1)
+        if (filter.fields === 'newest')
+          for (const kind of (filter.kinds as number[] | undefined) ?? [])
+            for (const d of (filter['#d'] as string[] | undefined) ?? []) counts.set(`${kind}:${AUTHOR}:${d}`, (counts.get(`${kind}:${AUTHOR}:${d}`) ?? 0) + 1)
     return counts
   }
 
@@ -311,5 +312,25 @@ describe('firstLoad — the sidebar listing reads its changes from the workspace
     expect(await whole).toEqual([change])
     expect(await listed).toEqual([change])
     expect(queryAll).toHaveBeenCalledExactlyOnceWith([{ kinds: [1851] }])
+  })
+})
+
+// Katerina, 23 November: the sidebar folds the teams you are not in under "Other teams", as Peek's Teams column.
+describe('readTeamsYouAreIn', () => {
+  const ME = 'c'.repeat(64)
+  const OTHER = 'd'.repeat(64)
+  const roster = (team: string, people: string[]) => ({ id: team.padEnd(64, '0'), kind: 39002, pubkey: 'e'.repeat(64), created_at: 100, content: '', sig: '', tags: [['d', team], ...people.map((p) => ['p', p])] })
+
+  it('names the teams whose roster lists the viewer, in one read of every team', async () => {
+    queryAll.mockReset()
+    queryAll.mockResolvedValueOnce([roster('hq', [ME, OTHER]), roster('peek', [OTHER])])
+    expect([...(await readTeamsYouAreIn(['hq', 'peek', 'leaf'], ME))]).toEqual(['hq'])
+    expect(queryAll).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects when the read fails: a failed read is not "in no team"', async () => {
+    queryAll.mockReset()
+    queryAll.mockRejectedValueOnce(new Error('relay down'))
+    await expect(readTeamsYouAreIn(['hq'], ME)).rejects.toThrow('relay down')
   })
 })

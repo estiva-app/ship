@@ -1,12 +1,16 @@
-import { Relay, projectFieldsOf, type FetchLike, type RelayFileReads } from '@estiva-app/protocol'
+import { MERGE_READS_MS, type FetchLike, type RelayFileReads } from '@estiva-app/protocol'
 import type { TimesFn } from '@estiva-app/interop'
 import { isRateLimited, noteRateLimited } from '@/lib/relayBudget'
 import { estivaIdSigner, localSigner, type Signer } from '../nostr/signer'
-import { Store, type ProjectFields } from '../nostr/store'
-import { optedIn, readFileReads } from './fileReads'
+import { Store } from '../nostr/store'
+import { ListReadRelay } from '../nostr/listReadRelay'
+import { readFileReads } from './fileReads'
 import { ID_CONFIG, RELAY_URL } from '../config'
 import { relayClockSkew } from './clock'
 import { heldBearer, heldToken, renew } from '../auth/estivaId'
+import { heardRefusal } from '../lib/failureReports'
+import { heardFromRelay, hearingSigner } from '../lib/heardFailures'
+import { answerWithin } from './answerWithin'
 
 /**
  * Who signs, decided once.
@@ -74,58 +78,41 @@ export const signer: Signer =
  * the caller will await and a stream can only be consumed once.
  */
 const fetchReportingQuota: FetchLike = async (url, init) => {
-  const response = await fetch(url, init)
-  const body = await response.text()
+  let response: { status: number; body: string }
+  try {
+    // A read the relay goes silent on ends here, instead of loading for good (SHI-68).
+    response = await answerWithin(url, init)
+  } catch (error) {
+    // Never answered: offline, cut, timed out, or the page leaving. Said for the failure a screen draws next (34396209).
+    heardFromRelay(error)
+    throw error
+  }
+  const { body } = response
   if (response.status === 429 || (response.status >= 400 && isRateLimited(body))) {
     noteRateLimited(body)
   }
+  // Why a read failed, for the report of the failure it becomes: the relay's status and prefix, never its sentence.
+  if (response.status >= 400) heardFromRelay(body, response.status)
   return { status: response.status, text: async () => body }
 }
 
-export const relay = new Relay(RELAY_URL, signer, { fetch: fetchReportingQuota })
+// Every refused write is reported by its reason code, busy answers included (PROD-5).
+// A list read in one request, never paged (ISS-9).
+// Plain reads asked together go out as one request: an open spent 74–99 of a person's 300 a minute (SHI-61).
+export const relay = new ListReadRelay(RELAY_URL, hearingSigner(signer), { fetch: fetchReportingQuota, onRefused: heardRefusal, mergeReadsMs: MERGE_READS_MS })
 
-/** The switch (ALO-5): the relay's NIP-11 asked once, on the first read that needs it. */
+/** The relay's NIP-11, asked once, on the first read that needs it: which types it searches by their current words. */
 let fileReads: Promise<RelayFileReads> | undefined
-let projectFields: Promise<ProjectFields | undefined> | undefined
-const opted = optedIn()
 const fileReadsNow = (): Promise<RelayFileReads> => (fileReads ??= readFileReads(() => relay.info()))
-export const projectFieldsNow = (): Promise<ProjectFields | undefined> =>
-  (projectFields ??= fileReadsNow().then((reads) => projectFieldsOf(reads, opted)))
+
+/** The types the relay finds by the words of their current fields (`file_search.types`, ALO-6). */
+export const searchedTypes = async (): Promise<readonly string[]> => (await fileReadsNow()).search
 
 /**
- * The types the relay keeps in order (NIP-11 `files.requires_prev`), for the
- * shared packages' `inOrder`: a comment, a mention, a card, a listing, a block
- * link or a `[` pick names a file of one by its id as well (ALO-8). Read
- * whether or not this tab opted in, since the relay is what keeps them so —
- * Peek's `inOrderTypes`.
- *
- * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-is-named-by-its-id-in-a-capital-and-small-tag.md
- */
-export const inOrderTypes = (): Promise<readonly string[]> => fileReadsNow().then((reads) => reads.inOrder)
-
-/** `inOrder` as an option: absent while the relay keeps no type in order, so every write is as before. */
-export const inOrderOption = async (): Promise<{ inOrder?: readonly string[] }> => {
-  const inOrder = await inOrderTypes()
-  return inOrder.length > 0 ? { inOrder } : {}
-}
-
-/**
- * The relay's times read (NIP-11 `file_list.times`) as interop's `times` option: absent while the relay does not offer it, so a topic's files are read as before.
+ * The relay's times read (SPEC §6.13): when each file and its changes were written, never the changes.
  *
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-relay-may-answer-when-a-file-changed-without-the-change.md
  */
-export const timesOption = async (): Promise<{ times?: TimesFn }> =>
-  (await fileReadsNow()).times ? { times: (filters) => relay.queryTimes(filters as never) } : {}
+export const times: TimesFn = (filters) => relay.queryTimes(filters as never)
 
-/**
- * The relay refused a change for naming no `prev`: it has made the switch
- * since this tab read its NIP-11 (ALO-8). Read it again, so every later read
- * and write in this tab is switched too, and names projects by their ids.
- */
-export const projectFieldsAgain = (): Promise<ProjectFields | undefined> => {
-  fileReads = undefined
-  projectFields = undefined
-  return projectFieldsNow()
-}
-
-export const store = new Store(relay, signer, relayClockSkew, projectFieldsNow, inOrderTypes)
+export const store = new Store(relay, signer, relayClockSkew)
