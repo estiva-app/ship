@@ -95,7 +95,7 @@ export function JournalEntryColumn({
       >
         <ScrollArea className="max-h-[65%] shrink-0" contentClassName="flex flex-col gap-3 px-4 pb-4">
           <span className="flex flex-col gap-1">
-            <span className="text-h3 text-text-primary">{entry.title || 'Untitled entry'}</span>
+            <span className="text-h4 text-text-primary">{entry.title || 'Untitled entry'}</span>
             <MetaText tone="muted">{by}</MetaText>
             <MetaText tone="muted">
               <WithTooltip label={day(entry.createdAt)}>

@@ -110,20 +110,22 @@ export function JournalTimeline({ entries, label, isNew, openAddress, onOpen, ..
 
 export interface ProjectJournalProps extends Omit<JournalTimelineProps, 'entries' | 'label'> {
   read: JournalRead
+  /** Read it again, the error state's Try again. */
+  onRetry?: () => void
 }
 
 /** The project's Journal tab: the filters, then the timeline, at the reading width. */
-export function ProjectJournal({ read, ...timeline }: ProjectJournalProps) {
+export function ProjectJournal({ read, onRetry, ...timeline }: ProjectJournalProps) {
   const [filter, setFilter] = useState<JournalFilter>('all')
   if (read.state === 'loading') return <SkeletonList rows={4} />
-  if (read.state === 'error') return <EmptyState scope="section" message="Couldn’t load the Journal. Try again." />
+  if (read.state === 'error') return <EmptyState scope="section" message="Couldn’t load the Journal." {...(onRetry ? { action: { label: 'Try again', onClick: onRetry } } : {})} />
   const { entries } = read
   if (!entries.length)
     return (
       <EmptyState
         scope="section"
         icon={<IconNotebook size={24} stroke={1.5} />}
-        message="Nothing in the Journal yet. What is decided and what happens on this project shows here as Claude and people record it."
+        message="Nothing in the Journal yet. Decisions and updates recorded on this project show here."
       />
     )
   const tabs = (['all', 'decided', 'updates', 'to-decide'] as const).map((id) => ({

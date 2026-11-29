@@ -564,6 +564,7 @@ export function ProjectPage({
   d,
   view,
   tab,
+  entry: entryId,
   say,
   refresh,
 }: {
@@ -582,6 +583,8 @@ export function ProjectPage({
   view: ProjectViewName
   /** The open tab — Overview, Activity, Issues. */
   tab: ProjectTab
+  /** The Journal entry open beside the list, by its `d` (THE-28): in the URL, so its link opens it. */
+  entry?: string
   say: Say
   /** Folders given: only they are re-read (PER-17). Omitted: everything, for a write outside them. */
   refresh: (folders?: string[]) => Promise<void>
@@ -701,9 +704,11 @@ export function ProjectPage({
   )
   const journal = useJournal(journalAbouts)
   const isNewEntry = useJournalNew(project?.id, tab === 'journal' && journal.state === 'ready')
-  const [openEntry, setOpenEntry] = useState<string>()
-  const entry = journal.state === 'ready' ? journal.entries.find((e) => e.address === openEntry) : undefined
-  const commentsShown = side.comments.shown
+  // The open entry is the URL's (Miky, 29 Nov: an entry's link opens it here), so it can be copied, reloaded and linked.
+  const entry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
+  const openEntry = (next: string | undefined) => project && go({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', ...(next ? { entry: next } : {}) })
+  // An entry opened beside the Journal takes the comments' place: while it is open they are not on screen, so not seen.
+  const commentsShown = side.comments.shown && !(entry && tab === 'journal')
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
   // Only while the column is shown, where the feed is drawn: hidden, nothing is read (66b31c4b, Miky 2026-10-06).
@@ -901,9 +906,9 @@ export function ProjectPage({
         onTab={(next) => go({ name: 'project', d: project.id, slug: project.title, view, tab: next })}
         comments={side.comments}
         overview={side.overview}
-        journal={<ProjectJournal read={journal} isNew={isNewEntry} openAddress={openEntry} onOpen={(e) => setOpenEntry((open) => (open === e.address ? undefined : e.address))} nameOf={directory.nameOf} pictureOf={(key) => directory.personOf(key)?.picture} />}
-        journalNew={journal.state === 'ready' && journal.entries.some(isNewEntry)}
-        entryColumn={entry && tab === 'journal' ? <JournalEntryColumn entry={entry} state={state} directory={directory} say={say} refresh={refresh} onClose={() => setOpenEntry(undefined)} /> : undefined}
+        journal={<ProjectJournal read={journal} onRetry={journal.retry} isNew={isNewEntry} openAddress={entry?.address} onOpen={(e) => openEntry(e.d === entryId ? undefined : e.d)} nameOf={directory.nameOf} pictureOf={(key) => directory.personOf(key)?.picture} />}
+        journalNew={tab !== 'journal' && journal.state === 'ready' && journal.entries.some(isNewEntry)}
+        entryColumn={entry && tab === 'journal' ? <JournalEntryColumn entry={entry} state={state} directory={directory} say={say} refresh={refresh} onClose={() => openEntry(undefined)} /> : undefined}
         view={view}
         onView={(next) => go({ name: 'project', d: project.id, slug: project.title, view: next, tab })}
         issues={issues}

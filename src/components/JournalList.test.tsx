@@ -60,8 +60,11 @@ describe('a project’s Journal tab', () => {
   it('says so when there is nothing yet, and when the read failed', () => {
     const { rerender } = render(<ProjectJournal read={{ state: 'ready', entries: [] }} isNew={() => false} onOpen={vi.fn()} {...people} />)
     expect(screen.getByText(/Nothing in the Journal yet/)).toBeTruthy()
-    rerender(<ProjectJournal read={{ state: 'error' }} isNew={() => false} onOpen={vi.fn()} {...people} />)
-    expect(screen.getByText('Couldn’t load the Journal. Try again.')).toBeTruthy()
+    const retry = vi.fn()
+    rerender(<ProjectJournal read={{ state: 'error' }} onRetry={retry} isNew={() => false} onOpen={vi.fn()} {...people} />)
+    expect(screen.getByText('Couldn’t load the Journal.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalledOnce()
   })
 })
 

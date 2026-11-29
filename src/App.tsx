@@ -136,7 +136,7 @@ function Shell() {
   const cardPeople = useMemo(() => workspacePeople(people, { profileOf }), [people, profileOf])
 
   useCanonicalPath(route)
-  useInbound(route, say, clear)
+  useInbound(route, say, clear, state)
   /* Read markers are debounced, so the last few of a session would be lost when
      the tab goes away. `visibilitychange` is the one mobile browsers reliably
      fire when a tab is backgrounded or killed (CRO-8). */
@@ -361,7 +361,7 @@ function Page({ route, state, loading, directory, teams, folders, archives, say,
     case 'issues':
       return <IssuesPage key={route.folder} state={state} directory={directory} teams={teams} archives={archives} folder={route.folder} say={say} refresh={refresh} />
     case 'project':
-      return <ProjectPage state={state} directory={directory} teams={teams} archives={archives} d={route.d} view={route.view} tab={route.tab ?? 'overview'} say={say} refresh={refresh} />
+      return <ProjectPage state={state} directory={directory} teams={teams} archives={archives} d={route.d} view={route.view} tab={route.tab ?? 'overview'} entry={route.entry} say={say} refresh={refresh} />
     case 'issue':
       return <IssuePage state={state} directory={directory} teams={teams} archives={archives} d={route.d} say={say} refresh={refresh} />
     default:
@@ -484,7 +484,8 @@ function useCanonicalPath(route: Route) {
  * right surface, or on the issue list with a reason. `replace`, not `go`:
  * Back should not bounce off a route that immediately redirects again.
  */
-function useInbound(route: Route, say: Say, clear: () => void) {
+function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceState | null) {
+  const [pendingEntry, setPendingEntry] = useState<{ about: string; d: string }>()
   /* Bumped to ask a busy relay again. Tied to the link it is for, so another
      link starts at 0 without a reset that would run the read twice. */
   const [attempt, setAttempt] = useState<{ naddr: string; n: number } | null>(null)
@@ -517,6 +518,8 @@ function useInbound(route: Route, say: Say, clear: () => void) {
           say('That reference resolved to something without an identifier.', 'error', 'not-resolved')
           return replace(HOME)
         }
+        // A Journal entry opens beside its project's Journal (THE-28): which project, once the workspace has it.
+        if (found.kind === 'entry') return setPendingEntry({ about: found.about, d })
         replace(found.kind === 'project' ? { name: 'project', d, view: 'table' } : { name: 'issue', d })
       })
       .catch((reason: unknown) => {
@@ -546,6 +549,19 @@ function useInbound(route: Route, say: Say, clear: () => void) {
       clearTimeout(retry)
     }
   }, [naddr, say, clear, n])
+  useEffect(() => {
+    if (!pendingEntry || !state) return
+    const { about, d } = pendingEntry
+    const projectAddr = state.issues.find((issue) => issue.id === about)?.projectAddr
+    const project = state.projects.find((p) => p.id === about) ?? state.projects.find((p) => p.addr === projectAddr)
+    if (!project) {
+      say('Could not find the project that entry is about — you may not have access to its team.', 'error', 'not-resolved')
+      replace(HOME)
+    } else {
+      replace({ name: 'project', d: project.id, view: 'table', tab: 'journal', entry: d })
+    }
+    dispatchEvent(new HashChangeEvent('hashchange'))
+  }, [pendingEntry, state, say])
 }
 
 /** The `d` of the topic an inbound `/o/<naddr>` names, or undefined for any other file or a malformed link. */

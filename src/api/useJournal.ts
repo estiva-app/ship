@@ -40,6 +40,8 @@ export interface JournalEntry {
 export const HIGHLIGHT_KIND = 30852
 export const HIGHLIGHT_TYPE = 'osnova.highlight'
 const WORDS = new Set(['decision', 'update'])
+/** The most entries one Journal read asks for: a project's Journal holds tens, not hundreds. */
+const MAX_ENTRIES = 300
 
 const tagOf = (event: { tags: string[][] }, name: string): string | undefined => event.tags.find((t) => t[0] === name)?.[1]
 
@@ -97,7 +99,8 @@ export function entryAddressesOf(changes: readonly SignedEvent[]): string[] {
 export async function readJournal(abouts: readonly string[]): Promise<JournalEntry[]> {
   if (!abouts.length) return []
   const changes = (await relay.queryAll([aboutChangesFilter(abouts)] as never)) as SignedEvent[]
-  const addresses = entryAddressesOf(changes)
+  // At most the newest MAX_ENTRIES named: a flood of changes naming made-up entries cannot make the one read too big to send.
+  const addresses = entryAddressesOf([...changes].sort((a, b) => b.created_at - a.created_at)).slice(0, MAX_ENTRIES)
   if (!addresses.length) return []
   const files = await listFiles(loadQuery(), { kinds: [HIGHLIGHT_KIND], '#d': addresses.map((a) => a.split(':')[2]) })
   const wanted = new Set(abouts)
@@ -146,7 +149,7 @@ export type JournalRead ={ state: 'loading' } | { state: 'error' } | { state: 'r
  * drawn and again on Ship's refresh, so an entry recorded while the page is open arrives (THE-28). `null` reads
  * nothing.
  */
-export function useJournal(abouts: readonly string[] | null): JournalRead {
+export function useJournal(abouts: readonly string[] | null): JournalRead & { retry: () => void } {
   const key = abouts ? [...abouts].sort().join(',') : ''
   const list = useMemo(() => (key ? key.split(',') : []), [key])
   const [read, setRead] = useState<{ key: string; read: JournalRead }>()
@@ -173,5 +176,5 @@ export function useJournal(abouts: readonly string[] | null): JournalRead {
   useRefresh(() => {
     load()
   })
-  return read?.key === key ? read.read : { state: 'loading' }
+  return { ...(read?.key === key ? read.read : { state: 'loading' }), retry: load }
 }

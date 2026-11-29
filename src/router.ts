@@ -75,7 +75,7 @@ export type Route =
    * is absent when the caller has no title to hand (an inbound redirect, a
    * test, a link built before the object loaded).
    */
-  | { name: 'project'; d: string; slug?: string; view: ProjectView; tab?: ProjectTab }
+  | { name: 'project'; d: string; slug?: string; view: ProjectView; tab?: ProjectTab; entry?: string }
   /** No tab: an issue's page has one (ONE-6, step 4d). */
   | { name: 'issue'; d: string; slug?: string }
   /**
@@ -179,6 +179,8 @@ export function href(route: Route): string {
       const query = new URLSearchParams()
       if (route.tab && route.tab !== 'overview') query.set('tab', route.tab)
       if (route.view !== DEFAULT_PROJECT_VIEW) query.set('view', route.view)
+      // A Journal entry opened beside the list (THE-28; Miky, 29 Nov: an entry's link opens there).
+      if (route.tab === 'journal' && route.entry) query.set('entry', route.entry)
       const q = query.toString()
       return q ? `${base}?${q}` : base
     }
@@ -253,7 +255,9 @@ export function parse(location: string): Route {
       // A link from before the tabs that asked for a view meant the issues: open that tab.
       const tab: ProjectTab = PROJECT_TABS.includes(asked as ProjectTab) ? (asked as ProjectTab) : requested ? 'issues' : 'overview'
       // The first tab is no tab at all, so a plain link reads back as it was written.
-      return tab === 'overview' ? { name: 'project', d, view } : { name: 'project', d, view, tab }
+      if (tab === 'overview') return { name: 'project', d, view }
+      const entry = params.get('entry')
+      return tab === 'journal' && entry && isFileId(entry) ? { name: 'project', d, view, tab, entry } : { name: 'project', d, view, tab }
     }
   }
   if (parts[0] === 'topics') return { name: 'topics' }

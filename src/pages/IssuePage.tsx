@@ -109,7 +109,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   const isNewEntry = useJournalNew(issue?.id, journal.state === 'ready')
   const [openEntry, setOpenEntry] = useState<string>()
   const entry = journal.state === 'ready' ? journal.entries.find((e) => e.address === openEntry) : undefined
-  const commentsShown = side.comments.shown
+  // An entry opened beside the page takes the comments' place: while it is open they are not on screen, so not seen.
+  const commentsShown = side.comments.shown && !entry
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
   // Nor while its conversations are on the way (APP-5): with none drawn, the mark would be the clock's.
