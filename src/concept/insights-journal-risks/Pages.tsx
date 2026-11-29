@@ -254,12 +254,14 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
               />
             </span>
           )}
-          {/* Today's Add issue at the row's end, on every tab, as ProjectView has it; it keeps its width. */}
-          <span className="flex shrink-0">
-            <Button variant="primary" onClick={noop}>
-              Add issue
-            </Button>
-          </span>
+          {/* Add issue at the row's end on the Issues tab only (Katerina, 29 Nov); it keeps its width. */}
+          {tab === 'issues' && (
+            <span className="flex shrink-0">
+              <Button variant="primary" onClick={noop}>
+                Add issue
+              </Button>
+            </span>
+          )}
         </div>
         <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
           {tab === 'overview' && (

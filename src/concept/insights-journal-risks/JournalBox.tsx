@@ -4,10 +4,10 @@
  *
  * Drawn as our writing box (Katerina, 29 Nov, Q4: "redesign it so it looks like our writing box, but keep Jan's
  * functionality"): the kit's CommentBox itself, the box every comment is written in — its frame, its hint and its send
- * button. Jan's Update / Decision switch shows once you are in the box or it holds words, in its own row just over the
- * box, 8px above it: the kit's box has no place inside its frame for it (its "about" line is a card of its own, which
- * read as a second box), and this prototype makes no kit release. The first line is the entry's title, the rest its
- * summary; sending puts it at the top of the Journal, added by whoever wrote it.
+ * button. Jan's Update / Decision switch sits inside it (Katerina, 29 Nov: "keep it inside"), once you are in the box or
+ * it holds words: in the kit box's own row inside its frame, under the text and over its hint and send button (`under`;
+ * its "about" line would have stood over the box as a card of its own). No kit release. The first line is the entry's
+ * title, the rest its summary; sending puts it at the top of the Journal, added by whoever wrote it.
  */
 import { useEffect, useState } from 'react'
 import { Tabs } from '@estiva-app/ui'
@@ -54,18 +54,13 @@ export function JournalBox({ onAdd }: { onAdd: (item: Item) => void }) {
   return (
     // Focus inside the box, wherever it lands (its text, the toggle), opens it; leaving it whole closes it.
     <div
-      className="flex flex-col gap-2"
       onFocus={() => setFocused(true)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false)
       }}
     >
-      {open && (
-        <span className="flex">
-          <Tabs tabs={WORDS} active={word} onChange={setWord} size="small" />
-        </span>
-      )}
       <CommentBox
+        {...(open ? { under: { read: () => ({ parts: [{ key: 'word', view: <Tabs tabs={WORDS} active={word} onChange={setWord} size="small" /> }], names: [] }) } } : {})}
         people={[]}
         label={word === 'Update' ? 'Write an update' : 'Write a decision'}
         placeholder={open ? (word === 'Update' ? 'Write an update… the first line is its title' : 'Write a decision… the first line is its title') : 'Write an update or a decision…'}
