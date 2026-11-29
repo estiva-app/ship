@@ -97,7 +97,9 @@ export {
 } from './writes'
 export { clockProblem } from './clock'
 import { signer, store } from './store'
-import { firstLoad } from './foreign'
+import { firstLoad, loadQuery } from './foreign'
+import { openFile } from '@estiva-app/interop'
+import { HIGHLIGHT_KIND } from './useJournal'
 import { foldThreads, type EditFold, type Reaction, type Resolution, type RootState } from '@estiva-app/conversation'
 import type { Imeta, SignedEvent } from '@estiva-app/protocol'
 
@@ -198,9 +200,18 @@ export const me: string = signer.pubkey
  * honest access check — and returns the address and kind, or `null` when the
  * object is unreadable from here. A malformed pointer throws.
  */
-export async function resolveInbound(naddr: string): Promise<{ addr: string; kind: 'project' | 'issue' } | null> {
+export async function resolveInbound(
+  naddr: string,
+): Promise<{ addr: string; kind: 'project' | 'issue' } | { addr: string; kind: 'entry'; about: string } | null> {
   const addr = naddrToAddr(naddr)
   const found = await store.resolveObject(addr)
   if (!found) return null
+  // A Journal entry opens beside its project's Journal (THE-28; Miky, 29 Nov): what it is about names that project.
+  if (addr.startsWith(`${HIGHLIGHT_KIND}:`)) {
+    const [, pubkey, d] = addr.split(':')
+    const file = await openFile(loadQuery(), { kind: HIGHLIGHT_KIND, pubkey, d }, { text: false })
+    const about = file?.fields.about?.value
+    return about ? { addr, kind: 'entry', about } : null
+  }
   return { addr, kind: addr.startsWith('30850:') ? 'project' : 'issue' }
 }

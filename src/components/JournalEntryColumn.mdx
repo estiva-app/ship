@@ -1,0 +1,36 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Projects/JournalEntryColumn" />
+
+# JournalEntryColumn
+
+A Journal entry opened beside its list: its word and status, its title, who
+decided it and who wrote it, when and why, its text, and then its own
+conversation.
+
+**Seen in** *Pages*: a project's Journal tab with an entry open (THE-28), and
+an issue's "About this issue" with an entry open.
+
+## When
+
+- **One entry read in place**: a Decision or an Update opened from the
+  Journal list or the issue's section. Opening it marks it read in every app.
+
+## When not
+
+- **The list itself**: `ProjectJournal` and `IssueJournal` draw the entries.
+- **A project's or an issue's own comments**: they keep the kit's comments
+  column. While an entry is open it takes that column's place.
+
+## How
+
+```tsx
+<JournalEntryColumn entry={entry} state={state} directory={directory} say={say} refresh={refresh} onClose={close} />
+```
+
+## What it owns
+
+- The 384px column and its ✕.
+- Reading the entry's current text.
+- Its read marker, keyed by its address.
+- Its conversation, filed in the entry's team.

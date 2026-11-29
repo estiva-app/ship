@@ -135,15 +135,22 @@ export interface ProjectViewProps {
   members?: ReactNode
   /** When it last changed, in the header: "Edited 5m ago", who and exactly when under the pointer. */
   edited?: { label: string; exact: string }
+  /** The Journal tab's content (THE-28), and whether an entry in it is new to you: the tab's dot. */
+  journal?: ReactNode
+  journalNew?: boolean
+  /** A Journal entry opened beside the list, in the side column's place while it is open. */
+  entryColumn?: ReactNode
 }
 
-const TABS: { id: ProjectTab; label: string }[] = [
+/** Overview, Issues and the Journal (THE-28): its dot while an entry in it is new to you. */
+const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; unread?: boolean }[] => [
   { id: 'overview', label: 'Overview' },
   { id: 'issues', label: 'Issues' },
+  { id: 'journal', label: 'Journal', unread: journalNew },
 ]
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -191,7 +198,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
       />
       {/* The tabs directly under the header, 16px below it, as they were. */}
       <div className="flex min-h-8 items-center gap-3 px-6">
-        <Tabs tabs={TABS} active={tab} onChange={onTab} />
+        <Tabs tabs={tabsOf(journalNew ?? false)} active={tab} onChange={onTab} />
         <div className="flex-1" />
         {tab === 'issues' && (
           <Tabs
@@ -230,17 +237,21 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
           ) : (
             <IssuesTable issues={issues} statuses={issueStatuses} hrefFor={hrefFor} />
           ))}
+        {tab === 'journal' && journal}
       </ScrollArea>
       </div>
 
+      {/* A Journal entry opened beside its list (THE-28), in the column's place while it is open. */}
+      {entryColumn}
+
       {/* Its Overview, in the comments' place (ONE-6, step 4d): Activity, History, and what is placed under it ("Related"). */}
-      {overview.shown && (
+      {overview.shown && !entryColumn && (
         <div className="flex shrink-0 flex-col border-l border-border-default" data-overview-column>
           <OverviewPanel activity={activity} activityTruncated={activityTruncated} loading={mentionsLoading} history={history} historyFold={historyFold} topics={topics} related={related} about={about} nameOf={header.nameOf} />
         </div>
       )}
       {/* Its comments, the kit's one column, 384px beside the page on both tabs, Issues too (Katerina, 2 November: A). */}
-      {comments.shown && (
+      {comments.shown && !entryColumn && (
         <div className="flex shrink-0 flex-col border-l border-border-default" data-comments-column>
           <ThreadList threads={threads} loading={conversationsLoading} unread={unread} stillUnread={stillUnread} onThreadShown={onThreadShown} onStart={comment.post} anchor={comment.anchor} onDropAnchor={comment.drop} drafted={comment.drafted} onReply={onReply} disabledReason={readOnlyReason ?? commentsClosed} nameOf={header.nameOf} onReact={onReact} onResolve={onResolve} onDeleteMessage={onDeleteMessage} onEditMessage={onEditMessage} about={about} upload={upload} className="min-h-0 flex-1" />
         </div>

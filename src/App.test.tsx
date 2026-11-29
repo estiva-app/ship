@@ -448,8 +448,8 @@ describe('Project page — one project from the fold', () => {
     expect(main.getByRole('combobox', { name: 'Status' })).toBeEnabled()
     expect(main.getByText('1/2')).toBeInTheDocument()
     // The tabs are in the URL: Issues shows the table. Changed on purpose (ONE-6, step 4d): no Activity tab; its
-    // comments are the column beside both tabs.
-    expect(main.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Issues'])
+    // comments are the column beside both tabs. The Journal is the third (THE-28).
+    expect(main.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Issues', 'Journal'])
     fireEvent.click(main.getByRole('tab', { name: 'Issues' }))
     await waitFor(() => expect(location.search).toBe('?tab=issues'))
     expect(main.getByRole('table')).toBeInTheDocument()

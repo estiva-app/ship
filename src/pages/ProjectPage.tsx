@@ -77,6 +77,9 @@ import { go, href, type ProjectTab, type ProjectView as ProjectViewName } from '
 import { act, actInField, answerOf, deleteAnswer, sayOnceLeft, type Say } from './act'
 import { editedFor, historyFor, withChangesOf } from './history'
 import { useSideColumn } from './sideColumn'
+import { useJournal, useJournalNew } from '@/api/useJournal'
+import { ProjectJournal } from '@/components/JournalList'
+import { JournalEntryColumn } from '@/components/JournalEntryColumn'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
 import { hrefForIssue, rowFor } from './IssuesPage'
 import { MoveProject } from '@/components/MoveProject'
@@ -561,6 +564,7 @@ export function ProjectPage({
   d,
   view,
   tab,
+  entry: entryId,
   say,
   refresh,
 }: {
@@ -579,6 +583,8 @@ export function ProjectPage({
   view: ProjectViewName
   /** The open tab — Overview, Activity, Issues. */
   tab: ProjectTab
+  /** The Journal entry open beside the list, by its `d` (THE-28): in the URL, so its link opens it. */
+  entry?: string
   say: Say
   /** Folders given: only they are re-read (PER-17). Omitted: everything, for a write outside them. */
   refresh: (folders?: string[]) => Promise<void>
@@ -689,7 +695,20 @@ export function ProjectPage({
   // The column beside the page: the comments, on both tabs until the person hides them or shows the Overview (ONE-6,
   // steps 4c and 4d; Katerina, 2 November).
   const side = useSideColumn()
-  const commentsShown = side.comments.shown
+  // The Journal (THE-28): the entries about this project and its issues, read once the page has drawn; the tab's dot
+  // and each entry's are what is new to you since your first look at it. Every issue of the project, archived ones
+  // included: a done issue is archived after two weeks, and what was decided about it stays in the Journal.
+  const journalAbouts = useMemo(
+    () => (project ? [project.id, ...state.issues.filter((issue) => issue.projectAddr === project.addr).map((issue) => issue.id)] : null),
+    [project, state.issues],
+  )
+  const journal = useJournal(journalAbouts)
+  const isNewEntry = useJournalNew(project?.id, tab === 'journal' && journal.state === 'ready')
+  // The open entry is the URL's (Miky, 29 Nov: an entry's link opens it here), so it can be copied, reloaded and linked.
+  const entry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
+  const openEntry = (next: string | undefined) => project && go({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', ...(next ? { entry: next } : {}) })
+  // An entry opened beside the Journal takes the comments' place: while it is open they are not on screen, so not seen.
+  const commentsShown = side.comments.shown && !(entry && tab === 'journal')
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
   // Only while the column is shown, where the feed is drawn: hidden, nothing is read (66b31c4b, Miky 2026-10-06).
@@ -887,6 +906,9 @@ export function ProjectPage({
         onTab={(next) => go({ name: 'project', d: project.id, slug: project.title, view, tab: next })}
         comments={side.comments}
         overview={side.overview}
+        journal={<ProjectJournal read={journal} onRetry={journal.retry} isNew={isNewEntry} openAddress={entry?.address} onOpen={(e) => openEntry(e.d === entryId ? undefined : e.d)} nameOf={directory.nameOf} pictureOf={(key) => directory.personOf(key)?.picture} />}
+        journalNew={tab !== 'journal' && journal.state === 'ready' && journal.entries.some(isNewEntry)}
+        entryColumn={entry && tab === 'journal' ? <JournalEntryColumn entry={entry} state={state} directory={directory} say={say} refresh={refresh} onClose={() => openEntry(undefined)} /> : undefined}
         view={view}
         onView={(next) => go({ name: 'project', d: project.id, slug: project.title, view: next, tab })}
         issues={issues}

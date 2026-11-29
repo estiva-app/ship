@@ -62,7 +62,8 @@ export function projectTabs(
       continue
     }
     tabs.all.push(row)
-    const tab = project.stage && project.stage !== 'dropped' ? TAB_OF_STAGE[project.stage] : undefined
+    // A project reads its base type's four stages; interop 0.122 also names a highlight's, which no project has.
+    const tab = project.stage && Object.hasOwn(TAB_OF_STAGE, project.stage) ? TAB_OF_STAGE[project.stage as keyof typeof TAB_OF_STAGE] : undefined
     if (tab) tabs[tab].push(row)
   }
   return tabs

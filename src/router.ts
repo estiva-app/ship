@@ -75,7 +75,7 @@ export type Route =
    * is absent when the caller has no title to hand (an inbound redirect, a
    * test, a link built before the object loaded).
    */
-  | { name: 'project'; d: string; slug?: string; view: ProjectView; tab?: ProjectTab }
+  | { name: 'project'; d: string; slug?: string; view: ProjectView; tab?: ProjectTab; entry?: string }
   /** No tab: an issue's page has one (ONE-6, step 4d). */
   | { name: 'issue'; d: string; slug?: string }
   /**
@@ -112,9 +112,13 @@ const OWN_SEGMENTS = new Set([...SHIP_ROOT_PATHS, ...Object.values(SHIP_PAGE_WOR
  * that is an id a file can have (a random lowercase uuid, LIN-1). A ref read
  * through a system that upper-cased it still resolves, as `identifierFromRef`
  * lowercases.
+ *
+ * An old hash link's `<kind>:<pubkey>:<d>` is read here by its last segment: interop's reader takes only
+ * §7.2's `<slug>-<d>` since 0.121 (LIN-8), and those links still sit in people's messages.
  */
 function fileIdOf(ref: string): string | null {
-  const d = identifierFromRef(ref)
+  const address = /^\d+:[^:/]+:([^:/]+)$/.exec(ref)
+  const d = identifierFromRef(address ? address[1] : ref)
   return d && isFileId(d) ? d : null
 }
 
@@ -135,8 +139,8 @@ export type ProjectView = 'table' | 'board'
  * short. An old `?tab=activity` opens Overview, its comments beside it, which
  * is where the conversation it meant is now; an issue's, its one page.
  */
-export type ProjectTab = 'overview' | 'issues'
-const PROJECT_TABS: ProjectTab[] = ['overview', 'issues']
+export type ProjectTab = 'overview' | 'issues' | 'journal'
+const PROJECT_TABS: ProjectTab[] = ['overview', 'issues', 'journal']
 
 /** The Projects page's tabs, by what each status means (SHIPS-7); Active is the one a bare link opens. */
 export type ProjectsTab = 'all' | 'planned' | 'active' | 'completed' | 'archived'
@@ -175,6 +179,8 @@ export function href(route: Route): string {
       const query = new URLSearchParams()
       if (route.tab && route.tab !== 'overview') query.set('tab', route.tab)
       if (route.view !== DEFAULT_PROJECT_VIEW) query.set('view', route.view)
+      // A Journal entry opened beside the list (THE-28; Miky, 29 Nov: an entry's link opens there).
+      if (route.tab === 'journal' && route.entry) query.set('entry', route.entry)
       const q = query.toString()
       return q ? `${base}?${q}` : base
     }
@@ -208,9 +214,8 @@ export const HOME: Route = { name: 'topics' }
  * messages. Reading both here — rather than only redirecting — means a hash
  * link resolves even if the redirect never fires.
  *
- * An old hash carried the full `<kind>:<pubkey>:<d>`; `identifierFromRef` reads
- * the uuid off the tail of either shape, which is the same rule §7.2 states for
- * ignoring a slug.
+ * An old hash carried the full `<kind>:<pubkey>:<d>`; `fileIdOf` reads the
+ * uuid off the tail of either shape.
  */
 /**
  * A path segment decoded, or as written when its escape is malformed: a pasted
@@ -250,7 +255,9 @@ export function parse(location: string): Route {
       // A link from before the tabs that asked for a view meant the issues: open that tab.
       const tab: ProjectTab = PROJECT_TABS.includes(asked as ProjectTab) ? (asked as ProjectTab) : requested ? 'issues' : 'overview'
       // The first tab is no tab at all, so a plain link reads back as it was written.
-      return tab === 'overview' ? { name: 'project', d, view } : { name: 'project', d, view, tab }
+      if (tab === 'overview') return { name: 'project', d, view }
+      const entry = params.get('entry')
+      return tab === 'journal' && entry && isFileId(entry) ? { name: 'project', d, view, tab, entry } : { name: 'project', d, view, tab }
     }
   }
   if (parts[0] === 'topics') return { name: 'topics' }

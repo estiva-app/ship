@@ -33,6 +33,9 @@ import { NewIssueDialog } from '@/components/NewIssueDialog'
 import { useFormHere } from '@/launcher/forms'
 import { useReopenHeld } from '@/auth/heldTyping'
 import { useUnfinished } from './creating'
+import { useJournal, useJournalNew } from '@/api/useJournal'
+import { IssueJournal } from '@/components/JournalList'
+import { JournalEntryColumn } from '@/components/JournalEntryColumn'
 
 /**
  * One issue from the fold, as the old app's issueView: the trail (its
@@ -99,7 +102,15 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
      Activity tab's. */
   // The column beside the page: the comments, until the person hides them or shows the Overview (Katerina, 2 November).
   const side = useSideColumn()
-  const commentsShown = side.comments.shown
+  // The Journal entries about this issue (THE-28), read once the page has drawn, so its text and comment box never wait.
+  const journalAbouts = useMemo(() => (issue ? [issue.id] : null), [issue])
+  const journal = useJournal(journalAbouts)
+  // The first look is the page's own, entries or none, so the first entry recorded about this issue is new here too.
+  const isNewEntry = useJournalNew(issue?.id, journal.state === 'ready')
+  const [openEntry, setOpenEntry] = useState<string>()
+  const entry = journal.state === 'ready' ? journal.entries.find((e) => e.address === openEntry) : undefined
+  // An entry opened beside the page takes the comments' place: while it is open they are not on screen, so not seen.
+  const commentsShown = side.comments.shown && !entry
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
   // Nor while its conversations are on the way (APP-5): with none drawn, the mark would be the clock's.
@@ -197,6 +208,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
         textPending={byFields && !state.issueTexts!.includes(issue.addr)}
         comments={side.comments}
         overview={side.overview}
+        journal={<IssueJournal read={journal} isNew={isNewEntry} openAddress={openEntry} onOpen={(e) => setOpenEntry((open) => (open === e.address ? undefined : e.address))} nameOf={directory.nameOf} pictureOf={(key) => directory.personOf(key)?.picture} />}
+        entryColumn={entry ? <JournalEntryColumn entry={entry} state={state} directory={directory} say={say} refresh={refresh} onClose={() => setOpenEntry(undefined)} /> : undefined}
         archivedNotice={
           deleted ? (
             // A link to a deleted issue still opens it: who deleted it, and Restore, as a project's (SPEC §6.5).

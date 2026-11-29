@@ -160,6 +160,13 @@ describe('the §7.2 grammar', () => {
     expect(parse(`#/project/30850:pk:${OTHER}?view=board`)).toEqual({ name: 'project', d: OTHER, view: 'board', tab: 'issues' })
   })
 
+  it('a Journal entry’s link opens it beside its project’s Journal, and reads back as written (THE-28)', () => {
+    const route = parse(`/project/the-journal-${UUID}?tab=journal&entry=${OTHER}`)
+    expect(route).toEqual({ name: 'project', d: UUID, view: 'table', tab: 'journal', entry: OTHER })
+    expect(href(route)).toContain(`tab=journal&entry=${OTHER}`)
+    expect(parse(`/project/${UUID}?tab=journal&entry=not-an-id`)).toEqual({ name: 'project', d: UUID, view: 'table', tab: 'journal' })
+  })
+
   it('rewrites an old hash link to the path form, once', () => {
     expect(hashRedirect(`https://ship.estiva.app/#/issue/30851:pk:${UUID}`)).toBe(`/issue/${UUID}`)
   })

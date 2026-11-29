@@ -185,13 +185,13 @@ describe('the Overview panel (ONE-6, step 4d)', () => {
     thread: { id: 'm1', root: { id: 'm1', body: 'Standup notes: REL-1 is next.', at: 1, author: { name: 'Mara' } }, replies: [] },
   } as unknown as IssueViewProps['activity'][number]
 
-  it('an issue has no tab row; a project’s tabs are Overview and Issues', () => {
+  it('an issue has no tab row; a project’s tabs are Overview, Issues and Journal (THE-28)', () => {
     const { unmount } = render(view())
     expect(screen.queryByRole('tablist')).toBeNull()
     expect(screen.queryByRole('tab', { name: 'Activity' })).toBeNull()
     unmount()
     render(projectView('overview'))
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Issues'])
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Issues', 'Journal'])
   })
 
   it('the header’s side-panel button shows it, pressed while it is shown', async () => {
