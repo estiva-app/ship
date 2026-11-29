@@ -7,10 +7,10 @@
  * - the conversation's "New" line where what you have seen begins.
  * Reuses: the kit's Card, StatusMark, Button, IconButton, Avatar, MetaText, EmptyState, Tabs.
  */
-import { Fragment, createContext, useContext, useState, type ReactNode } from 'react'
+import { Fragment, createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { IconBox, IconCircleDot, IconExternalLink, IconFileText, IconTarget, IconTrash, IconUsers, IconX } from '@tabler/icons-react'
-import { Avatar, Button, Card, Chip, EmptyState, IconButton, MetaText, SkeletonList, StatusMark, Tabs, WithTooltip } from '@estiva-app/ui'
-import { MarkChip, QUESTION_COLOUR, TYPE_META, statusOption, type ItemType, type Status } from './MarkAs'
+import { Avatar, Button, Card, Chip, EmptyState, IconButton, MetaText, SectionHeader, SkeletonList, StatusMark, Tabs, WithTooltip, cn, type ChipType } from '@estiva-app/ui'
+import { CHIP_TYPE, MarkChip, QUESTION_COLOUR, TYPE_META, statusOption, type ItemType, type Status } from './MarkAs'
 import { CATEGORIES, PROJECT, type Item, type Source } from './fixtures'
 import { PanelSection, Quiet } from './PanelParts'
 
@@ -284,6 +284,136 @@ export function ItemTimeline({ items, onOpen, openId, me = 'miky', label }: { it
           <ItemEntry item={item} me={me} selected={item.id === openId} onOpen={() => onOpen?.(item)} />
         </li>
       ))}
+    </ol>
+  )
+}
+
+// ——— The Journal's timeline, as the redesign draws it (Katerina, 29 Nov: "how the journal timeline looks") ———
+
+/** "November", "October": the month an entry's day is in, for the timeline's quiet dividers. */
+const monthOf = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })
+
+/** A dot's fill by its word's colour (Jan's colours, as the chips): filled once added, a ring while it waits, grey once ended. */
+const DOT_CLASSES: Record<ChipType, { fill: string; ring: string }> = {
+  neutral: { fill: 'bg-text-secondary', ring: 'border-text-secondary' },
+  brand: { fill: 'bg-accent-primary', ring: 'border-accent-primary' },
+  info: { fill: 'bg-info-default', ring: 'border-info-default' },
+  warning: { fill: 'bg-warning-default', ring: 'border-warning-default' },
+  success: { fill: 'bg-success-default', ring: 'border-success-default' },
+  error: { fill: 'bg-error-default', ring: 'border-error-default' },
+}
+
+/**
+ * An entry's dot on the line, centred on its first row (the card's 1px edge, 14px in, a 24px row: 27px down), ringed in
+ * the page's colour so the line stops around it.
+ */
+function TimelineDot({ item, status }: { item: Item; status: Status }) {
+  const tone = DOT_CLASSES[CHIP_TYPE[item.word]]
+  const look = ENDED.includes(status) ? 'bg-border-strong' : status === 'proposed' ? cn('border-2 bg-bg-base', tone.ring) : tone.fill
+  return <span aria-hidden data-dot className={cn('absolute -left-6 top-6 -mt-px size-2 rounded-full ring-4 ring-bg-base', look)} />
+}
+
+/**
+ * One entry of the Journal, read like a changelog: who, when and where on its first row with its word's chip at the row's
+ * end; the title at body-1 under it, then its words; what it waits for, in a line of its own; a Decision's choice; its
+ * brief. Whoever it names as its decider answers it where they read it (Jan's build plan, 28 Nov); the Journal has no
+ * other action in it (Miky, 17 Nov).
+ */
+function JournalEntry({ item, me, onOpen, selected }: { item: Item; me: string; onOpen?: () => void; selected?: boolean }) {
+  const [status, setStatus] = useAnswer(item)
+  const proposed = status === 'proposed'
+  const ended = ENDED.includes(status)
+  const author = item.decidedBy ?? authorOf(item)
+  const decider = proposed ? item.decidedBy : undefined
+  const where = item.source ? `${item.source.app} · ${item.source.place}` : item.decision ? 'From an open question' : 'Typed by hand'
+  const body = item.summary ?? item.details
+  return (
+    <div className={cn('relative', ended && 'opacity-70')}>
+      <TimelineDot item={item} status={status} />
+      <Card fill="none" hover="fill" quietUntilHover selected={selected} onPress={onOpen} className="flex flex-col gap-2 px-4 py-3.5">
+        <span className="flex h-6 min-w-0 items-center gap-2">
+          <span className="flex min-w-0 items-center gap-1.5 text-caption">
+            <Avatar name={author.name} size={20} {...(author.bot ? { bot: true } : {})} />
+            <span className="shrink-0 text-text-secondary">{author.name}</span>
+            <span className="min-w-0 truncate text-text-muted">{`· ${item.at} · ${where}`}</span>
+          </span>
+          <span className="flex-1" />
+          <NewDot on={item.isNew} />
+          {ended && <StatusOf item={{ type: item.type, status }} />}
+          <ItemTag item={item} />
+        </span>
+        <span className={cn('text-body-1 font-medium text-text-primary', status === 'superseded' && 'line-through decoration-text-muted')}>
+          {item.title}
+          <WhereChip item={item} />
+        </span>
+        {/* Two lines at most in the list (review, 17 Nov); the rest opens with the entry. */}
+        {body && <span className="line-clamp-2 text-body-2 text-text-secondary">{body}</span>}
+        {decider && (
+          <span className="flex items-center justify-between gap-3 py-1">
+            <MetaText tone="secondary">{decider.key === me ? `${item.markedBy.name} wrote this as your decision` : `Waiting for ${decider.name} to add it`}</MetaText>
+            {decider.key === me && <AcceptReject onAnswer={(yes) => setStatus(yes ? acceptedStatus(item) : 'rejected')} />}
+          </span>
+        )}
+        {proposed && !decider && <MetaText tone="secondary">Suggested by {item.markedBy.name}</MetaText>}
+        {item.decision && (
+          <span className="flex flex-wrap gap-x-4 gap-y-1 text-caption">
+            <span className="text-text-secondary">
+              Chosen: <span className="text-text-primary">{item.decision.chosen}</span>
+            </span>
+            {item.decision.notChosen.length > 0 && <span className="text-text-muted">Not chosen: {item.decision.notChosen.join(' · ')}</span>}
+          </span>
+        )}
+        {item.artifact && <Artifact artifact={item.artifact} />}
+        {item.supersededBy && <MetaText tone="muted">Replaced by “{item.supersededBy}”</MetaText>}
+      </Card>
+    </div>
+  )
+}
+
+/**
+ * The Journal as one timeline, newest first, under quiet month dividers: one unbroken line (one element: anything
+ * continuous is one element), from the first entry's dot to the last one's, measured as the entries grow and change;
+ * the entries 8px apart beside it.
+ */
+export function JournalTimeline({ items, onOpen, openId, me = 'miky' }: { items: Item[]; onOpen?: (item: Item) => void; openId?: string; me?: string }) {
+  const list = useRef<HTMLOListElement>(null)
+  const [line, setLine] = useState<{ top: number; height: number }>()
+  useLayoutEffect(() => {
+    const ol = list.current
+    if (!ol) return
+    const measure = () => {
+      const dots = ol.querySelectorAll<HTMLElement>('[data-dot]')
+      if (dots.length < 2) return setLine(undefined)
+      const base = ol.getBoundingClientRect().top
+      const centre = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect()
+        return r.top + r.height / 2 - base
+      }
+      const top = centre(dots[0])
+      setLine({ top, height: centre(dots[dots.length - 1]) - top })
+    }
+    measure()
+    const sizes = new ResizeObserver(measure)
+    sizes.observe(ol)
+    const changes = new MutationObserver(measure)
+    changes.observe(ol, { childList: true, subtree: true })
+    return () => (sizes.disconnect(), changes.disconnect())
+  }, [])
+  const sorted = [...items].sort((a, b) => b.day.localeCompare(a.day))
+  let month = ''
+  return (
+    <ol ref={list} className="relative flex flex-col gap-2 pl-7" aria-label="Journal">
+      {line && <span aria-hidden className="absolute left-2 w-0.5 -translate-x-1/2 rounded-full bg-border-default" style={{ top: line.top, height: line.height }} />}
+      {sorted.map((item) => {
+        const m = monthOf(item.day)
+        const heading = m !== month ? ((month = m), m) : undefined
+        return (
+          <li key={item.id} className="flex flex-col gap-1">
+            {heading && <SectionHeader title={heading} hover="none" look="quiet" className="mt-2" />}
+            <JournalEntry item={item} me={me} selected={item.id === openId} onOpen={() => onOpen?.(item)} />
+          </li>
+        )
+      })}
     </ol>
   )
 }

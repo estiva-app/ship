@@ -9,8 +9,6 @@
  */
 import { useState, type MouseEvent, type ReactNode } from "react";
 import {
-  IconChevronDown,
-  IconChevronRight,
   IconCircleCheck,
   IconFlag3,
   IconGitMerge,
@@ -33,7 +31,9 @@ import {
   MetaText,
   Panel,
   Person,
+  ProgressRing,
   Property,
+  SectionHeader,
   Select,
   Tabs,
   WithTooltip,
@@ -44,8 +44,10 @@ import { IssueRow, type IssueRowData } from "@/components/IssueRow";
 import type { IssuesTableRow } from "@/components/IssuesTable";
 import { ISSUE_STATUSES, hrefFor } from "@/fixtures/issues";
 import { AcceptReject, NewDot, TitleDot } from "./ItemParts";
-import { EdgeHeader, HighlightNotice, PanelSection, Quiet } from "./PanelParts";
+import { EdgeHeader, PanelSection } from "./PanelParts";
 import { wordIcon, wordTone } from "./MarkAs";
+
+const noop = () => undefined;
 
 type IssueStatus = "todo" | "in_progress" | "done" | "cancelled";
 type Session = {
@@ -192,6 +194,37 @@ const rowOf = (i: PlanIssue, n: number): IssueRowData => ({
 });
 const ORDER = MILESTONES.flatMap((m) => m.issues.map((i) => i.ref));
 
+/** An AI session as a chip, named: an amber question while it waits on you, else the terminal; hover gives its last words. */
+function SessionChip({ name, waitsOnYou, last }: { name: string; waitsOnYou?: boolean; last?: string }) {
+  const chip = (
+    <Chip
+      href="#"
+      onClick={stay}
+      label={name}
+      leadingIcon={waitsOnYou ? <IconMessageQuestion size={12} stroke={1.5} className="text-warning-default" /> : <IconTerminal2 size={12} stroke={1.5} />}
+      className="max-w-[200px]"
+    />
+  );
+  return last ? (
+    <WithTooltip label={`${waitsOnYou ? "Waiting on you" : "Working"}: ${last}`}>
+      <span className="flex">{chip}</span>
+    </WithTooltip>
+  ) : (
+    chip
+  );
+}
+
+/** A pull request as a chip, its icon saying Draft, Open or Merged; hover says which. */
+function PrChip({ name, stage }: { name: string; stage: PrStage }) {
+  return (
+    <WithTooltip label={stage}>
+      <span className="flex">
+        <Chip href="#" onClick={stay} label={name} leadingIcon={PR_ICON[stage]} />
+      </span>
+    </WithTooltip>
+  );
+}
+
 /**
  * The chips after an issue's title, as Linear's row has them (Miky, 17 Nov): its AI session, named, with its state as
  * the icon (an amber question when it waits on you, else the terminal; hover gives its last words), or Start session
@@ -203,72 +236,50 @@ function IssueChips({ issue }: { issue: PlanIssue }) {
     <>
       {issue.status !== "done" &&
         (s ? (
-          <WithTooltip label={`${s.waitsOnYou ? "Waiting on you" : "Working"}: ${s.last}`}>
-            <span className="flex">
-              <Chip
-                href="#"
-                onClick={stay}
-                label={s.name}
-                leadingIcon={
-                  s.waitsOnYou ? (
-                    <IconMessageQuestion size={12} stroke={1.5} className="text-warning-default" />
-                  ) : (
-                    <IconTerminal2 size={12} stroke={1.5} />
-                  )
-                }
-                className="max-w-[200px]"
-              />
-            </span>
-          </WithTooltip>
+          <SessionChip name={s.name} waitsOnYou={s.waitsOnYou} last={s.last} />
         ) : (
           <Chip href="#" onClick={stay} label="Start session" leadingIcon={<IconPlayerPlay size={12} stroke={1.5} />} />
         ))}
-      {issue.pr && (
-        <WithTooltip label={issue.pr.stage}>
-          <span className="flex">
-            <Chip href="#" onClick={stay} label={issue.pr.name} leadingIcon={PR_ICON[issue.pr.stage]} />
-          </span>
-        </WithTooltip>
-      )}
+      {issue.pr && <PrChip name={issue.pr.name} stage={issue.pr.stage} />}
     </>
   );
 }
 
 /**
  * A milestone in the one list, as Linear groups by milestone (Miky, 17 Nov: "better clarity and readability"): a filled
- * row with its number and title, Now on the one being built, how many are done, and + for a new issue in it; then its
+ * bar with its number and title, Now on the one being built, how far it is, and + for a new issue in it; then its
  * issues, one line each, in Ship's own list row.
+ *
+ * As the redesign draws it (Katerina, 29 Nov): the bar is the kit's SectionHeader inside our filled row (the gate: a fill
+ * around a part goes on our own element), its flag (a tick once finished) turning into the arrow under the pointer, no
+ * fill of its own on hover (the bar is filled already); Building now and the kit's ProgressRing on the right, 16px
+ * before the +, which is always shown. A finished milestone starts shut.
  */
 function MilestoneGroup({ m, now = false }: { m: Milestone; now?: boolean }) {
-  const [open, setOpen] = useState(true);
   const done = m.issues.filter((i) => i.status === "done").length;
   const finished = done === m.issues.length;
+  const [open, setOpen] = useState(!finished);
   return (
     <section className="flex flex-col gap-px" aria-label={`Milestone ${m.n}`}>
-      <h3 className="flex h-9 items-center gap-2 rounded-md bg-bg-inset pr-1 pl-1">
-        <IconButton tooltip={open ? "Hide issues" : "Show issues"} onClick={() => setOpen((o) => !o)}>
-          {open ? <IconChevronDown size={16} stroke={1.5} /> : <IconChevronRight size={16} stroke={1.5} />}
-        </IconButton>
-        {finished ? (
-          <IconCircleCheck size={16} stroke={1.5} className="shrink-0 text-success-default" />
-        ) : (
-          <IconFlag3 size={16} stroke={1.5} className="shrink-0 text-text-muted" />
-        )}
-        <span className="min-w-0 truncate text-body-2 font-medium">
-          {m.n} · {m.title}
-        </span>
-        {now && <Chip type="brand" label="Now" />}
-        <MetaText tone="muted">
-          {done}/{m.issues.length}
-        </MetaText>
-        {!finished && (
-          <span className="ml-auto flex">
-            <IconButton tooltip="New issue in this milestone" onClick={() => undefined}>
-              <IconPlus size={16} stroke={1.5} />
-            </IconButton>
-          </span>
-        )}
-      </h3>
+      <div className="flex h-9 items-center rounded-md bg-bg-surface px-1">
+        <SectionHeader
+          title={`${m.n} · ${m.title}`}
+          icon={finished ? <IconCircleCheck size={16} stroke={1.5} className="text-success-default" /> : <IconFlag3 size={16} stroke={1.5} />}
+          chevron
+          hover="none"
+          isExpanded={open}
+          onToggle={() => setOpen((o) => !o)}
+          trailing={
+            <span className={cn("flex items-center gap-2", !finished && "mr-2")}>
+              {now && <Chip type="brand" label="Building now" />}
+              <ProgressRing done={done} total={m.issues.length} />
+            </span>
+          }
+          actions={finished ? undefined : [{ icon: <IconPlus size={16} stroke={1.5} />, tooltip: "New issue in this milestone", onClick: noop }]}
+          showActions="always"
+          className="min-w-0 flex-1"
+        />
+      </div>
       {open &&
         m.issues.map((i) => {
           // An issue accepted from Scope to decide is the newest: opened today.
@@ -281,19 +292,20 @@ function MilestoneGroup({ m, now = false }: { m: Milestone; now?: boolean }) {
   );
 }
 
-/** Finished milestones at the foot of the list, folded into one line, as Linear's "4 more completed". */
+/**
+ * Finished milestones at the foot of the list, folded into one line, as Linear's "4 more completed": a milestone's bar
+ * without its fill (the redesign, Katerina, 29 Nov), the same height and type, the chevron alone on the issue keys' edge,
+ * the fill only under the pointer; shut until opened.
+ */
 function Completed({ milestones }: { milestones: Milestone[] }) {
   const [open, setOpen] = useState(false);
   return (
-    <>
-      {/* Its words on the issue keys' edge (Katerina, 29 Nov, second look, 7). */}
-      <span className="flex pl-1">
-        <Button variant="muted" size="small" onClick={() => setOpen((o) => !o)}>
-          {open ? "Hide completed" : `${milestones.length} more completed`}
-        </Button>
-      </span>
+    <section className="flex flex-col gap-3" aria-label="Completed milestones">
+      <div className="flex h-9 items-center rounded-md px-1 transition-colors hover:bg-bg-surface">
+        <SectionHeader title={`${milestones.length} completed`} chevron hover="none" isExpanded={open} onToggle={() => setOpen((o) => !o)} className="min-w-0 flex-1" />
+      </div>
       {open && milestones.map((m) => <MilestoneGroup key={m.n} m={m} />)}
-    </>
+    </section>
   );
 }
 
@@ -510,6 +522,12 @@ const said = (v: string) =>
           ? "This milestone"
           : `Milestone ${v.slice(1)}`;
 
+/** Where an answered line went, as its toast says it: the other project by name, else the place. */
+export const placedSaid = (id: string, to: string) => {
+  const line = TRIAGE.find((t) => t.id === id);
+  return to === "project" && line?.rec?.project ? line.rec.project : said(to);
+};
+
 const STEP: Record<Found["step"], string> = { review: "reviewing", kickoff: "kicking off", build: "building" };
 const issueOf = (ref: string) => MILESTONES.flatMap((m) => m.issues).find((i) => i.ref === ref);
 
@@ -590,29 +608,72 @@ const Answer = ({ line, onPlace }: { line: Line; onPlace: (to: string) => void }
 );
 
 /**
- * One line to decide, its columns as an issue row's: first the issue it was found in (↪ TOPI-9, at the ref's width),
- * then its title, where Claude would put it, and Accept / ✕. A click opens it beside the list.
+ * Where a line came from, for its row's first column (Miky, 18 Nov: "↪ TOPI-9", as a reply points back at what it
+ * answers): the issue it was found in, or a filed issue's other project by name, in the issue key's mono; a marked To-do
+ * says Chat or Doc. Its icon goes in the status's place: ↪, or the To-do's own. Hover says the rest. None for an issue
+ * filed straight into this project.
+ */
+function sourceOf(line: Line): { label: string; icon: ReactNode; tooltip: string } | undefined {
+  const f = line.found;
+  const corner = <IconCornerDownRight size={16} stroke={1.5} className="text-text-muted" />;
+  if (line.filed)
+    return line.filed.from
+      ? { label: line.filed.from.replace(/^[^:]+:\s*/, ""), icon: corner, tooltip: `Moved from ${line.filed.from} · ${line.filed.as} filed by ${line.filed.by} · ${line.at}` }
+      : undefined;
+  if (line.marked)
+    return {
+      label: line.marked.in === "chat" ? "Chat" : "Doc",
+      icon: <span className="flex" style={wordTone("To-do")}>{wordIcon("To-do", 16)}</span>,
+      tooltip: `Marked as a To-do by ${line.marked.by} in ${line.marked.place} · ${line.at}`,
+    };
+  return f ? { label: f.ref, icon: corner, tooltip: `Found while ${STEP[f.step]} ${f.ref}: ${issueOf(f.ref)?.title ?? ""} · ${line.at}` } : undefined;
+}
+
+/**
+ * One line to decide, compact, in an issue row's columns so the two lists read as one (the redesign, Katerina, 29 Nov:
+ * "the titles should be aligned"): where it came from in the key's column, its icon in the status's place, its title on
+ * the issue titles' edge (a filed issue's own key after it); then Claude's pick as a chip, Accept (primary: "it's also
+ * ok the accept button to be primary") and ✕ for Not doing. A press anywhere else on it opens it beside the list.
  */
 function ScopeRow({ line, selected, onOpen, onPlace }: { line: Line; selected: boolean; onOpen: () => void; onPlace: (to: string) => void }) {
+  const source = sourceOf(line);
   return (
-    <div className={cn("relative flex h-9 min-w-0 items-center gap-3 rounded-md px-3 transition-colors hover:bg-bg-hover", selected && "bg-bg-selected")}>
-      {/* As wide as an issue row's key and status, so the titles share the issue titles' column (second look, 7). */}
-      <span className="flex w-[102px] shrink-0 overflow-hidden pr-2">
-        <FoundIn line={line} />
+    <li className={cn("relative flex h-9 min-w-0 items-center gap-3 rounded-md px-3 transition-colors hover:bg-bg-hover", selected && "bg-bg-selected")}>
+      {/* The key's column: an issue row's 80px, 8px of it kept clear. */}
+      <span className="flex w-20 shrink-0 pr-2">
+        {source && (
+          <WithTooltip label={source.tooltip} wrapperClassName="flex min-w-0 max-w-full">
+            {/* @estiva-escape(no-copied-look): B5 (Katerina, 24 September: record only): an issue's ref in the mono caption style Breadcrumb's id also uses; IssueRow's own, here for where a line came from (Katerina, 29 Nov: "in mono like we do with issue id") */}
+            <span className="relative min-w-0 truncate font-mono text-caption text-text-muted">{source.label}</span>
+          </WithTooltip>
+        )}
       </span>
-      {/* Every title on one edge (third look, 27): a filed issue's own key after its title, small and muted. */}
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        {/* The status's place: 16px, so the title starts where an issue's does. */}
+        <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+          {source?.icon}
+        </span>
         <Link href="#" variant="plain" truncate cover onClick={(e) => (e.preventDefault(), onOpen())}>
-          {line.title}
+          <span className="text-text-primary">{line.title}</span>
         </Link>
         <NewDot on={line.isNew} />
         <Key line={line} />
       </span>
-      <RecChip line={line} />
-      <span className="relative flex">
-        <Answer line={line} onPlace={onPlace} />
+      <span className="relative flex shrink-0 items-center gap-1">
+        {/* Claude's pick, to read, not to choose (Miky, 18 Nov); another place is in the panel. */}
+        {line.rec && (
+          <span className="mr-2 flex">
+            <RecChip line={line} />
+          </span>
+        )}
+        <Button size="small" variant="primary" onClick={() => onPlace(line.rec?.to ?? "later")}>
+          Accept
+        </Button>
+        <IconButton tooltip="Not doing" aria-label="Not doing" onClick={() => onPlace("not")}>
+          <IconX size={16} stroke={1.5} />
+        </IconButton>
       </span>
-    </div>
+    </li>
   );
 }
 
@@ -624,12 +685,12 @@ function ScopeToDecide({ lines, openId, onOpen, onPlace }: { lines: Line[]; open
   if (!lines.length) return null;
   return (
     <section className="flex flex-col gap-2" aria-label="Scope to decide">
-      <EdgeHeader title="Scope to decide" count={lines.length} />
-      <div className="flex flex-col gap-px">
+      <EdgeHeader title="Scope to decide" count={lines.length} hover="none" />
+      <ul aria-label="Scope to decide" className="flex flex-col gap-px">
         {lines.map((l) => (
           <ScopeRow key={l.id} line={l} selected={l.id === openId} onOpen={() => onOpen(l.id)} onPlace={(to) => onPlace(l.id, to)} />
         ))}
-      </div>
+      </ul>
     </section>
   );
 }
@@ -674,85 +735,96 @@ export function ScopeBoxes({ placed, openId, onOpen, onPlace }: { placed: Record
 }
 
 /**
+ * The decision's box in the panel, as the redesign's notice draws it (Katerina, 29 Nov): the inset card, its icon, the
+ * place in body-2-strong, why under it 4px down, then every answer on one row under the words.
+ */
+function ScopeNotice({ icon, title, line, children }: { icon: ReactNode; title: string; line?: ReactNode; children?: ReactNode }) {
+  return (
+    <Card fill="inset" className="flex items-start gap-3 px-4 py-3">
+      <span className="mt-0.5 flex shrink-0 text-text-secondary">{icon}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-body-2-strong text-text-primary">{title}</span>
+        {line && <span className="text-caption text-text-secondary">{line}</span>}
+        {children && <span className="flex flex-wrap items-center gap-1 pt-2">{children}</span>}
+      </span>
+    </Card>
+  );
+}
+
+/**
  * A line to decide, opened beside the list (Miky, 18 Nov: "clickable so in the right sidebar you can see details"):
- * what was seen, where it was found (the issue, its PR and AI session, when), then the recommendation and why, with
- * Accept, or another place.
+ * what was seen, then the recommendation and why, with every answer, then where it was found.
  *
- * Laid out as the item panel is (Katerina, 29 Nov: "this side panel wasn't fixed as it should"): the kit's Panel at the
- * column's 384px with its title as Ship's other panels have it; 16px in and 24px between parts; the title at h4 over one
- * quiet line of where it came from; its words; the recommendation as the one notice look with Accept / ✕ on its title's
- * line, and Put elsewhere as the small picker under it; then Details as the kit's Property rows. Jan's words kept.
+ * As the redesign lays it out (Katerina, 29 Nov: "the new side panel for this scope to decide"): the kit's Panel at the
+ * column's 384px; the title at h4 and what was seen under it, no byline (Details says where it came from, once); the
+ * decision as one notice holding every answer: Claude's pick and why, Accept, ✕ and Put elsewhere; then Details as the
+ * kit's Property rows, on the text's edge: the issue it was found in by its key and title, its AI session and PR as the
+ * rows' chips. Jan's words kept.
  */
 export function ScopePanel({ id, onPlace, onClose }: { id: string; onPlace: (to: string) => void; onClose: () => void }) {
   const l = TRIAGE.find((t) => t.id === id);
   if (!l) return null;
   const f = l.found;
   const issue = f && issueOf(f.ref);
-  // Where it came from, in one quiet line under the title, as an item's byline.
-  const byline = l.marked
-    ? `${l.marked.by} marked it as a To-do in ${l.marked.place} · ${l.at}`
-    : l.filed
-      ? `${l.filed.as} filed by ${l.filed.by} · ${l.at}`
-      : f
-        ? `Found while ${STEP[f.step]} ${f.ref} · ${l.at}`
-        : `From ${l.from} · ${l.at}`;
   return (
     <div className="flex w-96 min-h-0 shrink-0 flex-col border-l border-border-default" data-item-panel>
       <Panel
         className="min-h-0 flex-1"
         title="Scope to decide"
         actions={
-          <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
+          <IconButton tooltip="Close" aria-label="Close" onClick={onClose}>
             <IconX size={16} stroke={1.5} />
           </IconButton>
         }
       >
         <div className="relative">
-          <div className="flex flex-col gap-6 px-4 pb-6 pt-4">
-            {/* What it is: the title, where it came from, its words. */}
+          <div key={l.id} className="flex flex-col gap-6 px-4 pb-6 pt-4">
+            {/* What it is: the title, what was seen. Where it came from is in Details, said once. */}
             <div className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <span className="text-h4 text-text-primary">{l.title}</span>
-                <span className="min-w-0">
-                  <Quiet>{byline}</Quiet>
-                </span>
-              </div>
+              <span className="text-h4 text-text-primary">{l.title}</span>
               {l.detail && <span className="text-body-2 text-text-secondary">{l.detail}</span>}
             </div>
-            {/* Where Claude would put it and why: the one notice look, Accept / ✕ on its title's line; another place under it. */}
+            {/* The decision, every answer in one place. Answered, the line leaves the list and its panel closes. */}
             {l.rec && (
-              <div className="flex flex-col gap-2">
-                <HighlightNotice
-                  icon={<IconArrowRight size={16} stroke={1.5} />}
-                  title={recSaid(l.rec)}
-                  action={<AcceptReject label="Accept" onAnswer={(yes) => onPlace(yes ? (l.rec?.to ?? "later") : "not")} />}
-                >
-                  <span className="text-caption text-text-muted">{l.rec.why}</span>
-                  {/* ✕ on someone's issue cancels it, so it says so before you press it. */}
-                  {l.filed && <span className="text-caption text-text-muted">{`✕ cancels ${l.filed.by}’s issue and tells ${l.filed.by} why.`}</span>}
-                </HighlightNotice>
-                <span className="flex">
+              <ScopeNotice
+                icon={<IconArrowRight size={16} stroke={1.5} />}
+                title={recSaid(l.rec)}
+                // ✕ on someone's issue cancels it, so it says so before you press it.
+                line={l.filed ? `${l.rec.why} ✕ cancels ${l.filed.by}’s issue and tells ${l.filed.by} why.` : l.rec.why}
+              >
+                <Button size="small" variant="primary" onClick={() => onPlace(l.rec?.to ?? "later")}>
+                  Accept
+                </Button>
+                <IconButton tooltip="Not doing" aria-label="Not doing" onClick={() => onPlace("not")}>
+                  <IconX size={16} stroke={1.5} />
+                </IconButton>
+                <span className="ml-auto flex">
                   <Select size="small" fill="wash" className="w-auto" ariaLabel="Put elsewhere" placeholder="Put elsewhere…" value="" onChange={(v) => onPlace(v)} options={PUT_IN} />
                 </span>
-              </div>
+              </ScopeNotice>
             )}
-            {/* Where it was found or who filed it, as the item panel's Details: the kit's Property rows. */}
             {(f || l.filed || l.marked) && (
               <PanelSection title="Details">
-                <div className="flex flex-col gap-2">
-                  {f && (
+                <div className="flex flex-col gap-2.5">
+                  {f && issue && (
                     <Property label="Found in" className="items-start">
-                      <span className="flex min-w-0 flex-col gap-1.5 text-caption">
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <MetaText tone="muted">{f.ref}</MetaText>
-                          <Link href="#" variant="quiet" truncate onClick={stay}>
-                            {issue?.title}
-                          </Link>
-                        </span>
-                        {(f.pr || f.session) && (
+                      <span className="flex min-w-0 flex-col gap-2 text-caption">
+                        {/* The issue by its key and title (Katerina, 29 Nov: no status icon; 12px between the two, as an issue row's). */}
+                        <Link href="#" variant="quiet" onClick={stay} className="flex min-w-0 items-center gap-3">
+                          {/* @estiva-escape(no-copied-look): B5 (Katerina, 24 September: record only): an issue's ref in the mono caption style Breadcrumb's id also uses, as IssueRow draws it */}
+                          <span className="shrink-0 font-mono text-caption text-text-muted">{f.ref}</span>
+                          <span className="min-w-0 truncate">{issue.title}</span>
+                        </Link>
+                        {(f.session || f.pr) && (
                           <span className="flex flex-wrap items-center gap-1.5">
-                            {f.session && <Chip href="#" onClick={stay} label={f.session} leadingIcon={<IconTerminal2 size={12} stroke={1.5} />} />}
-                            {f.pr && <Chip href="#" onClick={stay} label={f.pr} leadingIcon={<IconGitPullRequest size={12} stroke={1.5} />} />}
+                            {f.session && (
+                              <SessionChip
+                                name={f.session}
+                                waitsOnYou={issue.session?.name === f.session && issue.session.waitsOnYou}
+                                last={issue.session?.name === f.session ? issue.session.last : undefined}
+                              />
+                            )}
+                            {f.pr && <PrChip name={f.pr} stage={issue.pr?.name === f.pr ? issue.pr.stage : "Open"} />}
                           </span>
                         )}
                       </span>
@@ -761,13 +833,13 @@ export function ScopePanel({ id, onPlace, onClose }: { id: string; onPlace: (to:
                   {l.filed && (
                     <>
                       <Property label="Filed by">
-                        {/* The kit's Person takes the size around it: the caption, as every value in Details. */}
                         <span className="text-caption text-text-primary">
                           <Person size={16} name={l.filed.by} />
                         </span>
                       </Property>
                       <Property label="Its key">
-                        <MetaText tone="muted">{l.filed.ref}</MetaText>
+                        {/* @estiva-escape(no-copied-look): B5 (Katerina, 24 September: record only): an issue's ref in the mono caption style Breadcrumb's id also uses, as IssueRow draws it */}
+                        <span className="font-mono text-caption text-text-muted">{l.filed.ref}</span>
                       </Property>
                       {l.filed.from && (
                         <Property label="Moved from" className="items-start">
@@ -808,7 +880,7 @@ function Lines({
           {lines.map((l) => (
             <li
               key={l.id}
-              className="flex flex-col border-b border-border-subtle px-4 py-2 last:border-b-0"
+              className="flex flex-col gap-1 border-b border-border-subtle px-4 py-2 last:border-b-0"
             >
               <span
                 className={cn(
@@ -874,8 +946,8 @@ export function BuildPlan({ placed, openId, onOpen, onPlace }: { placed: Record<
       <ScopeToDecide lines={left} openId={openId} onOpen={onOpen} onPlace={onPlace} />
       {/* Out of scope (Miky, 17 Nov): the scoping decisions, Later and Not doing as tabs over one list. */}
       <section className="flex flex-col gap-2" aria-label="Out of scope">
-        <EdgeHeader title="Out of scope" />
-        <div className="flex min-h-8 items-center px-1">
+        <EdgeHeader title="Out of scope" hover="none" />
+        <div className="flex min-h-8 items-center">
           <Tabs
             size="small"
             tabs={[

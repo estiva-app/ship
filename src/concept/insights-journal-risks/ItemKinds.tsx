@@ -4,8 +4,8 @@
  * customer quote, a risk's severity, a question's options and phase, a blocker's wait. Copied unchanged into Leaf.
  */
 import { useState } from 'react'
-import { IconAlertSquareRoundedFilled, IconCircleCheckFilled, IconAntennaBars3, IconAntennaBars4, IconAntennaBars5, IconTrendingDown, IconTrendingUp } from '@tabler/icons-react'
-import { AvatarGroup, Card, Field, FormDialog, Textarea, WithTooltip, cn } from '@estiva-app/ui'
+import { IconAlertSquareRoundedFilled, IconAntennaBars3, IconAntennaBars4, IconAntennaBars5, IconTrendingDown, IconTrendingUp } from '@tabler/icons-react'
+import { AvatarGroup, Card, Field, FormDialog, MetaText, Textarea, WithTooltip, cn } from '@estiva-app/ui'
 import { Quiet } from './PanelParts'
 import type { Item, Severity, Visual } from './fixtures'
 
@@ -175,40 +175,62 @@ export function QuestionOptions({ options, full = false }: { options: NonNullabl
 }
 
 /**
+ * An option's letter as a small tile, as the redesign draws it (Katerina, 29 Nov): the picked one filled in the accent,
+ * the rest quiet. A product mark nothing in the kit draws.
+ */
+function LetterTile({ index, strong = false }: { index: number; strong?: boolean }) {
+  return (
+    <span
+      className={cn('mt-px flex size-5 shrink-0 items-center justify-center rounded text-chip', strong ? 'bg-accent-primary text-text-inverse' : 'bg-bg-hover text-text-secondary')}
+      aria-hidden
+    >
+      {'ABCDEF'[index]}
+    </span>
+  )
+}
+
+/**
  * Decide (Miky, 16 Nov: draw what happens after Decide): the kit's FormDialog, as Resolve is. Pick an option, the one
  * leant towards already picked, and say why if the gist does not; Decide writes the Decision into the Journal with
  * the options not chosen, and resolves the question.
+ *
+ * As the redesign draws it (Katerina, 29 Nov): titled "Make a decision"; the question at body-1; each option a card you
+ * press (the kit has no radio group yet), its letter a tile filled when picked, Leaning quiet beside its name, its gist
+ * under it 4px down; Why as the kit's Field, "(optional)" in its label and what happens to it as the note under it.
  */
 export function DecideDialog({ item, onDecide, onClose }: { item: Item; onDecide: (choice: number, why: string) => void; onClose: () => void }) {
   const options = item.options ?? []
   const [choice, setChoice] = useState(Math.max(0, options.findIndex((o) => o.lean)))
   const [why, setWhy] = useState('')
+  const picked = options[choice]
   const letters = 'ABCDEF'
   return (
-    <FormDialog title="Decide" submitLabel="Decide" submitVariant="resolve" onSubmit={() => onDecide(choice, why)} onClose={onClose}>
-      <span className="text-body-2 font-medium text-text-primary">{item.title}</span>
-      {/* New here: the kit has no radio group yet, so each option is a card you press, the picked one selected. */}
-      <div className="flex flex-col gap-2" aria-label="Options">
-        {options.map((o, n) => (
-          <Card key={o.label} fill="surface" hover="hairline" selected={n === choice} onPress={() => setChoice(n)} aria-label={`${letters[n]}: ${o.label}${n === choice ? ', chosen' : ''}`} className="flex gap-2 px-3 py-2">
-            <span className="w-4 shrink-0 text-body-2 font-medium text-text-muted">{letters[n]}</span>
-            <span className="flex min-w-0 flex-1 flex-col text-body-2">
-              <span className="flex items-center gap-2 font-medium text-text-primary">
-                {o.label}
-                {o.lean && <span className="text-caption text-accent-primary">Leaning</span>}
+    <FormDialog title="Make a decision" submitLabel="Decide" submitVariant="resolve" ready={!!picked} onSubmit={() => onDecide(choice, why)} onClose={onClose}>
+      <div className="flex flex-col gap-4">
+        <span className="text-body-1 font-medium text-text-primary">{item.title}</span>
+        <div className="flex flex-col gap-2" aria-label="Options">
+          {options.map((o, n) => (
+            <Card key={o.label} fill="surface" hover="hairline" selected={n === choice} onPress={() => setChoice(n)} aria-label={`${letters[n]}: ${o.label}${n === choice ? ', chosen' : ''}`} className="flex items-start gap-3 px-3 py-2.5">
+              <LetterTile index={n} strong={n === choice} />
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="flex items-center gap-2 text-body-2-strong text-text-primary">
+                  {o.label}
+                  {o.lean && <MetaText tone="secondary">Leaning</MetaText>}
+                </span>
+                <span className="text-caption text-text-secondary">{o.gist}</span>
               </span>
-              <span className="text-text-secondary">{o.gist}</span>
-            </span>
-            {n === choice && <IconCircleCheckFilled size={18} className="shrink-0 text-accent-primary" />}
-          </Card>
-        ))}
+            </Card>
+          ))}
+        </div>
+        <Field label="Why (optional)" helper="Goes into the Journal with the Decision.">
+          <Textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="In a sentence" />
+        </Field>
+        {picked && (
+          <span className="text-caption text-text-muted">
+            Writes “{picked.decision ?? picked.label}” into the Journal, decided by {item.decider?.name ?? 'you'}, with the {options.length - 1 === 1 ? 'option' : 'options'} not chosen. The question is resolved.
+          </span>
+        )}
       </div>
-      <Field label="Why" helper="Optional. Goes into the Journal with the Decision.">
-        <Textarea rows={2} value={why} onChange={(e) => setWhy(e.target.value)} placeholder={options[choice]?.gist} />
-      </Field>
-      <span className="text-caption text-text-muted">
-        Writes “{options[choice]?.decision ?? options[choice]?.label}” into the Journal, decided by {item.decider?.name ?? 'you'}, with the {options.length - 1 === 1 ? 'option' : 'options'} not chosen. The question is resolved.
-      </span>
     </FormDialog>
   )
 }

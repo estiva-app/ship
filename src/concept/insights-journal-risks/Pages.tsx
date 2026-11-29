@@ -28,17 +28,17 @@ import { workItems } from '@/components/workItems'
 import { useSideColumn } from '@/pages/sideColumn'
 import { ISSUE_STATUSES, hrefFor } from '@/fixtures/issues'
 import { PROJECT_STATUSES } from '@/fixtures/projects'
-import { MarkAsRows, MarkedNotice, TYPE_META, TYPE_OF, blockLineCss, markedBlockAt, useMarkHover, wordIcon, type ItemType, type MarkWord, type Status } from './MarkAs'
-import { Answered, ENDED, FilterRow, ItemTimeline, ListStateView, ShowWhere, filterItems, type ListState } from './ItemParts'
+import { MarkAsRows, MarkedNotice, TYPE_META, TYPE_OF, blockLineCss, markedBlockAt, useMarkHover, wordIcon, wordTone, type ItemType, type MarkWord, type Status } from './MarkAs'
+import { Answered, ENDED, FilterRow, ItemTimeline, JournalTimeline, ListStateView, ShowWhere, filterItems, type ListState } from './ItemParts'
 import { ELSEWHERE, INITIATIVES, initiativesOf } from './lens'
 import { CONCEPT_ACTIVITY, CONCEPT_HISTORY, CONCEPT_PEOPLE, MEMBERS, ShipHeader } from './ShipParts'
 import { ItemFields, ItemPanel, commentsOn } from './ItemPanel'
 import { ItemContent } from './ItemDetail'
 import { InsightGrid, NewlySuggested, RiskDashboard } from './ShipLists'
-import { BuildPlan, ScopeBoxes, ScopePanel, planRows } from './BuildPlan'
+import { BuildPlan, ScopeBoxes, ScopePanel, placedSaid, planRows } from './BuildPlan'
 import { JournalBox } from './JournalBox'
 import { AgentClaim, SESSIONS_WAITING, SessionsTab } from './Agents'
-import { SeverityMark, waited } from './ItemKinds'
+import { DecideDialog, waited } from './ItemKinds'
 import { CommentsColumn, type StoryComment } from './CommentsColumn'
 import { HAND_TYPED, ITEMS, KATERINA, MIKY, PROJECT, TEAM, decide, type Item } from './fixtures'
 
@@ -111,23 +111,29 @@ function NeedsYou({ all, me, onTab, onOpen, onDecide, openId }: { all: Item[]; m
   // and agents weigh a Proposed one lower than an accepted or discussed one; loops sort and consolidate the rest.
   const n = rows.length
   return (
-    <section aria-label="Needs you" className="flex flex-col gap-3">
+    // As the redesign has it (Katerina, 29 Nov): the heading 4px over its box, on the title's and the paragraphs' line;
+    // 32px between the box and the description, a section's break; each row's title 4px over its line. The box keeps
+    // the yellow outline while a blocker waits on you (Katerina, 29 Nov: "just keep the yellow outline").
+    <section aria-label="Needs you" className="mb-3 flex flex-col gap-1">
       {/* The count is the rows below it (review, 17 Nov); the tabs' dots already say what is new. */}
-      <EdgeHeader title="Needs you" count={n} />
+      <EdgeHeader title="Needs you" count={n} hover="none" />
       {n === 0 ? (
         <MetaText tone="muted">Nothing waits for you.</MetaText>
       ) : (
-        <Card fill="none" clip attention={blocking.length ? 'warning' : undefined}>
+        <Card fill="surface" clip attention={blocking.length ? 'warning' : undefined}>
           <ul aria-label="Needs you">
             {rows.map(({ item, why, action }) => (
               // The open row lit with the selected fill, as the open card is on Insights (third look, 13).
               <li key={item.id} className={cn('relative flex items-center gap-3 border-b border-border-subtle px-4 py-2.5 last:border-b-0', item.id === openId && 'bg-bg-selected')}>
-                <span className={item.word === 'Blocker' ? 'flex text-error-default' : 'flex'}>{item.word === 'Blocker' ? wordIcon('Blocker', 16) : <SeverityMark severity={item.severity} />}</span>
-                <span className="flex min-w-0 flex-1 flex-col">
+                {/* Each row its word's own icon in its colour: the Blocker's, the Question's. */}
+                <span className="flex shrink-0" style={wordTone(item.word)}>
+                  {wordIcon(item.word, 16)}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <Link href="#" variant="quiet" truncate cover onClick={(e) => (e.preventDefault(), onOpen(item))}>
-                    {item.title}
+                    <span className="text-text-primary">{item.title}</span>
                   </Link>
-                  <MetaText tone="muted">{why}</MetaText>
+                  <span className="truncate text-caption text-text-muted">{why}</span>
                 </span>
                 <span className="relative shrink-0">
                   <Button variant={action === 'Decide' ? 'primary' : 'outlined'} size="small" onClick={() => (action === 'Decide' ? onDecide(item) : onOpen(item))}>
@@ -172,14 +178,14 @@ function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deci
   // What is suggested and not yet added sits in one section above Insights' and Risks' own lists. The Journal is a
   // log for looking back, with no action in it (Miky, 17 Nov): a suggested entry sits in its place in the log.
   const log = type === 'journal'
-  // Insights' filter row stands at the top of the tab and filters both sections, so what it counts is what it filters
-  // (third look, 15); the Journal's stays under its writing box.
-  const top = type === 'insight'
-  const suggested = log ? [] : filterItems(items.filter((i) => i.status === 'proposed'), top ? filter : 'all')
-  const shown = filterItems(log ? items : items.filter((i) => i.status !== 'proposed'), filter)
+  // Jan's order (Katerina, 29 Nov: "make sure we follow Jan's"): Newly suggested first, then the filter row over the
+  // list it filters; the Journal's under its writing box. The row counts only what it filters (third look, 15).
+  const suggested = log ? [] : items.filter((i) => i.status === 'proposed')
+  const listed = log ? items : items.filter((i) => i.status !== 'proposed')
+  const shown = filterItems(listed, filter)
   const filters = type !== 'risk' && (
     <div className="flex items-center justify-between gap-3">
-      <FilterRow type={type} value={filter} onChange={setFilter} items={items} />
+      <FilterRow type={type} value={filter} onChange={setFilter} items={listed} />
       {/* A subtle + to add an insight by hand, beside the filters (Miky, 16 Nov). */}
       {!log && (
         <IconButton variant="muted" tooltip="Add an insight" aria-label="Add an insight" onClick={noop}>
@@ -188,14 +194,13 @@ function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deci
       )}
     </div>
   )
-  const nothing = top && filter !== 'all' && !suggested.length && !shown.length
+  const nothing = type === 'insight' && filter !== 'all' && !shown.length
   return (
     <Answered.Provider value={answer}>
       {/* The Journal reads at the reading width, its box with it (Miky, 17 Nov: the box was "super wide"). 32px between the
           tab's sections (Katerina, 29 Nov, second look, 12); its own list keeps 24px inside. 24px under the tabs, not 16
           (Katerina, 29 Nov: the writing box "should have more spacing" from the tabs). */}
       <div className={cn('flex w-full flex-col gap-8 pt-2', log && 'mx-auto max-w-3xl')}>
-        {top && state === 'ready' && filters}
         <NewlySuggested items={suggested} onOpen={onOpen} openId={openId} me={me} />
         <div className="flex flex-col gap-6">
           {/* The Journal is written in a box at its top, not behind a + (Miky, 17 Nov); empty, it is how the first entry is
@@ -203,10 +208,10 @@ function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deci
           {log && (state === 'ready' || state === 'empty') && <JournalBox onAdd={(i) => setTyped((t) => [i, ...t])} />}
           <ListStateView state={typed.length && state === 'empty' ? 'ready' : state} type={type}>
             {/* Risks are a dashboard of three sections, so no filter row (Miky, 16 Nov). */}
-            {!top && filters}
+            {filters}
             {nothing && <EmptyState scope="section" message={`No ${filter} insights.`} />}
             {type === 'insight' && <InsightGrid items={shown} onOpen={onOpen} openId={openId} me={me} />}
-            {type === 'journal' && <ItemTimeline items={state === 'empty' ? typed : shown} onOpen={onOpen} openId={openId} me={me} label="Journal" />}
+            {type === 'journal' && <JournalTimeline items={state === 'empty' ? typed : shown} onOpen={onOpen} openId={openId} me={me} />}
             {type === 'risk' && <RiskDashboard items={shown} onOpen={onOpen} openId={openId} me={me} onDecide={onDecide} deciding={deciding} />}
           </ListStateView>
         </div>
@@ -252,16 +257,41 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
   // A line to decide opens beside the List; where each was placed is kept here, so the List and the panel agree.
   const [placed, setPlaced] = useState<Record<string, string>>({})
   const [scopeId, setScopeId] = useState<string>()
+  const { showToast } = useToast()
   // Accept, ✕ or another place, from a row, a box or the panel: the line leaves Scope to decide, and its panel closes.
-  const place = (id: string, to: string) => (setPlaced((p) => ({ ...p, [id]: to })), setScopeId((o) => (o === id ? undefined : o)))
+  // The toast says where it went, with Undo, as every answer here does (the redesign, Katerina, 29 Nov).
+  const place = (id: string, to: string) => {
+    setPlaced((p) => ({ ...p, [id]: to }))
+    setScopeId((o) => (o === id ? undefined : o))
+    showToast({
+      label: to === 'not' ? 'Not doing' : `Put in ${placedSaid(id, to)}`,
+      type: to === 'not' ? 'neutral' : 'success',
+      actionLabel: 'Undo',
+      onAction: () => setPlaced((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== id))),
+    })
+  }
   // Decide changes the lists in place: the question resolves, its Decision joins the Journal (Miky, 16 Nov).
   const [all, setAll] = useState<Item[]>(() => (decided ? decide(ITEMS, decided, Math.max(0, ITEMS.find((i) => i.id === decided)?.options?.findIndex((o) => o.lean) ?? 0)) : ITEMS))
   const [open, setOpen] = useState<Item | undefined>(all.find((i) => i.id === open0))
   const [decidingId, setDecidingId] = useState(deciding)
+  // A question whose Decide was pressed in Needs you: the dialog on its own over the Overview (the redesign).
+  const [asking, setAsking] = useState<Item>()
+  // Decided: the page stays on its tab (Katerina, 29 Nov: no jump away), the toast says where it went, the Journal one
+  // press away (the redesign).
+  const sayDecided = () => showToast({ label: 'Decided · in the Journal', type: 'success', actionLabel: 'Open Journal', onAction: () => goTab('journal') })
   const onDecide = (q: Item, choice: number, why: string) => {
     const next = decide(all, q.id, choice, why)
     setAll(next)
     setOpen((o) => (o ? next.find((i) => i.id === o.id) : o))
+    sayDecided()
+  }
+  // From the Overview the new Decision opens beside it.
+  const onDecideHere = (q: Item, choice: number, why: string) => {
+    const next = decide(all, q.id, choice, why)
+    setAll(next)
+    setAsking(undefined)
+    setOpen(next.find((i) => i.id === `d-${q.id}`))
+    sayDecided()
   }
   const onOpenItem = (i: Item) => setOpen((o) => (o?.id === i.id ? undefined : i))
   const side = useSideColumn(side0)
@@ -324,7 +354,7 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
                     // Needs you under the title, above the document, which can stay long (Miky, 17 Nov).
                     <div className="flex flex-col gap-6">
                       <ProjectFields status={status} statuses={PROJECT_STATUSES} onStatusChange={setStatus} lead={lead} people={CONCEPT_PEOPLE} onLeadChange={setLead} done={2} total={7} />
-                      <NeedsYou all={all} me={me} onTab={goTab} onOpen={(i) => setOpen(i)} onDecide={(i) => (setDecidingId(i.id), setOpen(i))} openId={open?.id} />
+                      <NeedsYou all={all} me={me} onTab={goTab} onOpen={(i) => setOpen(i)} onDecide={(i) => setAsking(i)} openId={open?.id} />
                     </div>
                   }
                   title={PROJECT}
@@ -339,16 +369,19 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
               </MarkableBlocks>
             </Centred>
           )}
+          {/* 24px under the tabs, as the other tabs (the redesign, Katerina, 29 Nov). */}
           {tab === 'issues' && (
-            view === 'board' ? (
-              // On the Board, Scope to decide is boxes under the columns (Miky, 18 Nov); on the List, rows.
-              <div className="flex flex-col gap-6">
-                <Board issues={planRows()} statuses={ISSUE_STATUSES} hrefFor={hrefFor} />
-                <ScopeBoxes placed={placed} openId={scopeId} onOpen={(id) => setScopeId((o) => (o === id ? undefined : id))} onPlace={place} />
-              </div>
-            ) : (
-              <BuildPlan placed={placed} openId={scopeId} onOpen={(id) => setScopeId((o) => (o === id ? undefined : id))} onPlace={place} />
-            )
+            <div className="pt-2">
+              {view === 'board' ? (
+                // On the Board, Scope to decide is boxes under the columns (Miky, 18 Nov); on the List, rows.
+                <div className="flex flex-col gap-6">
+                  <Board issues={planRows()} statuses={ISSUE_STATUSES} hrefFor={hrefFor} />
+                  <ScopeBoxes placed={placed} openId={scopeId} onOpen={(id) => setScopeId((o) => (o === id ? undefined : id))} onPlace={place} />
+                </div>
+              ) : (
+                <BuildPlan placed={placed} openId={scopeId} onOpen={(id) => setScopeId((o) => (o === id ? undefined : id))} onPlace={place} />
+              )}
+            </div>
           )}
           {tab === 'insights' && <ItemsTab type="insight" all={all} state={listState} onOpen={onOpenItem} openId={open?.id} me={me} />}
           {tab === 'journal' && <ItemsTab type="journal" all={all} state={listState} onOpen={onOpenItem} openId={open?.id} me={me} />}
@@ -378,6 +411,7 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
           ) : undefined
         }
       />
+      {asking && <DecideDialog item={asking} onDecide={(c, why) => onDecideHere(asking, c, why)} onClose={() => setAsking(undefined)} />}
     </div>
   )
 }
