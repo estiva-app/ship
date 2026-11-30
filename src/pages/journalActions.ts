@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { setJournalStatus, writeJournalEntry, type JournalWrite } from '@/api/journalWrites'
+import { setJournalDecider, setJournalStatus, writeJournalEntry, type JournalWrite } from '@/api/journalWrites'
 import type { JournalEntry, JournalRead } from '@/api/useJournal'
 import type { Say } from './act'
 
@@ -40,10 +40,23 @@ export function useJournalActions(say: Say, reread: () => void, read: JournalRea
     }
     return result
   }
+  const setDecider = async (entry: JournalEntry, decider: string): Promise<JournalWrite> => {
+    hold(entry.address, true)
+    const result = await setJournalDecider(entry, decider)
+    if (result.ok) {
+      written.current.add(entry.address)
+      reread()
+    } else {
+      hold(entry.address, false)
+      say(result.reason, 'error')
+    }
+    return result
+  }
   return {
     answering,
     onAnswer: (entry: JournalEntry, accept: boolean) => void setStatus(entry, accept ? 'accepted' : 'rejected'),
     setStatus,
+    setDecider,
     write: async (args: Parameters<typeof writeJournalEntry>[0]): Promise<JournalWrite> => {
       const result = await writeJournalEntry(args)
       if (result.ok) reread()

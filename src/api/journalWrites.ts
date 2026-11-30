@@ -61,7 +61,33 @@ function changeOf(
 function extraOf(field: string, value: string): string[][] {
   if (field === 'status') return STAGE_OF[value] ? [['stage', 'status', STAGE_OF[value]]] : []
   if (field === 'replacement') return value ? [['o', value]] : []
+  // A person field places who it names (SPEC §11.8): the decider becomes a member of the entry, as an assignee does.
+  if (field === 'decider') return value ? [['p', value]] : []
   return []
+}
+
+/**
+ * Say who decided a Decision (THE-26). The person named becomes a member of the entry by the change's `p`; whoever
+ * it named before stays one until they leave, as with a reassigned issue.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-journal-entrys-decider-becomes-a-member-of-it-as-an-assignee-does.md
+ */
+export async function setJournalDecider(entry: Pick<JournalEntry, 'address' | 'd' | 'team' | 'author'>, decider: string): Promise<JournalWrite> {
+  const query = loadQuery()
+  const at = { kind: HIGHLIGHT_KIND, pubkey: entry.author, d: entry.d }
+  const opened = await openFile(query, at, { text: false }).catch(() => undefined)
+  if (!opened) return { ok: false, reason: 'That entry could not be read just now, so nothing was changed. Reload and try again.' }
+  const current = async (field: string) => (await openFile(query, at, { text: false }))?.fields[field]?.event
+  const written = await writeChange({
+    field: 'decider',
+    value: decider,
+    prev: opened.fields.decider?.id ?? opened.root.id,
+    build: (input) => changeOf(entry, { ...input, field: 'decider' }, extraOf('decider', input.value)),
+    sign,
+    publish,
+    query,
+    current,
+  }).catch((error: unknown) => ({ ok: false as const, refused: String(error instanceof Error ? error.message : error) }))
+  return written.ok ? { ok: true } : { ok: false, reason: refusedOf(written as { ok: boolean; refused?: string }) }
 }
 
 /**

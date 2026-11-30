@@ -51,7 +51,7 @@ vi.mock('./store', () => ({
 }))
 vi.mock('./foreign', () => ({ loadQuery: () => query }))
 
-const { setJournalStatus, writeJournalEntry } = await import('./journalWrites')
+const { setJournalDecider, setJournalStatus, writeJournalEntry } = await import('./journalWrites')
 const { entryOf } = await import('./useJournal')
 
 /** Claude's own call about an issue, filed in the issue's team, as the agent records it: Proposed, nobody's status yet. */
@@ -86,6 +86,28 @@ describe('answering an entry that waits', () => {
     await setJournalStatus(entryFor(), 'accepted')
     expect(mine()[0].tags).toContainEqual(['stage', 'status', 'accepted'])
     expect(readBack()).toMatchObject({ status: 'accepted', statusBy: ME })
+  })
+})
+
+describe('correcting who decided (THE-26)', () => {
+  it('one change sets the decider and names them in p, so they become a member of the entry', async () => {
+    expect(await setJournalDecider(entryFor(), CLAUDE)).toEqual({ ok: true })
+    const [change] = mine()
+    expect(change.kind).toBe(1851)
+    expect(tag(change, 'h')).toBe(ISSUE_TEAM)
+    expect(tag(change, 'K')).toBe('osnova.highlight')
+    expect(tag(change, 'field')).toBe('decider')
+    expect(tag(change, 'value')).toBe(CLAUDE)
+    expect(change.tags).toContainEqual(['p', CLAUDE])
+    expect(readBack()).toMatchObject({ decider: CLAUDE })
+  })
+
+  it('a refused write says so in words and leaves the decider as it was', async () => {
+    refuse = 'restricted: not a member'
+    const result = await setJournalDecider(entryFor(), CLAUDE)
+    refuse = undefined
+    expect(result).toEqual({ ok: false, reason: 'You can’t write in this team’s Journal.' })
+    expect(mine()).toEqual([])
   })
 })
 

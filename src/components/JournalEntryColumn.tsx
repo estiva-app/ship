@@ -3,7 +3,11 @@ import { IconHourglass, IconNotebook, IconReplace, IconX } from '@tabler/icons-r
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
 import type { ContentFormat } from '@estiva-app/protocol'
-import { Button, Card, IconButton, Link, LinkPickers, MetaText, Panel, ScrollArea, SkeletonList, StatusMark, WithTooltip } from '@estiva-app/ui'
+import { Button, Card, CollapsibleSection, IconButton, Link, LinkPickers, MetaText, Panel, ScrollArea, SkeletonList, StatusMark, WithTooltip, type PickerOption } from '@estiva-app/ui'
+import { History } from '@/components/History'
+import { journalHistory } from '@/components/journalHistory'
+import type { WorkspacePerson } from '@/components/PageFields'
+import { useHistoryFold } from '@/api/useFileChanges'
 import { Select } from '@/components/ui/Select'
 import { AcceptReject, statusLine } from '@/components/JournalList'
 import { linkTo } from '@/router'
@@ -27,7 +31,16 @@ const STATUS: Record<string, { label: string; colour: 'neutral' | 'green' | 'mut
 
 export interface JournalEntryActions {
   setStatus: (entry: JournalEntry, status: string, replacement?: string) => unknown
+  /** Say who decided a Decision (THE-26): the person named becomes a member of it. */
+  setDecider?: (entry: JournalEntry, decider: string) => unknown
   answering?: ReadonlySet<string>
+}
+
+/** Who may be named as a Decision's decider: the workspace's people, and whoever it names now, so the picker shows them. */
+function deciderOptions(entry: JournalEntry, people: readonly WorkspacePerson[], nameOf: (pubkey: string) => string): PickerOption[] {
+  const options: PickerOption[] = people.map((person) => ({ value: person.value, label: person.name, ...(person.picture ? { picture: person.picture } : {}), ...(person.bot ? { bot: true } : {}) }))
+  if (entry.decider && !options.some((o) => o.value === entry.decider)) options.unshift({ value: entry.decider, label: nameOf(entry.decider) })
+  return options
 }
 
 /** A notice at the top of an opened entry, the story's HighlightNotice: what waits on you, or what replaced it. */
@@ -58,14 +71,32 @@ export function EntryStanding({
   hrefOf,
   actions,
   nameOf,
+  people,
 }: {
   entry: JournalEntry
   entries: readonly JournalEntry[]
   hrefOf?: (entry: JournalEntry) => string
   actions?: JournalEntryActions
   nameOf: (pubkey: string) => string
+  /** Who may be named as its decider; absent, the decider is read, not picked. */
+  people?: readonly WorkspacePerson[]
 }) {
   const busy = actions?.answering?.has(entry.address) ?? false
+  // Who decided is corrected where it is read, by anyone who may write here, the person it names included (THE-26).
+  const setDecider = actions?.setDecider
+  const decider =
+    entry.word === 'decision' && setDecider && people
+      ? {
+          owner: {
+            value: entry.decider,
+            options: deciderOptions(entry, people, nameOf),
+            onChange: (value: string) => {
+              if (value && value !== entry.decider) void setDecider(entry, value)
+            },
+          },
+          ownerLabel: 'Decided by',
+        }
+      : {}
   const by = statusLine(entry, nameOf)
   const replacedBy = entry.replacement ? entries.find((e) => e.d === entry.replacement) : undefined
   const replaces = entries.filter((e) => e.replacement === entry.d)
@@ -116,18 +147,24 @@ export function EntryStanding({
           ))}
         </MetaText>
       )}
-      {actions && entry.status !== 'proposed' && (
+      {actions && (entry.status !== 'proposed' || 'owner' in decider) && (
         <span className="flex flex-wrap items-center gap-2">
           <LinkPickers
-            status={{
-              value: entry.status,
-              options: [...SETTABLE, ...(entry.status === 'superseded' || canReplace ? ['superseded'] : [])].map((value) => ({ value, ...STATUS[value]! })),
-              onChange: (value) => {
-                if (value === entry.status) return
-                if (value === 'superseded') setChoosing(true)
-                else void actions.setStatus(entry, value)
-              },
-            }}
+            // While it waits, Accept and ✕ above answer it; who decided is still corrected here.
+            {...(entry.status !== 'proposed'
+              ? {
+                  status: {
+                    value: entry.status,
+                    options: [...SETTABLE, ...(entry.status === 'superseded' || canReplace ? ['superseded'] : [])].map((value) => ({ value, ...STATUS[value]! })),
+                    onChange: (value: string) => {
+                      if (value === entry.status) return
+                      if (value === 'superseded') setChoosing(true)
+                      else void actions.setStatus(entry, value)
+                    },
+                  },
+                }
+              : {})}
+            {...decider}
             {...(busy ? { disabledReason: 'Saving…' } : {})}
           />
           {choosing && canReplace && actions && (
@@ -190,6 +227,7 @@ export function JournalEntryColumn({
   say,
   refresh,
   onClose,
+  people,
 }: {
   entry: JournalEntry
   /** Every entry of the Journal it was opened from: what replaced it, what it replaces, what may replace it. */
@@ -203,8 +241,17 @@ export function JournalEntryColumn({
   say: Say
   refresh: (folders?: string[]) => Promise<void>
   onClose: () => void
+  /** Who may be named as a Decision's decider. */
+  people?: readonly WorkspacePerson[]
 }) {
   const text = useEntryText(entry)
+  // Its History, folded and read only while open, as an issue's (THE-26: a corrected decider shows who corrected it).
+  const historyFold = useHistoryFold(entry.address)
+  const history = historyFold.changes ? journalHistory(historyFold.changes, directory.nameOf, directory.personOf) : []
+  // A change read back (yours or anyone's) re-reads an open History, so the line it adds shows without folding it.
+  const { again } = historyFold
+  const standing = `${entry.status}|${entry.decider ?? ''}|${entry.word ?? ''}|${entry.title}`
+  useEffect(() => again(), [standing, again])
   const conversation = useTopicConversation({ address: entry.address, folder: entry.team, createdAt: entry.createdAt }, state, directory, say, refresh)
   // A highlight is no base kind, so its file marker is its address key (§11.6; `fileIdFormOf` covers the four base kinds).
   useMarkRead([fileContext(entry.address)])
@@ -242,8 +289,11 @@ export function JournalEntryColumn({
               {entry.why ? ` · ${entry.why}` : ''}
             </MetaText>
           </span>
-          <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={directory.nameOf} />
+          <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={directory.nameOf} {...(people ? { people } : {})} />
           {text === undefined ? <SkeletonList rows={2} /> : text ? <ShipRichText value={text.value} format={text.format} nameOf={directory.nameOf} /> : null}
+          <CollapsibleSection title="History" open={historyFold.open} onOpenChange={historyFold.setOpen} pending={historyFold.open && historyFold.changes === undefined} contentClassName="pt-1">
+            <History entries={history} />
+          </CollapsibleSection>
         </ScrollArea>
         <div className="flex min-h-0 flex-1 flex-col border-t border-border-default">
           <ThreadList {...conversation.list} className="min-h-0 flex-1" />

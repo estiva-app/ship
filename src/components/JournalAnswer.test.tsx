@@ -11,7 +11,12 @@ import { ProjectJournal } from './JournalList'
 
 const CLAUDE = 'c'.repeat(64)
 const MIKY = 'd'.repeat(64)
-const names: Record<string, string> = { [CLAUDE]: 'Claude', [MIKY]: 'Miky' }
+const KATERINA = 'e'.repeat(64)
+const names: Record<string, string> = { [CLAUDE]: 'Claude', [MIKY]: 'Miky', [KATERINA]: 'Katerina' }
+const PEOPLE = [
+  { value: MIKY, name: 'Miky' },
+  { value: KATERINA, name: 'Katerina' },
+]
 const nameOf = (key: string) => names[key] ?? key
 const entry = (d: string, status: string, title: string, more: Partial<JournalEntry> = {}): JournalEntry => ({
   address: `30852:${CLAUDE}:${d}`,
@@ -96,6 +101,22 @@ describe('an opened entry’s standing', () => {
   it('a decision its own writer accepted says no "Accepted by" line; one accepted by someone else does', () => {
     render(<EntryStanding entry={{ ...DECIDED, statusBy: CLAUDE }} entries={[DECIDED]} nameOf={nameOf} />)
     expect(screen.queryByText(/^Accepted by/)).toBeNull()
+  })
+
+  it('the person a decision names can say who really decided, even while it waits (THE-26)', async () => {
+    const setDecider = vi.fn()
+    const named = { ...WAITS, decider: MIKY }
+    render(<EntryStanding entry={named} entries={[named]} actions={{ setStatus: vi.fn(), setDecider }} nameOf={nameOf} people={PEOPLE} />)
+    await userEvent.click(screen.getByRole('combobox', { name: 'Decided by' }))
+    await userEvent.click(await screen.findByRole('option', { name: /Katerina/ }))
+    expect(setDecider).toHaveBeenCalledWith(named, KATERINA)
+  })
+
+  it('an Update names no decider, so it offers none to change', () => {
+    const update = { ...DECIDED, word: 'update' as const }
+    render(<EntryStanding entry={update} entries={[update]} actions={{ setStatus: vi.fn(), setDecider: vi.fn() }} nameOf={nameOf} people={PEOPLE} />)
+    expect(screen.queryByRole('combobox', { name: 'Decided by' })).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Status' })).toBeTruthy()
   })
 
   it('an entry that waits offers Accept and ✕ to whoever may write, and nothing to change yet', () => {

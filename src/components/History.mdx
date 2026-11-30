@@ -1,0 +1,40 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Issues/History/Usage" />
+
+# History
+
+A file's own changes, one line each, in words: the face, "Ravi Mehta set
+status to In Progress", and when.
+
+**Seen in** *Pages*: an issue's and a project's History section, and an
+opened Journal entry's (THE-26: who decided it, and who corrected that).
+
+## When
+
+- **A file whose changes a person may want to trace**: who changed its
+  status, its owner or its title, and when. It sits in a folded
+  `CollapsibleSection` and is read only while open.
+
+## When not
+
+- **The conversation**: comments stay in the thread (`ThreadList`), never in
+  History (REW-4).
+- **A change a person does not read**: the caller leaves it out, so a line
+  never shows a wire value.
+
+## How
+
+```tsx
+const fold = useHistoryFold(address)
+<CollapsibleSection title="History" open={fold.open} onOpenChange={fold.setOpen}>
+  <History entries={fold.changes ? journalHistory(fold.changes, nameOf, personOf) : []} />
+</CollapsibleSection>
+```
+
+## What it owns
+
+- Newest first, the direction of the conversations beside it.
+- A face and a name for whoever made each change, and the time, muted at the
+  end, with the date on hover.
+- "Nothing has changed yet." when there is no line.

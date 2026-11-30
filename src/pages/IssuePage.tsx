@@ -235,6 +235,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
               say={say}
               refresh={refresh}
               onClose={() => setOpenEntry(undefined)}
+              people={people}
             />
           ) : undefined
         }
