@@ -27,6 +27,11 @@ export interface JournalEntry {
   title: string
   /** The status by its id: `proposed` when none was set (the record: a highlight with no status yet is proposed). */
   status: string
+  /** Who set the current status, and when (seconds): the signer of that change, shown as it is (THE-27). None while no status was ever set. */
+  statusBy?: string
+  statusAt?: number
+  /** While Superseded: the id (`d`) of the highlight that replaced it (TYPES.md `replacement`). */
+  replacement?: string
   /** The person the entry says decided it, by key. */
   decider?: string
   /** The id (`d`) of the issue or project it is about. */
@@ -60,6 +65,9 @@ export function entryOf(file: FileFields, abouts: ReadonlySet<string>): JournalE
   const d = tagOf(root, 'd')
   const team = tagOf(root, 'h')
   if (!word || !WORDS.has(word) || !about || !abouts.has(about) || !d || !team) return undefined
+  const status = fields.status
+  // "Replaced by" only while the status is at stage superseded (record a-replaced-decision-names-the-one-that-replaced-it).
+  const replacement = status?.value === 'superseded' ? fields.replacement?.value : undefined
   return {
     address: file.address,
     d,
@@ -67,7 +75,9 @@ export function entryOf(file: FileFields, abouts: ReadonlySet<string>): JournalE
     team,
     word: word as JournalEntry['word'],
     title: fields.title?.value ?? setOnRoot(root, 'title') ?? '',
-    status: fields.status?.value ?? 'proposed',
+    status: status?.value ?? 'proposed',
+    ...(status ? { statusBy: status.event.pubkey, statusAt: status.event.created_at } : {}),
+    ...(replacement ? { replacement } : {}),
     ...(fields.decider?.value ? { decider: fields.decider.value } : {}),
     about,
     // A change's note is its content (§6.2).
@@ -81,7 +91,7 @@ export function entryOf(file: FileFields, abouts: ReadonlySet<string>): JournalE
  * `o` and the type in `K` (§6.2). Each such change names its entry by `a`.
  */
 export function aboutChangesFilter(abouts: readonly string[]): Record<string, unknown> {
-  return { kinds: [1851], '#o': [...abouts] }
+  return { kinds: [1851], '#o': [...abouts], '#K': [HIGHLIGHT_TYPE] }
 }
 
 /** The entries those changes name: their addresses, for the list read. */

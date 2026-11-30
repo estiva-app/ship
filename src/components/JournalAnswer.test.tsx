@@ -1,0 +1,79 @@
+/**
+ * Answering the Journal as a person sees it (THE-27): Accept and ✕ on an entry that waits and only there, who set a
+ * status and when, and a replaced decision linked both ways.
+ */
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { JournalEntry } from '@/api/useJournal'
+import { EntryStanding } from './JournalEntryColumn'
+import { ProjectJournal } from './JournalList'
+
+vi.mock('@/router', () => ({ linkTo: (url: string) => ({ href: url }) }))
+
+const CLAUDE = 'c'.repeat(64)
+const MIKY = 'd'.repeat(64)
+const names: Record<string, string> = { [CLAUDE]: 'Claude', [MIKY]: 'Miky' }
+const nameOf = (key: string) => names[key] ?? key
+const entry = (d: string, status: string, title: string, more: Partial<JournalEntry> = {}): JournalEntry => ({
+  address: `30852:${CLAUDE}:${d}`,
+  d,
+  author: CLAUDE,
+  team: 'a78e60b1-a41f-48c9-bcb0-6ceacdee8c69',
+  word: 'decision',
+  title,
+  status,
+  about: '636ba7cd-9100-42cd-94c6-793eda3eb2fc',
+  why: '',
+  createdAt: 1_795_970_000,
+  ...more,
+})
+const WAITS = entry('1', 'proposed', 'Keep 5 min in OPT-3')
+const DECIDED = entry('2', 'accepted', 'One type, its word a field', { statusBy: MIKY, statusAt: Math.floor(Date.now() / 1000) - 60 })
+
+afterEach(cleanup)
+
+describe('Accept and ✕ in the Journal', () => {
+  it('only the entry that waits offers them, and Accept answers yes for that entry', () => {
+    const onAnswer = vi.fn()
+    render(<ProjectJournal read={{ state: 'ready', entries: [WAITS, DECIDED] }} isNew={() => false} onOpen={vi.fn()} nameOf={nameOf} onAnswer={onAnswer} />)
+    const [waiting, decided] = within(screen.getByRole('list', { name: 'Journal' })).getAllByRole('listitem')
+    expect(within(decided).queryByRole('button', { name: 'Accept' })).toBeNull()
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Accept' }))
+    expect(onAnswer).toHaveBeenCalledWith(WAITS, true)
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Turn down' }))
+    expect(onAnswer).toHaveBeenLastCalledWith(WAITS, false)
+  })
+
+  it('where nobody may write, an entry that waits says Proposed and offers no answer', () => {
+    render(<ProjectJournal read={{ state: 'ready', entries: [WAITS] }} isNew={() => false} onOpen={vi.fn()} nameOf={nameOf} />)
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
+    expect(screen.getByText('Proposed')).toBeTruthy()
+  })
+})
+
+describe('an opened entry’s standing', () => {
+  it('says who accepted it and when', () => {
+    render(<EntryStanding entry={DECIDED} entries={[DECIDED]} nameOf={nameOf} />)
+    expect(screen.getByText(/^Accepted by Miky · /)).toBeTruthy()
+  })
+
+  it('a replaced decision links what replaced it, and the newer one links what it replaces', () => {
+    const newer = entry('3', 'accepted', 'Main and All')
+    const old = entry('4', 'superseded', 'One search box', { replacement: '3', statusBy: MIKY, statusAt: 1_795_970_100 })
+    const hrefOf = (e: JournalEntry) => `/journal/${e.d}`
+    render(<EntryStanding entry={old} entries={[newer, old]} hrefOf={hrefOf} nameOf={nameOf} />)
+    expect(screen.getByRole('link', { name: 'Main and All' }).getAttribute('href')).toBe('/journal/3')
+    expect(screen.getByText(/^Superseded by Miky/)).toBeTruthy()
+    cleanup()
+    render(<EntryStanding entry={newer} entries={[newer, old]} hrefOf={hrefOf} nameOf={nameOf} />)
+    expect(screen.getByText(/^Replaces/).textContent).toContain('One search box')
+    expect(screen.getByRole('link', { name: 'One search box' }).getAttribute('href')).toBe('/journal/4')
+  })
+
+  it('an entry that waits offers Accept and ✕ to whoever may write, and nothing to change yet', () => {
+    const setStatus = vi.fn()
+    render(<EntryStanding entry={WAITS} entries={[WAITS]} actions={{ setStatus }} nameOf={nameOf} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Turn down' }))
+    expect(setStatus).toHaveBeenCalledWith(WAITS, 'rejected')
+  })
+})

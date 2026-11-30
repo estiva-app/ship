@@ -3,7 +3,10 @@ import { IconNotebook, IconX } from '@tabler/icons-react'
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
 import type { ContentFormat } from '@estiva-app/protocol'
-import { IconButton, MetaText, Panel, ScrollArea, SkeletonList, StatusMark, WithTooltip } from '@estiva-app/ui'
+import { IconButton, Link, LinkPickers, MetaText, Panel, ScrollArea, SkeletonList, StatusMark, WithTooltip } from '@estiva-app/ui'
+import { Select } from '@/components/ui/Select'
+import { AcceptReject, statusLine } from '@/components/JournalList'
+import { linkTo } from '@/router'
 import type { WorkspaceState } from '@/api'
 import { loadQuery } from '@/api/foreign'
 import type { DirectoryView } from '@/api/useDirectory'
@@ -20,6 +23,99 @@ const STATUS: Record<string, { label: string; colour: 'neutral' | 'green' | 'mut
   accepted: { label: 'Accepted', colour: 'green' },
   superseded: { label: 'Superseded', colour: 'muted' },
   rejected: { label: 'Rejected', colour: 'muted' },
+}
+
+export interface JournalEntryActions {
+  setStatus: (entry: JournalEntry, status: string, replacement?: string) => unknown
+  answering?: ReadonlySet<string>
+}
+
+/** The statuses a person sets from the opened entry; Superseded is set by naming what replaced it. */
+const SETTABLE = ['proposed', 'accepted', 'rejected']
+
+/**
+ * Where the entry stands: Accept and ✕ while it waits; once answered, who set its status and when, the status to
+ * correct it with, and for a decision what replaced it, or what it replaces, each a link to that entry.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-replaced-decision-names-the-one-that-replaced-it.md
+ */
+export function EntryStanding({
+  entry,
+  entries,
+  hrefOf,
+  actions,
+  nameOf,
+}: {
+  entry: JournalEntry
+  entries: readonly JournalEntry[]
+  hrefOf?: (entry: JournalEntry) => string
+  actions?: JournalEntryActions
+  nameOf: (pubkey: string) => string
+}) {
+  const busy = actions?.answering?.has(entry.address) ?? false
+  const by = statusLine(entry, nameOf)
+  const replacedBy = entry.replacement ? entries.find((e) => e.d === entry.replacement) : undefined
+  const replaces = entries.filter((e) => e.replacement === entry.d)
+  const linkOf = (other: JournalEntry) =>
+    hrefOf ? (
+      <Link key={other.address} {...linkTo(hrefOf(other))}>
+        {other.title || 'Untitled entry'}
+      </Link>
+    ) : (
+      <span key={other.address}>{other.title || 'Untitled entry'}</span>
+    )
+  // What may replace a decision: another decision of this Journal that is not turned down.
+  const candidates = entries.filter((e) => e.word === 'decision' && e.address !== entry.address && e.status !== 'rejected' && e.replacement !== entry.d)
+  const canReplace = actions && entry.word === 'decision' && (entry.status === 'accepted' || entry.status === 'superseded')
+  return (
+    <span className="flex flex-col gap-2" data-journal-standing>
+      {entry.status === 'proposed' && actions ? (
+        <AcceptReject busy={busy} onAnswer={(accept) => void actions.setStatus(entry, accept ? 'accepted' : 'rejected')} />
+      ) : null}
+      {by && <MetaText tone="muted">{by}</MetaText>}
+      {entry.replacement && (
+        <MetaText tone="muted">
+          Replaced by {replacedBy ? linkOf(replacedBy) : 'a decision you can’t open here'}
+        </MetaText>
+      )}
+      {replaces.length > 0 && (
+        <MetaText tone="muted">
+          Replaces{' '}
+          {replaces.map((other, i) => (
+            <span key={other.address}>
+              {i > 0 ? ', ' : ''}
+              {linkOf(other)}
+            </span>
+          ))}
+        </MetaText>
+      )}
+      {actions && entry.status !== 'proposed' && (
+        <span className="flex flex-wrap items-center gap-2">
+          <LinkPickers
+            status={{
+              value: entry.status,
+              options: [...SETTABLE, ...(entry.status === 'superseded' ? ['superseded'] : [])].map((value) => ({ value, ...STATUS[value]! })),
+              onChange: (value) => {
+                if (value !== entry.status && value !== 'superseded') void actions.setStatus(entry, value)
+              },
+            }}
+            {...(busy ? { disabledReason: 'Saving…' } : {})}
+          />
+          {canReplace && candidates.length > 0 && (
+            <Select
+              size="small"
+              fill="wash"
+              className="w-auto"
+              ariaLabel="Replaced by"
+              value={entry.replacement ?? ''}
+              onChange={(value) => void actions.setStatus(entry, value ? 'superseded' : 'accepted', value || undefined)}
+              options={[{ value: '', label: 'Not replaced' }, ...candidates.map((e) => ({ value: e.d, label: `Replaced by ${e.title || 'Untitled entry'}` }))]}
+              {...(busy ? { disabledReason: 'Saving…' } : {})}
+            />
+          )}
+        </span>
+      )}
+    </span>
+  )
 }
 
 /** The entry's text, opened with it: its current text only (§6.13), never its history. `undefined` while it reads. */
@@ -53,6 +149,9 @@ function useEntryText(entry: JournalEntry): { value: string; format: ContentForm
  */
 export function JournalEntryColumn({
   entry,
+  entries = [],
+  hrefOf,
+  actions,
   state,
   directory,
   say,
@@ -60,6 +159,12 @@ export function JournalEntryColumn({
   onClose,
 }: {
   entry: JournalEntry
+  /** Every entry of the Journal it was opened from: what replaced it, what it replaces, what may replace it. */
+  entries?: readonly JournalEntry[]
+  /** Where another entry of that Journal opens. */
+  hrefOf?: (entry: JournalEntry) => string
+  /** Its status, changed as you (THE-27); absent where nobody may write. */
+  actions?: JournalEntryActions
   state: WorkspaceState
   directory: DirectoryView
   say: Say
@@ -104,6 +209,7 @@ export function JournalEntryColumn({
               {entry.why ? ` · ${entry.why}` : ''}
             </MetaText>
           </span>
+          <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={directory.nameOf} />
           {text === undefined ? <SkeletonList rows={2} /> : text ? <ShipRichText value={text.value} format={text.format} nameOf={directory.nameOf} /> : null}
         </ScrollArea>
         <div className="flex min-h-0 flex-1 flex-col border-t border-border-default">

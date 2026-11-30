@@ -1,0 +1,129 @@
+import { openFile, writeChange, writeChanges, type FieldWrite } from '@estiva-app/interop'
+import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
+import { loadQuery } from './foreign'
+import { relay, signer } from './store'
+import { HIGHLIGHT_KIND, HIGHLIGHT_TYPE, type JournalEntry } from './useJournal'
+
+/**
+ * What a person does to the Journal from Ship (THE-27): accept or reject an entry, mark a decision replaced, and write
+ * an update or a decision by hand. Each is signed as you; who may do it is our own rule, kept here, not the
+ * protocol's: a person accepts, and Ship is always a person's session.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/who-accepts-an-item-is-each-companys-own-rule-and-the-protocol-carries-its-status.md
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-replaced-decision-names-the-one-that-replaced-it.md
+ */
+
+const FILE_CHANGE = 1851
+
+/** Each status's stage, from TYPES.md's table: a reader counts by the stage, so `rejected` is written at `dropped`. */
+export const STAGE_OF: Record<string, string> = { proposed: 'proposed', accepted: 'accepted', rejected: 'dropped', superseded: 'superseded' }
+
+export type JournalWrite = { ok: true } | { ok: false; reason: string }
+
+const publish = async (event: SignedEvent) => {
+  const result = await relay.publish(event)
+  return { ok: result.ok, reason: result.reason, eventId: event.id }
+}
+const sign = (event: UnsignedEvent) => signer.sign(event)
+const refusedOf = (written: { ok: boolean; refused?: string }) => ('refused' in written && written.refused ? written.refused : 'Someone changed this at the same time. Try again.')
+
+/** A change to one highlight's field: filed in the entry's own team (its `h`), with its type in `K` so readers find it. */
+function changeOf(
+  file: { address: string; d: string; team: string },
+  input: { createdAtMs: number; field: string; value: string; prev: string; format?: string },
+  more: string[][] = [],
+): UnsignedEvent {
+  return {
+    kind: FILE_CHANGE,
+    pubkey: signer.pubkey,
+    created_at: Math.floor(input.createdAtMs / 1000),
+    content: '',
+    tags: [
+      ['a', file.address],
+      ['O', file.d],
+      ['K', HIGHLIGHT_TYPE],
+      ['h', file.team],
+      ['ts', String(input.createdAtMs)],
+      ['field', input.field],
+      ['value', input.value],
+      ['prev', input.prev],
+      ...(input.format ? [['content-format', input.format]] : []),
+      ...more,
+    ],
+  } as UnsignedEvent
+}
+
+/** The tags a field's change carries beside it: the stage of a status, the file a replacement names. */
+function extraOf(field: string, value: string): string[][] {
+  if (field === 'status') return STAGE_OF[value] ? [['stage', 'status', STAGE_OF[value]]] : []
+  if (field === 'replacement') return value ? [['o', value]] : []
+  return []
+}
+
+/**
+ * Set an entry's status, and while doing so its replacement: Superseded names the decision that replaced it, and any
+ * other status clears a replacement it had, in the same change, so the link and the status are never apart.
+ */
+export async function setJournalStatus(entry: Pick<JournalEntry, 'address' | 'd' | 'team' | 'author'>, status: string, replacement = ''): Promise<JournalWrite> {
+  const query = loadQuery()
+  const at = { kind: HIGHLIGHT_KIND, pubkey: entry.author, d: entry.d }
+  const opened = await openFile(query, at, { text: false }).catch(() => undefined)
+  if (!opened) return { ok: false, reason: 'That entry could not be read just now, so nothing was changed. Reload and try again.' }
+  const prevOf = (field: string) => opened.fields[field]?.id ?? opened.root.id
+  const fields: FieldWrite[] = [{ field: 'status', value: status, prev: prevOf('status') }]
+  const hadReplacement = Boolean(opened.fields.replacement?.value)
+  if (status === 'superseded' || hadReplacement) fields.push({ field: 'replacement', value: status === 'superseded' ? replacement : '', prev: prevOf('replacement') })
+  const current = async (field: string) => (await openFile(query, at, { text: false }))?.fields[field]?.event
+  const build = (input: FieldWrite & { createdAtMs: number }) => changeOf(entry, input, extraOf(input.field, input.value))
+  const only = fields[0]
+  const written =
+    fields.length === 1
+      ? await writeChange({ ...only, build: (input) => build({ ...input, field: only.field }), sign, publish, query, current }).catch((error: unknown) => ({ ok: false as const, refused: String(error instanceof Error ? error.message : error) }))
+      : await writeChanges({ fields, build, sign, publish, query, current }).catch((error: unknown) => ({ ok: false as const, refused: String(error instanceof Error ? error.message : error) }))
+  return written.ok ? { ok: true } : { ok: false, reason: refusedOf(written as { ok: boolean; refused?: string }) }
+}
+
+/**
+ * Write an update or a decision by hand (THE-27; Decided 16 Nov: a hand-written entry lands accepted). It is filed in
+ * `team` and is about `about` (a project's id). A Decision names you as who decided; an Update names nobody.
+ * The first line is its title, the rest its text.
+ */
+export async function writeJournalEntry(args: { word: 'update' | 'decision'; title: string; text: string; team: string; about: string }): Promise<JournalWrite> {
+  const me = signer.pubkey
+  const d = crypto.randomUUID()
+  const file = { address: `${HIGHLIGHT_KIND}:${me}:${d}`, d, team: args.team }
+  const root = await sign({
+    kind: HIGHLIGHT_KIND,
+    pubkey: me,
+    created_at: Math.floor(Date.now() / 1000),
+    content: '',
+    tags: [['d', d], ['k', HIGHLIGHT_TYPE], ['h', args.team], ['set', 'title', args.title], ['set', 'word', args.word]],
+  } as UnsignedEvent).catch(() => undefined)
+  if (!root) return { ok: false, reason: 'It could not be signed just now, so nothing was written.' }
+  const first = await relay.publish(root)
+  if (!first.ok) return { ok: false, reason: first.reason ?? 'The relay refused it, so nothing was written.' }
+  const query = loadQuery()
+  const none = async () => undefined
+  // Half-written, it would stand in the team about nothing: deleted again, as the agent does (SPEC §6.5).
+  const undo = async (reason: string): Promise<JournalWrite> => {
+    await writeChange({ field: 'deleted', value: 'true', prev: root.id, build: (input) => changeOf(file, { ...input, field: 'deleted' }), sign, publish, query, current: none }).catch(() => undefined)
+    return { ok: false, reason }
+  }
+  if (args.text.trim()) {
+    const text = await writeChange({ field: 'description', value: args.text, format: 'marker', prev: root.id, build: (input) => changeOf(file, { ...input, field: 'description' }), sign, publish, query, current: none }).catch(
+      (error: unknown) => ({ ok: false as const, refused: String(error instanceof Error ? error.message : error) }),
+    )
+    if (!text.ok) return undo(refusedOf(text as { ok: boolean; refused?: string }))
+  }
+  const fields: FieldWrite[] = [
+    { field: 'about', value: args.about, prev: root.id },
+    ...(args.word === 'decision' ? [{ field: 'decider', value: me, prev: root.id }] : []),
+    { field: 'status', value: 'accepted', prev: root.id },
+  ]
+  const more = (input: FieldWrite) => (input.field === 'about' ? [['o', input.value]] : input.field === 'decider' ? [['p', input.value]] : extraOf(input.field, input.value))
+  const rest = await writeChanges({ fields, build: (input) => changeOf(file, input, more(input)), sign, publish, query, current: none }).catch((error: unknown) => ({
+    ok: false as const,
+    refused: String(error instanceof Error ? error.message : error),
+  }))
+  return rest.ok ? { ok: true } : undo(refusedOf(rest as { ok: boolean; refused?: string }))
+}

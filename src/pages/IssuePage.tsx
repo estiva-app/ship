@@ -36,6 +36,7 @@ import { useUnfinished } from './creating'
 import { useJournal, useJournalNew } from '@/api/useJournal'
 import { IssueJournal } from '@/components/JournalList'
 import { JournalEntryColumn } from '@/components/JournalEntryColumn'
+import { useJournalActions } from './journalActions'
 
 /**
  * One issue from the fold, as the old app's issueView: the trail (its
@@ -109,6 +110,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   const isNewEntry = useJournalNew(issue?.id, journal.state === 'ready')
   const [openEntry, setOpenEntry] = useState<string>()
   const entry = journal.state === 'ready' ? journal.entries.find((e) => e.address === openEntry) : undefined
+  // Accept, ✕, a status, a replacement (THE-27): no box here, the project's Journal holds it.
+  const journalActions = useJournalActions(say, journal.retry)
   // An entry opened beside the page takes the comments' place: while it is open they are not on screen, so not seen.
   const commentsShown = side.comments.shown && !entry
   const [shownThreads, onThreadShown] = useShownThreads()
@@ -208,8 +211,31 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
         textPending={byFields && !state.issueTexts!.includes(issue.addr)}
         comments={side.comments}
         overview={side.overview}
-        journal={<IssueJournal read={journal} isNew={isNewEntry} openAddress={openEntry} onOpen={(e) => setOpenEntry((open) => (open === e.address ? undefined : e.address))} nameOf={directory.nameOf} pictureOf={(key) => directory.personOf(key)?.picture} />}
-        entryColumn={entry ? <JournalEntryColumn entry={entry} state={state} directory={directory} say={say} refresh={refresh} onClose={() => setOpenEntry(undefined)} /> : undefined}
+        journal={
+          <IssueJournal
+            read={journal}
+            isNew={isNewEntry}
+            openAddress={openEntry}
+            onOpen={(e) => setOpenEntry((open) => (open === e.address ? undefined : e.address))}
+            nameOf={directory.nameOf}
+            pictureOf={(key) => directory.personOf(key)?.picture}
+            {...(deleted || archive ? {} : { onAnswer: journalActions.onAnswer, answering: journalActions.answering })}
+          />
+        }
+        entryColumn={
+          entry ? (
+            <JournalEntryColumn
+              entry={entry}
+              entries={journal.state === 'ready' ? journal.entries : []}
+              {...(deleted || archive ? {} : { actions: journalActions })}
+              state={state}
+              directory={directory}
+              say={say}
+              refresh={refresh}
+              onClose={() => setOpenEntry(undefined)}
+            />
+          ) : undefined
+        }
         archivedNotice={
           deleted ? (
             // A link to a deleted issue still opens it: who deleted it, and Restore, as a project's (SPEC §6.5).

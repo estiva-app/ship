@@ -79,6 +79,8 @@ import { editedFor, historyFor, withChangesOf } from './history'
 import { useSideColumn } from './sideColumn'
 import { useJournal, useJournalNew } from '@/api/useJournal'
 import { ProjectJournal } from '@/components/JournalList'
+import { LazyJournalBox } from '@/components/LazyJournalBox'
+import { useJournalActions } from './journalActions'
 import { JournalEntryColumn } from '@/components/JournalEntryColumn'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
 import { hrefForIssue, rowFor } from './IssuesPage'
@@ -707,6 +709,8 @@ export function ProjectPage({
   // The open entry is the URL's (Miky, 29 Nov: an entry's link opens it here), so it can be copied, reloaded and linked.
   const entry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
   const openEntry = (next: string | undefined) => project && go({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', ...(next ? { entry: next } : {}) })
+  // Accept, ✕, a status, a replacement, an entry written by hand (THE-27): each read back by the Journal's next read.
+  const journalActions = useJournalActions(say, journal.retry)
   // An entry opened beside the Journal takes the comments' place: while it is open they are not on screen, so not seen.
   const commentsShown = side.comments.shown && !(entry && tab === 'journal')
   const [shownThreads, onThreadShown] = useShownThreads()
@@ -906,9 +910,41 @@ export function ProjectPage({
         onTab={(next) => go({ name: 'project', d: project.id, slug: project.title, view, tab: next })}
         comments={side.comments}
         overview={side.overview}
-        journal={<ProjectJournal read={journal} onRetry={journal.retry} isNew={isNewEntry} openAddress={entry?.address} onOpen={(e) => openEntry(e.d === entryId ? undefined : e.d)} nameOf={directory.nameOf} pictureOf={(key) => directory.personOf(key)?.picture} />}
+        journal={
+          <ProjectJournal
+            read={journal}
+            onRetry={journal.retry}
+            isNew={isNewEntry}
+            openAddress={entry?.address}
+            onOpen={(e) => openEntry(e.d === entryId ? undefined : e.d)}
+            nameOf={directory.nameOf}
+            pictureOf={(key) => directory.personOf(key)?.picture}
+            // Archived or deleted, nothing is written to its Journal, as nothing is commented (Decided 2026-10-17).
+            {...(deleted || archive
+              ? {}
+              : {
+                  onAnswer: journalActions.onAnswer,
+                  answering: journalActions.answering,
+                  box: <LazyJournalBox onWrite={(written) => journalActions.write({ ...written, team: project.contentFolder, about: project.id })} />,
+                })}
+          />
+        }
         journalNew={tab !== 'journal' && journal.state === 'ready' && journal.entries.some(isNewEntry)}
-        entryColumn={entry && tab === 'journal' ? <JournalEntryColumn entry={entry} state={state} directory={directory} say={say} refresh={refresh} onClose={() => openEntry(undefined)} /> : undefined}
+        entryColumn={
+          entry && tab === 'journal' ? (
+            <JournalEntryColumn
+              entry={entry}
+              entries={journal.state === 'ready' ? journal.entries : []}
+              hrefOf={(other) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', entry: other.d })}
+              {...(deleted || archive ? {} : { actions: journalActions })}
+              state={state}
+              directory={directory}
+              say={say}
+              refresh={refresh}
+              onClose={() => openEntry(undefined)}
+            />
+          ) : undefined
+        }
         view={view}
         onView={(next) => go({ name: 'project', d: project.id, slug: project.title, view: next, tab })}
         issues={issues}
