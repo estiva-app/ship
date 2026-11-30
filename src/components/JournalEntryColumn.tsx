@@ -248,6 +248,10 @@ export function JournalEntryColumn({
   // Its History, folded and read only while open, as an issue's (THE-26: a corrected decider shows who corrected it).
   const historyFold = useHistoryFold(entry.address)
   const history = historyFold.changes ? journalHistory(historyFold.changes, directory.nameOf, directory.personOf) : []
+  // A change read back (yours or anyone's) re-reads an open History, so the line it adds shows without folding it.
+  const { again } = historyFold
+  const standing = `${entry.status}|${entry.decider ?? ''}|${entry.word ?? ''}|${entry.title}`
+  useEffect(() => again(), [standing, again])
   const conversation = useTopicConversation({ address: entry.address, folder: entry.team, createdAt: entry.createdAt }, state, directory, say, refresh)
   // A highlight is no base kind, so its file marker is its address key (§11.6; `fileIdFormOf` covers the four base kinds).
   useMarkRead([fileContext(entry.address)])
