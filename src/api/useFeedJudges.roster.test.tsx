@@ -16,7 +16,7 @@ vi.mock('./store', () => ({
 vi.mock('./nip44', () => ({ nip44: { decrypt: async () => undefined } }))
 vi.mock('../auth/estivaId', () => ({ signedIn: () => true }))
 vi.mock('@/lib/useRefresh', () => ({ useRefresh: () => {} }))
-vi.mock('./profileKeys', () => ({ profileKeys: async () => undefined }))
+vi.mock('./profileKeys', () => ({ profileKeys: async () => undefined, ownAgents: async () => new Set() }))
 
 const { useFeedJudges, resetFeedFactsForTests } = await import('./useFeedJudges')
 

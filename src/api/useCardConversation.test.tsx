@@ -9,18 +9,30 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import type { SignedEvent } from '@estiva-app/protocol'
 
-const { READER, events, merged } = vi.hoisted(() => ({
+const { READER, events, merged, who } = vi.hoisted(() => ({
   READER: 'f3a38fa6c6a1e5d2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081920',
   events: { list: [] as unknown[] },
   merged: { value: {} as Record<string, number> },
+  who: { reader: 'f3a38fa6c6a1e5d2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081920' },
 }))
-vi.mock('./store', () => ({ relay: { queryAll: async () => events.list }, signer: { pubkey: READER } }))
+vi.mock('./store', () => ({
+  relay: { queryAll: async () => events.list },
+  signer: {
+    get pubkey() {
+      return who.reader
+    },
+  },
+}))
 vi.mock('../auth/estivaId', () => ({ signedIn: () => true }))
 vi.mock('./nip44', () => ({ nip44: { decrypt: async () => undefined } }))
 vi.mock('./readStateSync', () => ({ useMergedReadState: () => merged.value }))
 
 import { resetCardConversationsForTests, useCardConversation } from './useCardConversation'
 import { resetFeedFactsForTests } from './useFeedJudges'
+import { resetProfileKeysForTests } from './profileKeys'
+import { schnorr } from '@noble/curves/secp256k1'
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils'
 
 const SHIP = 'cb77583ed45cac74ce4e46c626c1edada0204a6fc4c91f9c7be230b5af36156c'
 const ADA = 'b38fd2687b17bbde2e8079577cba601936acfe1b731d2d2ba7cdef29a063db46'
@@ -43,7 +55,41 @@ const comment = (by: string, at: number, root?: string): SignedEvent => ({
 beforeEach(() => {
   resetCardConversationsForTests()
   resetFeedFactsForTests()
+  resetProfileKeysForTests()
   merged.value = {}
+  who.reader = READER
+})
+
+/** An agent's profile as Estiva ID publishes it: `bot`, and its owner's NIP-OA tag signed with `ownerSecret`. */
+const agentProfile = (agent: string, owner: string, ownerSecret: Uint8Array): SignedEvent => ({
+  id: String(++seq).padStart(64, '0'),
+  sig: '',
+  pubkey: agent,
+  created_at: 1,
+  kind: 0,
+  tags: [['auth', owner, '', bytesToHex(schnorr.sign(sha256(utf8ToBytes(`nostr:agent-auth:${agent}:`)), ownerSecret))]],
+  content: JSON.stringify({ name: 'Claude', bot: true }),
+})
+
+describe('a comment by the reader’s own agent (PEE-79)', () => {
+  const secret = schnorr.utils.randomPrivateKey()
+  const OWNER = bytesToHex(schnorr.getPublicKey(secret))
+  const AGENT = 'a1'.repeat(32)
+
+  it('lights no dot for the agent’s owner, as their own comment would not', async () => {
+    who.reader = OWNER
+    events.list = [comment(OWNER, 1_800_000_000), comment(AGENT, 1_800_000_100), agentProfile(AGENT, OWNER, secret)]
+    const { result } = renderHook(() => useCardConversation(ISSUE))
+    await waitFor(() => expect(result.current).toEqual({ count: 2, unread: false }))
+  })
+
+  it('still lights the dot when the agent’s profile names its owner with a signature that does not verify', async () => {
+    who.reader = OWNER
+    const forged = agentProfile(AGENT, OWNER, schnorr.utils.randomPrivateKey())
+    events.list = [comment(OWNER, 1_800_000_000), comment(AGENT, 1_800_000_100), forged]
+    const { result } = renderHook(() => useCardConversation(ISSUE))
+    await waitFor(() => expect(result.current).toEqual({ count: 2, unread: true }))
+  })
 })
 
 describe('a card’s comment count', () => {
