@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
-import { IconNotebook, IconX } from '@tabler/icons-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { IconHourglass, IconNotebook, IconReplace, IconX } from '@tabler/icons-react'
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
 import type { ContentFormat } from '@estiva-app/protocol'
-import { IconButton, Link, LinkPickers, MetaText, Panel, ScrollArea, SkeletonList, StatusMark, WithTooltip } from '@estiva-app/ui'
+import { Button, Card, IconButton, Link, LinkPickers, MetaText, Panel, ScrollArea, SkeletonList, StatusMark, WithTooltip } from '@estiva-app/ui'
 import { Select } from '@/components/ui/Select'
 import { AcceptReject, statusLine } from '@/components/JournalList'
 import { linkTo } from '@/router'
@@ -28,6 +28,20 @@ const STATUS: Record<string, { label: string; colour: 'neutral' | 'green' | 'mut
 export interface JournalEntryActions {
   setStatus: (entry: JournalEntry, status: string, replacement?: string) => unknown
   answering?: ReadonlySet<string>
+}
+
+/** A notice at the top of an opened entry, the story's HighlightNotice: what waits on you, or what replaced it. */
+function JournalNotice({ icon, title, children, action }: { icon: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <Card fill="inset" className="flex items-start gap-3 p-3">
+      <span className="mt-0.5 flex shrink-0 text-text-muted">{icon}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-body-2-strong text-text-primary">{title}</span>
+        {children}
+      </span>
+      {action && <span className="-my-0.5 flex shrink-0 items-center">{action}</span>}
+    </Card>
+  )
 }
 
 /** The statuses a person sets from the opened entry; Superseded is set by naming what replaced it. */
@@ -63,20 +77,34 @@ export function EntryStanding({
     ) : (
       <span key={other.address}>{other.title || 'Untitled entry'}</span>
     )
-  // What may replace a decision: another decision of this Journal that is not turned down.
-  const candidates = entries.filter((e) => e.word === 'decision' && e.address !== entry.address && e.status !== 'rejected' && e.replacement !== entry.d)
-  const canReplace = actions && entry.word === 'decision' && (entry.status === 'accepted' || entry.status === 'superseded')
+  // What may replace a decision: another accepted decision of this Journal, never a call still waiting for a yes.
+  const candidates = entries.filter((e) => e.word === 'decision' && e.address !== entry.address && e.status === 'accepted' && e.replacement !== entry.d)
+  // Superseded is offered on an accepted decision with something to name; choosing it asks "by which?" (the story).
+  const canReplace = Boolean(actions) && entry.word === 'decision' && entry.status === 'accepted' && candidates.length > 0
+  const [choosing, setChoosing] = useState(false)
   return (
     <span className="flex flex-col gap-2" data-journal-standing>
       {entry.status === 'proposed' && actions ? (
-        <AcceptReject busy={busy} onAnswer={(accept) => void actions.setStatus(entry, accept ? 'accepted' : 'rejected')} />
+        <JournalNotice icon={<IconHourglass size={16} stroke={1.5} />} title="Waiting for your answer" action={<AcceptReject busy={busy} onAnswer={(accept) => void actions.setStatus(entry, accept ? 'accepted' : 'rejected')} />} />
       ) : null}
-      {by && <MetaText tone="muted">{by}</MetaText>}
-      {entry.replacement && (
-        <MetaText tone="muted">
-          Replaced by {replacedBy ? linkOf(replacedBy) : 'a decision you can’t open here'}
-        </MetaText>
+      {entry.status === 'superseded' && (
+        <JournalNotice
+          icon={<IconReplace size={16} stroke={1.5} />}
+          title={<>Replaced by {replacedBy ? linkOf(replacedBy) : 'a newer decision, on the project’s Journal'}</>}
+          {...(actions
+            ? {
+                action: (
+                  <Button size="small" variant="muted" disabled={busy} onClick={() => void actions.setStatus(entry, 'accepted')}>
+                    Undo
+                  </Button>
+                ),
+              }
+            : {})}
+        >
+          {by && <MetaText tone="muted">{by}</MetaText>}
+        </JournalNotice>
       )}
+      {by && entry.status !== 'superseded' && <MetaText tone="muted">{by}</MetaText>}
       {replaces.length > 0 && (
         <MetaText tone="muted">
           Replaces{' '}
@@ -93,23 +121,28 @@ export function EntryStanding({
           <LinkPickers
             status={{
               value: entry.status,
-              options: [...SETTABLE, ...(entry.status === 'superseded' ? ['superseded'] : [])].map((value) => ({ value, ...STATUS[value]! })),
+              options: [...SETTABLE, ...(entry.status === 'superseded' || canReplace ? ['superseded'] : [])].map((value) => ({ value, ...STATUS[value]! })),
               onChange: (value) => {
-                if (value !== entry.status && value !== 'superseded') void actions.setStatus(entry, value)
+                if (value === entry.status) return
+                if (value === 'superseded') setChoosing(true)
+                else void actions.setStatus(entry, value)
               },
             }}
             {...(busy ? { disabledReason: 'Saving…' } : {})}
           />
-          {canReplace && candidates.length > 0 && (
+          {choosing && canReplace && actions && (
             <Select
               size="small"
               fill="wash"
               className="w-auto"
-              ariaLabel="Replaced by"
-              value={entry.replacement ?? ''}
-              onChange={(value) => void actions.setStatus(entry, value ? 'superseded' : 'accepted', value || undefined)}
-              options={[{ value: '', label: 'Not replaced' }, ...candidates.map((e) => ({ value: e.d, label: `Replaced by ${e.title || 'Untitled entry'}` }))]}
-              {...(busy ? { disabledReason: 'Saving…' } : {})}
+              ariaLabel="Replaced by which decision?"
+              placeholder="Replaced by which decision?"
+              value=""
+              onChange={(value) => {
+                setChoosing(false)
+                if (value) void actions.setStatus(entry, 'superseded', value)
+              }}
+              options={candidates.map((e) => ({ value: e.d, label: e.title || 'Untitled entry' }))}
             />
           )}
         </span>

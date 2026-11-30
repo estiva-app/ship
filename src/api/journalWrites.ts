@@ -25,7 +25,11 @@ const publish = async (event: SignedEvent) => {
   return { ok: result.ok, reason: result.reason, eventId: event.id }
 }
 const sign = (event: UnsignedEvent) => signer.sign(event)
-const refusedOf = (written: { ok: boolean; refused?: string }) => ('refused' in written && written.refused ? written.refused : 'Someone changed this at the same time. Try again.')
+/** A relay's refusal in the words a person reads: no access says so, anything else is a plain try-again. */
+export const plainReason = (reason: string | undefined) =>
+  /^(restricted|blocked|auth-required)\b|not a member|may not|forbidden/i.test(reason ?? '') ? 'You can’t write in this team’s Journal.' : 'Couldn’t save. Try again.'
+const refusedOf = (written: { ok: boolean; refused?: string }) =>
+  'refused' in written && written.refused ? plainReason(written.refused) : 'Someone changed this at the same time. Try again.'
 
 /** A change to one highlight's field: filed in the entry's own team (its `h`), with its type in `K` so readers find it. */
 function changeOf(
@@ -42,12 +46,12 @@ function changeOf(
       ['a', file.address],
       ['O', file.d],
       ['K', HIGHLIGHT_TYPE],
-      ['h', file.team],
-      ['ts', String(input.createdAtMs)],
       ['field', input.field],
       ['value', input.value],
-      ['prev', input.prev],
+      ['h', file.team],
       ...(input.format ? [['content-format', input.format]] : []),
+      ['ts', String(input.createdAtMs)],
+      ['prev', input.prev],
       ...more,
     ],
   } as UnsignedEvent
@@ -101,7 +105,7 @@ export async function writeJournalEntry(args: { word: 'update' | 'decision'; tit
   } as UnsignedEvent).catch(() => undefined)
   if (!root) return { ok: false, reason: 'It could not be signed just now, so nothing was written.' }
   const first = await relay.publish(root)
-  if (!first.ok) return { ok: false, reason: first.reason ?? 'The relay refused it, so nothing was written.' }
+  if (!first.ok) return { ok: false, reason: plainReason(first.reason) }
   const query = loadQuery()
   const none = async () => undefined
   // Half-written, it would stand in the team about nothing: deleted again, as the agent does (SPEC §6.5).
@@ -110,7 +114,7 @@ export async function writeJournalEntry(args: { word: 'update' | 'decision'; tit
     return { ok: false, reason }
   }
   if (args.text.trim()) {
-    const text = await writeChange({ field: 'description', value: args.text, format: 'marker', prev: root.id, build: (input) => changeOf(file, { ...input, field: 'description' }), sign, publish, query, current: none }).catch(
+    const text = await writeChange({ field: 'description', value: args.text, prev: root.id, build: (input) => changeOf(file, { ...input, field: 'description' }), sign, publish, query, current: none }).catch(
       (error: unknown) => ({ ok: false as const, refused: String(error instanceof Error ? error.message : error) }),
     )
     if (!text.ok) return undo(refusedOf(text as { ok: boolean; refused?: string }))

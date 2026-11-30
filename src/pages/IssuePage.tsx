@@ -33,7 +33,7 @@ import { NewIssueDialog } from '@/components/NewIssueDialog'
 import { useFormHere } from '@/launcher/forms'
 import { useReopenHeld } from '@/auth/heldTyping'
 import { useUnfinished } from './creating'
-import { useJournal, useJournalNew } from '@/api/useJournal'
+import { useJournal, useJournalNew, type JournalEntry } from '@/api/useJournal'
 import { IssueJournal } from '@/components/JournalList'
 import { JournalEntryColumn } from '@/components/JournalEntryColumn'
 import { useJournalActions } from './journalActions'
@@ -111,7 +111,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   const [openEntry, setOpenEntry] = useState<string>()
   const entry = journal.state === 'ready' ? journal.entries.find((e) => e.address === openEntry) : undefined
   // Accept, ✕, a status, a replacement (THE-27): no box here, the project's Journal holds it.
-  const journalActions = useJournalActions(say, journal.retry)
+  const journalActions = useJournalActions(say, journal.retry, journal)
   // An entry opened beside the page takes the comments' place: while it is open they are not on screen, so not seen.
   const commentsShown = side.comments.shown && !entry
   const [shownThreads, onThreadShown] = useShownThreads()
@@ -227,6 +227,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
             <JournalEntryColumn
               entry={entry}
               entries={journal.state === 'ready' ? journal.entries : []}
+              // Another entry opens beside its project's Journal, where every entry of the project is.
+              {...(project ? { hrefOf: (other: JournalEntry) => href({ name: 'project', d: project.id, slug: project.title, view: 'table', tab: 'journal', entry: other.d }) } : {})}
               {...(deleted || archive ? {} : { actions: journalActions })}
               state={state}
               directory={directory}

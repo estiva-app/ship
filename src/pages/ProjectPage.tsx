@@ -710,7 +710,7 @@ export function ProjectPage({
   const entry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
   const openEntry = (next: string | undefined) => project && go({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', ...(next ? { entry: next } : {}) })
   // Accept, ✕, a status, a replacement, an entry written by hand (THE-27): each read back by the Journal's next read.
-  const journalActions = useJournalActions(say, journal.retry)
+  const journalActions = useJournalActions(say, journal.retry, journal)
   // An entry opened beside the Journal takes the comments' place: while it is open they are not on screen, so not seen.
   const commentsShown = side.comments.shown && !(entry && tab === 'journal')
   const [shownThreads, onThreadShown] = useShownThreads()

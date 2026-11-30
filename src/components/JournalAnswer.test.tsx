@@ -3,12 +3,11 @@
  * status and when, and a replaced decision linked both ways.
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JournalEntry } from '@/api/useJournal'
 import { EntryStanding } from './JournalEntryColumn'
 import { ProjectJournal } from './JournalList'
-
-vi.mock('@/router', () => ({ linkTo: (url: string) => ({ href: url }) }))
 
 const CLAUDE = 'c'.repeat(64)
 const MIKY = 'd'.repeat(64)
@@ -68,6 +67,35 @@ describe('an opened entry’s standing', () => {
     render(<EntryStanding entry={newer} entries={[newer, old]} hrefOf={hrefOf} nameOf={nameOf} />)
     expect(screen.getByText(/^Replaces/).textContent).toContain('One search box')
     expect(screen.getByRole('link', { name: 'One search box' }).getAttribute('href')).toBe('/journal/4')
+  })
+
+  it('a replaced decision offers Undo, which makes it accepted again and so drops what replaced it', () => {
+    const setStatus = vi.fn()
+    const newer = entry('3', 'accepted', 'Main and All')
+    const old = entry('4', 'superseded', 'One search box', { replacement: '3', statusBy: MIKY, statusAt: 1_795_970_100 })
+    render(<EntryStanding entry={old} entries={[newer, old]} actions={{ setStatus }} nameOf={nameOf} />)
+    expect(screen.getByText(/^Replaced by/).textContent).toContain('Main and All')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(setStatus).toHaveBeenCalledWith(old, 'accepted')
+  })
+
+  it('marking a decision Superseded asks which decision replaced it, and writes both together', async () => {
+    const setStatus = vi.fn()
+    const newer = entry('3', 'accepted', 'Main and All')
+    const waiting = entry('5', 'proposed', 'Not yet answered')
+    render(<EntryStanding entry={DECIDED} entries={[DECIDED, newer, waiting]} actions={{ setStatus }} nameOf={nameOf} />)
+    await userEvent.click(screen.getByRole('combobox', { name: 'Status' }))
+    await userEvent.click(await screen.findByRole('option', { name: /Superseded/ }))
+    expect(setStatus).not.toHaveBeenCalled()
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Replaced by which decision?' }))
+    expect(screen.queryByRole('option', { name: 'Not yet answered' })).toBeNull()
+    await userEvent.click(await screen.findByRole('option', { name: 'Main and All' }))
+    expect(setStatus).toHaveBeenCalledWith(DECIDED, 'superseded', '3')
+  })
+
+  it('a decision its own writer accepted says no "Accepted by" line; one accepted by someone else does', () => {
+    render(<EntryStanding entry={{ ...DECIDED, statusBy: CLAUDE }} entries={[DECIDED]} nameOf={nameOf} />)
+    expect(screen.queryByText(/^Accepted by/)).toBeNull()
   })
 
   it('an entry that waits offers Accept and ✕ to whoever may write, and nothing to change yet', () => {

@@ -17,6 +17,8 @@ const NEW = '9e1c0c2a-1f53-4c9e-9d7e-2f1f1b0f8d11'
 
 let relayEvents: SignedEvent[] = []
 let n = 0
+/** Set, the relay refuses every write with these words. */
+let refuse: string | undefined
 const tag = (e: { tags: string[][] }, name: string) => e.tags.find((t) => t[0] === name)?.[1]
 const matches = (e: SignedEvent, f: Record<string, unknown>) =>
   Object.entries(f).every(([key, want]) => {
@@ -40,6 +42,7 @@ const query = async (filters: Record<string, unknown>[]) =>
 vi.mock('./store', () => ({
   relay: {
     publish: async (event: SignedEvent) => {
+      if (refuse) return { ok: false, reason: refuse }
       relayEvents.push(event)
       return { ok: true }
     },
@@ -131,5 +134,31 @@ describe('writing an entry by hand', () => {
     await writeJournalEntry({ word: 'decision', title: 'Keep the box', text: '', team: PROJECT_TEAM, about: PROJECT })
     expect(entryOf(filesOf(relayEvents)[0], new Set([PROJECT]))).toMatchObject({ word: 'decision', status: 'accepted', decider: ME })
     expect(mine().at(-1)!.tags).toContainEqual(['p', ME])
+  })
+
+  it('its text is plain text: the description change carries no content format', async () => {
+    relayEvents = []
+    await writeJournalEntry({ word: 'update', title: 'Shipped', text: 'A *star* stays a star.', team: PROJECT_TEAM, about: PROJECT })
+    const description = mine().find((e) => tag(e, 'field') === 'description')!
+    expect(tag(description, 'value')).toBe('A *star* stays a star.')
+    expect(description.tags.some((t) => t[0] === 'content-format')).toBe(false)
+  })
+})
+
+describe('a write the relay refuses', () => {
+  afterEach(() => {
+    refuse = undefined
+  })
+
+  it('a refused answer says, in plain words, that you can’t write in that team', async () => {
+    refuse = 'restricted: not a member of this group'
+    expect(await setJournalStatus(entryFor(), 'accepted')).toEqual({ ok: false, reason: 'You can’t write in this team’s Journal.' })
+    expect(readBack()).toMatchObject({ status: 'proposed' })
+  })
+
+  it('any other refusal is a plain try-again, never the relay’s own words', async () => {
+    relayEvents = []
+    refuse = 'error: rate-limited 30/min'
+    expect(await writeJournalEntry({ word: 'update', title: 'Shipped', text: '', team: PROJECT_TEAM, about: PROJECT })).toEqual({ ok: false, reason: 'Couldn’t save. Try again.' })
   })
 })

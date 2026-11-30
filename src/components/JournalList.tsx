@@ -59,6 +59,8 @@ export function AcceptReject({ onAnswer, busy = false }: { onAnswer: (accept: bo
 /** "Accepted by Miky · 2 days ago": who set the current status and when, shown as it is; nothing while it was never set. */
 export function statusLine(entry: JournalEntry, nameOf: (pubkey: string) => string): string | undefined {
   if (!entry.statusBy || !entry.statusAt || entry.status === 'proposed') return undefined
+  // Nobody answered an Update, or a call its own writer settled as it wrote it: the "written by" line says all there is.
+  if (entry.word === 'update' || (entry.status === 'accepted' && entry.statusBy === entry.author)) return undefined
   // Osnova's own status names, as the badge says them ("Posted" for an Update is still open: the project's Later list).
   const label = { accepted: 'Accepted', rejected: 'Rejected', superseded: 'Superseded' }[entry.status] ?? entry.status
   return `${label} by ${nameOf(entry.statusBy)} · ${ago(entry.statusAt)}`
