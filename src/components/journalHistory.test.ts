@@ -24,6 +24,11 @@ describe('an entry’s History', () => {
     ])
   })
 
+  it('says who cleared the decider, when a change sets it to nobody', () => {
+    const cleared = change(QA2, 400, [['field', 'decider'], ['value', '']])
+    expect(journalHistory([cleared], nameOf, personOf).map((e) => [e.by.name, e.text])).toEqual([['QA-2', 'cleared who decided it']])
+  })
+
   it('leaves out a change a person does not read here, such as what it is about', () => {
     expect(journalHistory([change(CLAUDE, 100, [['field', 'about'], ['value', 'p1']])], nameOf, personOf)).toEqual([])
   })
