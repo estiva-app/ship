@@ -7,9 +7,9 @@
  * Changed from the stories: an entry from a Claude session says where it was said (its why) where a marked source
  * would be; no Insights or Risks; the To decide filter is back (the project's Done-when, 28 Nov).
  */
-import { useState } from 'react'
-import { IconNotebook } from '@tabler/icons-react'
-import { Avatar, Card, EmptyState, MetaText, SectionHeader, SkeletonList, StatusMark, Tabs } from '@estiva-app/ui'
+import { useState, type ReactNode } from 'react'
+import { IconNotebook, IconX } from '@tabler/icons-react'
+import { Avatar, Button, Card, EmptyState, IconButton, MetaText, SectionHeader, SkeletonList, StatusMark, Tabs } from '@estiva-app/ui'
 import type { JournalEntry, JournalRead } from '@/api/useJournal'
 import { ago } from '@/lib/time'
 
@@ -38,7 +38,42 @@ export interface JournalPeople {
   pictureOf?: (pubkey: string) => string | undefined
 }
 
-interface EntryProps extends JournalPeople {
+/**
+ * Accept (primary) and a secondary ✕ on an entry that waits, signed as you (Miky, 16 Nov, in place of Yes / No; the
+ * story's AcceptReject). Anyone who may write in the team answers, the named decider included but not only them.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-journal-entry-shows-who-decided-and-who-wrote-it-and-the-decider-is-told-once.md
+ */
+export function AcceptReject({ onAnswer, busy = false }: { onAnswer: (accept: boolean) => void; busy?: boolean }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      <Button size="small" variant="primary" disabled={busy} onClick={() => onAnswer(true)}>
+        Accept
+      </Button>
+      <IconButton variant="muted" tooltip="Turn down" aria-label="Turn down" disabled={busy} onClick={() => onAnswer(false)}>
+        <IconX size={16} stroke={1.5} />
+      </IconButton>
+    </span>
+  )
+}
+
+/** "Accepted by Miky · 2 days ago": who set the current status and when, shown as it is; nothing while it was never set. */
+export function statusLine(entry: JournalEntry, nameOf: (pubkey: string) => string): string | undefined {
+  if (!entry.statusBy || !entry.statusAt || entry.status === 'proposed') return undefined
+  // Nobody answered an Update, or a call its own writer settled as it wrote it: the "written by" line says all there is.
+  if (entry.word === 'update' || (entry.status === 'accepted' && entry.statusBy === entry.author)) return undefined
+  // Osnova's own status names, as the badge says them ("Posted" for an Update is still open: the project's Later list).
+  const label = { accepted: 'Accepted', rejected: 'Rejected', superseded: 'Superseded' }[entry.status] ?? entry.status
+  return `${label} by ${nameOf(entry.statusBy)} · ${ago(entry.statusAt)}`
+}
+
+/** What a person can do to an entry from its list: answer one that waits. Absent where nobody may write. */
+export interface JournalAnswer {
+  onAnswer?: (entry: JournalEntry, accept: boolean) => void
+  /** The entries whose answer is on its way: their buttons wait. */
+  answering?: ReadonlySet<string>
+}
+
+interface EntryProps extends JournalPeople, JournalAnswer {
   entry: JournalEntry
   isNew: boolean
   selected: boolean
@@ -46,7 +81,7 @@ interface EntryProps extends JournalPeople {
 }
 
 /** One entry: who wrote it, its word, when and where it was said; its title, and the dot while new. */
-function JournalEntryRow({ entry, isNew, selected, onOpen, nameOf, pictureOf }: EntryProps) {
+function JournalEntryRow({ entry, isNew, selected, onOpen, nameOf, pictureOf, onAnswer, answering }: EntryProps) {
   const name = nameOf(entry.author)
   const status = STATUS_LABEL[entry.status]
   const ended = ENDED.has(entry.status)
@@ -66,10 +101,16 @@ function JournalEntryRow({ entry, isNew, selected, onOpen, nameOf, pictureOf }: 
               {entry.why ? ` · ${entry.why}` : ''}
             </MetaText>
           </span>
-          {status && (
-            <span className="ml-auto flex shrink-0 items-center">
-              <StatusMark status={status} />
+          {entry.status === 'proposed' && onAnswer ? (
+            <span className="ml-auto">
+              <AcceptReject busy={answering?.has(entry.address)} onAnswer={(accept) => onAnswer(entry, accept)} />
             </span>
+          ) : (
+            status && (
+              <span className="ml-auto flex shrink-0 items-center">
+                <StatusMark status={status} />
+              </span>
+            )
           )}
         </div>
         <div className={ended ? 'flex flex-col gap-0.5 pl-7 opacity-60' : 'flex flex-col gap-0.5 pl-7'}>
@@ -86,7 +127,7 @@ function JournalEntryRow({ entry, isNew, selected, onOpen, nameOf, pictureOf }: 
 const markerClass = (entry: JournalEntry) =>
   entry.status === 'proposed' ? 'border-info-default bg-bg-surface' : ENDED.has(entry.status) ? 'border-border-strong bg-border-strong' : 'border-info-default bg-info-default'
 
-export interface JournalTimelineProps extends JournalPeople {
+export interface JournalTimelineProps extends JournalPeople, JournalAnswer {
   entries: readonly JournalEntry[]
   label: string
   isNew: (entry: JournalEntry) => boolean
@@ -112,21 +153,26 @@ export interface ProjectJournalProps extends Omit<JournalTimelineProps, 'entries
   read: JournalRead
   /** Read it again, the error state's Try again. */
   onRetry?: () => void
+  /** The box to write an update or a decision in, at the top; absent where nobody may write. */
+  box?: ReactNode
 }
 
-/** The project's Journal tab: the filters, then the timeline, at the reading width. */
-export function ProjectJournal({ read, onRetry, ...timeline }: ProjectJournalProps) {
+/** The project's Journal tab: the box, the filters, then the timeline, at the reading width. */
+export function ProjectJournal({ read, onRetry, box, ...timeline }: ProjectJournalProps) {
   const [filter, setFilter] = useState<JournalFilter>('all')
   if (read.state === 'loading') return <SkeletonList rows={4} />
   if (read.state === 'error') return <EmptyState scope="section" message="Couldn’t load the Journal." {...(onRetry ? { action: { label: 'Try again', onClick: onRetry } } : {})} />
   const { entries } = read
   if (!entries.length)
     return (
-      <EmptyState
-        scope="section"
-        icon={<IconNotebook size={24} stroke={1.5} />}
-        message="Nothing in the Journal yet. Decisions and updates recorded on this project show here."
-      />
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+        {box}
+        <EmptyState
+          scope="section"
+          icon={<IconNotebook size={24} stroke={1.5} />}
+          message="Nothing in the Journal yet. Decisions and updates recorded on this project show here."
+        />
+      </div>
     )
   const tabs = (['all', 'decided', 'updates', 'to-decide'] as const).map((id) => ({
     id,
@@ -136,6 +182,7 @@ export function ProjectJournal({ read, onRetry, ...timeline }: ProjectJournalPro
   const shown = filterJournal(entries, filter)
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      {box}
       <Tabs tabs={tabs} active={filter} onChange={(id) => setFilter(id as JournalFilter)} size="small" />
       {shown.length ? (
         <JournalTimeline entries={shown} label="Journal" {...timeline} />
@@ -150,7 +197,7 @@ export function ProjectJournal({ read, onRetry, ...timeline }: ProjectJournalPro
  * An issue's own entries, under its description: drawn only when it has some, and nothing while they load, so the
  * issue's text, status and comment box never move (Miky, THE-28 kickoff).
  */
-export function IssueJournal({ read, ...timeline }: ProjectJournalProps) {
+export function IssueJournal({ read, box: _box, ...timeline }: ProjectJournalProps) {
   if (read.state !== 'ready' || !read.entries.length) return null
   return (
     <section className="flex flex-col gap-2" aria-label="About this issue">
