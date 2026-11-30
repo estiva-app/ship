@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { IconHourglass, IconNotebook, IconReplace, IconX } from '@tabler/icons-react'
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
-import type { ContentFormat } from '@estiva-app/protocol'
+import { CONTENT_FORMAT_TAG, contentFormatOf, type ContentFormat, type SignedEvent } from '@estiva-app/protocol'
 import { Button, Card, CollapsibleSection, IconButton, Link, LinkPickers, MetaText, Panel, ScrollArea, SkeletonList, StatusMark, WithTooltip, type PickerOption } from '@estiva-app/ui'
 import { History } from '@/components/History'
 import { journalHistory } from '@/components/journalHistory'
@@ -188,6 +188,17 @@ export function EntryStanding({
   )
 }
 
+/**
+ * An opened entry's text as it is drawn. `openFile` hands back the change's `content-format` word as the wire has it
+ * (`estiva-blocks-1`), and the renderer takes the format `contentFormatOf` names (`blocks`): passing the word through
+ * drew a Claude-written entry's block document as JSON (THEJ-3). No word is marker text (§13.4).
+ */
+export function entryText(description: { value: string; format?: string } | undefined): { value: string; format: ContentFormat } | null {
+  if (!description?.value) return null
+  const tags = description.format ? [[CONTENT_FORMAT_TAG, description.format]] : []
+  return { value: description.value, format: contentFormatOf({ tags } as unknown as SignedEvent) }
+}
+
 /** The entry's text, opened with it: its current text only (§6.13), never its history. `undefined` while it reads. */
 function useEntryText(entry: JournalEntry): { value: string; format: ContentFormat } | null | undefined {
   const [text, setText] = useState<{ address: string; text: { value: string; format: ContentFormat } | null }>()
@@ -195,8 +206,7 @@ function useEntryText(entry: JournalEntry): { value: string; format: ContentForm
     let live = true
     openFile(loadQuery(), { kind: HIGHLIGHT_KIND, pubkey: entry.author, d: entry.d }, { text: true })
       .then((file) => {
-        const description = file?.fields.description
-        if (live) setText({ address: entry.address, text: description?.value ? { value: description.value, format: (description.format ?? 'marker') as ContentFormat } : null })
+        if (live) setText({ address: entry.address, text: entryText(file?.fields.description) })
       })
       .catch(() => {
         if (live) setText({ address: entry.address, text: null })
