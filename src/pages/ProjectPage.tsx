@@ -942,6 +942,7 @@ export function ProjectPage({
               say={say}
               refresh={refresh}
               onClose={() => openEntry(undefined)}
+              people={people}
             />
           ) : undefined
         }
