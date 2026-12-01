@@ -19,20 +19,20 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Name · Folder · bar and count · lead named, on the whole workspace's Active tab. */
+/** Name and lead's face · team · at its foot the ring and who changed it last, on the Active tab. */
 export const Default: Story = {}
 
-/** On All or Archived the line also says its status. */
+/** On All or Archived the foot also says its status. */
 export const WithStatus: Story = { args: { showStatus: true } }
 
-/** On a Folder's own Projects: no Folder line. */
+/** On a team's own Projects: no team line. */
 export const InAFolder: Story = { args: { showFolder: false } }
 
 /** A long name: two lines at most. */
 export const LongName: Story = { args: { project: PROJECT_TABS.active[1] } }
 
-/** No issues: an empty bar and "0 / 0"; no lead: no line for one. */
+/** No issues: an empty ring and "0/0"; no lead: no face. */
 export const NoIssuesNoLead: Story = { args: { project: PROJECT_TABS.active[2] } }
 
-/** Archived: the name and the bar quieter. */
+/** Archived: the name quieter. */
 export const Archived: Story = { args: { project: PROJECT_TABS.archived[0], showStatus: true } }

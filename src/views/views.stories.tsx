@@ -11,7 +11,7 @@ import type { RelatedState } from '@/api/useRelated'
 import { IssueView } from './IssueView'
 import { IssuesView, type IssuesScope } from './IssuesView'
 import { ProjectView } from './ProjectView'
-import { ProjectsView, type ProjectsLayout } from './ProjectsView'
+import { ProjectsView, type ProjectsLayout, type ProjectsViewProps } from './ProjectsView'
 import { TopicsView } from './TopicsView'
 import { TopicView, type TopicPageView, type TopicViewProps } from './TopicView'
 import { ThreadListView } from '@/components/conversations/ThreadList'
@@ -103,12 +103,12 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 /** Projects in tabs by status, opening on Active as a table; the switch beside Add project shows cards (SHIPS-7). */
-function ProjectsStory({ lists, firstLayout = 'table', folder }: { lists: Record<ProjectsTab, typeof PROJECT_TABS.all>; firstLayout?: ProjectsLayout; folder?: string }) {
-  const [tab, setTab] = useState<ProjectsTab>('active')
+function ProjectsStory({ lists, firstLayout = 'table', folder, firstTab = 'active', deleted }: { lists: Record<ProjectsTab, typeof PROJECT_TABS.all>; firstLayout?: ProjectsLayout; folder?: string; firstTab?: ProjectsTab; deleted?: ProjectsViewProps['deleted'] }) {
+  const [tab, setTab] = useState<ProjectsTab>(firstTab)
   const [layout, setLayout] = useState<ProjectsLayout>(firstLayout)
   return (
     <Shell current="projects">
-      <ProjectsView title={folder ? `${folder} · Projects` : 'Projects'} lists={lists} tab={tab} onTab={setTab} layout={layout} onLayout={setLayout} showFolder={!folder} onAddProject={fn()} />
+      <ProjectsView title={folder ? `${folder} · Projects` : 'Projects'} lists={lists} tab={tab} onTab={setTab} layout={layout} onLayout={setLayout} showFolder={!folder} onAddProject={fn()} {...(deleted ? { deleted } : {})} />
     </Shell>
   )
 }
@@ -120,6 +120,26 @@ export const ProjectsCards: Story = { render: () => <ProjectsStory lists={PROJEC
 
 /** A Folder's Projects: its name before the title, no Folder column. */
 export const ProjectsInAFolder: Story = { render: () => <ProjectsStory lists={PROJECT_TABS} folder="Estiva HQ" /> }
+
+/** All: every status mixed, each project's team under its name. */
+export const ProjectsAll: Story = { render: () => <ProjectsStory lists={PROJECT_TABS} firstTab="all" /> }
+
+/** Cards on All: the row's facts at the card's foot, on one line: the ring, the status, the last change. */
+export const ProjectsCardsAll: Story = { render: () => <ProjectsStory lists={PROJECT_TABS} firstLayout="cards" firstTab="all" /> }
+
+/** Archived, its Deleted filter: the kit's list rows, Restore at the end. */
+export const ProjectsDeleted: Story = {
+  render: () => (
+    <ProjectsStory
+      lists={PROJECT_TABS}
+      firstTab="archived"
+      deleted={[
+        { href: '#/project/old-1', title: 'Old onboarding', deleted: 'Deleted by Ana · 3 Nov', onRestore: () => Promise.resolve() },
+        { href: '#/project/old-2', title: 'Pricing page experiment', deleted: 'Deleted by you · 28 Oct', onRestore: () => Promise.resolve() },
+      ]}
+    />
+  ),
+}
 
 /** No projects at all: every tab says so in one line. */
 export const ProjectsEmpty: Story = { render: () => <ProjectsStory lists={{ all: [], planned: [], active: [], completed: [], archived: [] }} /> }

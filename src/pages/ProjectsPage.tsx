@@ -4,12 +4,13 @@ import { useUnfinished } from './creating'
 import { useDeletedIssues } from '@/api/useDeletedIssues'
 import { createProject, keyProblem, me, projectKeys, setProjectDeleted, suggestKey, takenKeys, type DirectoryView, type WorkspaceState } from '@/api'
 import { useThreads } from '@/api/useThreads'
-import { day } from '@/lib/time'
+import { day, editedLabel } from '@/lib/time'
+import { lastEditOf } from '@/lib/topics'
 import type { FolderSummary } from '@estiva-app/interop'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { ProjectsView, type ProjectsLayout } from '@/views/ProjectsView'
 import type { Archives } from '@/lib/archive'
-import { projectTabs } from '@/lib/projects'
+import { projectTabs, type ProjectRowData } from '@/lib/projects'
 import { go, href, type ProjectsTab } from '../router'
 import { act, type Say } from './act'
 import { useReopenHeld } from '@/auth/heldTyping'
@@ -68,8 +69,16 @@ export function ProjectsPage({ state, directory, teams, archives, tab, folder, s
     const here = folder ? projectsIn(state.projects, teams ?? [], folder) : state.projects
     // A deleted project leaves every tab for the Archived tab's Deleted filter (SPEC §6.5).
     const live = here.filter((p) => !p.deleted)
+    const tabs = folder ? projectTabs(live, state.issues, archives, directory.personOf) : projectTabs(live, state.issues, archives, directory.personOf, teams ?? [])
+    // Who changed each last and when, as a team's page says it of the same project ("Ana, 5h ago").
+    const byAddr = new Map(live.map((project) => [project.addr, project]))
+    const withEdit = (row: ProjectRowData): ProjectRowData => {
+      const project = byAddr.get(row.addr)
+      const edit = project?.author && project.createdAt !== undefined ? lastEditOf({ author: project.author, createdAt: project.createdAt, fields: project.fields ?? {} }) : undefined
+      return edit ? { ...row, at: edit.at, edited: editedLabel(directory.nameOf(edit.by), edit.at) } : row
+    }
     return {
-      lists: folder ? projectTabs(live, state.issues, archives, directory.personOf) : projectTabs(live, state.issues, archives, directory.personOf, teams ?? []),
+      lists: Object.fromEntries(Object.entries(tabs).map(([id, rows]) => [id, rows.map(withEdit)])) as typeof tabs,
       deleted: here.flatMap((project) =>
         project.deleted
           ? [
