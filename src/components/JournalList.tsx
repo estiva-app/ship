@@ -9,10 +9,11 @@
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { IconNotebook, IconX } from '@tabler/icons-react'
-import { Avatar, Button, Card, EmptyState, IconButton, MetaText, SectionHeader, SkeletonList, Tabs, cn } from '@estiva-app/ui'
+import { Avatar, Button, Card, EmptyState, IconButton, Link, MetaText, SectionHeader, SkeletonBar, Tabs, cn } from '@estiva-app/ui'
 import type { JournalEntry, JournalRead } from '@/api/useJournal'
 import { JournalWordChip } from '@/components/JournalWordChip'
 import { ago, agoOrDate, day } from '@/lib/time'
+import { linkTo } from '@/router'
 
 export type JournalFilter = 'all' | 'decided' | 'updates' | 'to-decide'
 
@@ -225,11 +226,41 @@ export interface ProjectJournalProps extends Omit<JournalTimelineProps, 'entries
   box?: ReactNode
 }
 
+/** Entries still coming, shaped as they draw: the filters' row, then each entry's who-and-when row over its title. */
+function JournalSkeleton() {
+  return (
+    <div aria-hidden className="flex flex-col gap-6 animate-skeleton-in">
+      <SkeletonBar shape="control" className="h-7 w-72" />
+      <div className="flex flex-col gap-2 pl-7">
+        {TITLE_WIDTHS.map((width, i) => (
+          // On the entries' text edge: a card's 1px edge and its 12px.
+          <div key={i} className="ml-px flex flex-col gap-1 p-3">
+            <span className="flex h-6 items-center gap-2">
+              <SkeletonBar shape="round" className="size-5" />
+              <SkeletonBar className="h-3 w-20" />
+              <SkeletonBar className="h-3 w-12" />
+            </span>
+            <SkeletonBar className="h-3.5" style={{ width }} />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+const TITLE_WIDTHS = ['62%', '48%', '70%', '40%']
+
 /** The project's Journal tab: the box, the filters, then the timeline, at the reading width. */
 export function ProjectJournal({ read, onRetry, box, ...timeline }: ProjectJournalProps) {
   const [filter, setFilter] = useState<JournalFilter>('all')
-  if (read.state === 'loading') return <SkeletonList rows={4} />
-  if (read.state === 'error') return <EmptyState scope="section" message="Couldn’t load the Journal." {...(onRetry ? { action: { label: 'Try again', onClick: onRetry } } : {})} />
+  // Loading and a failed read keep the box where it will stay: writing waits on no read, and nothing jumps when the
+  // entries land (Katerina, 1 December).
+  if (read.state === 'loading' || read.state === 'error')
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+        {box}
+        {read.state === 'loading' ? <JournalSkeleton /> : <EmptyState scope="section" message="Couldn’t load the Journal." {...(onRetry ? { action: { label: 'Try again', onClick: onRetry } } : {})} />}
+      </div>
+    )
   const { entries } = read
   if (!entries.length)
     return (
@@ -263,14 +294,29 @@ export function ProjectJournal({ read, onRetry, box, ...timeline }: ProjectJourn
 
 /**
  * An issue's own entries, under its description: drawn only when it has some, and nothing while they load, so the
- * issue's text, status and comment box never move (Miky, THE-28 kickoff).
+ * issue's text, status and comment box never move (Miky, THE-28 kickoff); a read that failed says so, with Try again.
  */
-export function IssueJournal({ read, box: _box, ...timeline }: ProjectJournalProps) {
-  if (read.state !== 'ready' || !read.entries.length) return null
+export function IssueJournal({ read, onRetry, box: _box, journalHref, ...timeline }: ProjectJournalProps & { journalHref?: string }) {
+  if (read.state === 'loading' || (read.state === 'ready' && !read.entries.length)) return null
+  // Where the entries are kept and written: the project's Journal tab (Katerina, 1 December).
+  const open = journalHref ? (
+    // The kit's "open it elsewhere" beside a note: the note's grey, underlined.
+    <span className="text-caption text-text-secondary">
+      <Link variant="underlined" {...linkTo(journalHref)}>
+        Open Journal
+      </Link>
+    </span>
+  ) : undefined
   return (
     <section className="flex flex-col gap-2" aria-label="About this issue">
-      <SectionHeader title="About this issue" count={read.entries.length} />
-      <JournalTimeline entries={read.entries} label="About this issue" {...timeline} />
+      {/* The heading's own 8px outdented, so its words stand on the description's edge (Katerina, 1 December). */}
+      <SectionHeader title="About this issue" hover="none" className="-mx-2" {...(read.state === 'ready' ? { count: read.entries.length } : {})} {...(open ? { trailing: open } : {})} />
+      {read.state === 'error' ? (
+        // A read that failed says so in words, never as no entries (Katerina, 1 December).
+        <EmptyState scope="section" message="Couldn’t load this issue’s Journal entries." {...(onRetry ? { action: { label: 'Try again', onClick: onRetry } } : {})} />
+      ) : (
+        <JournalTimeline entries={read.entries} label="About this issue" {...timeline} />
+      )}
     </section>
   )
 }

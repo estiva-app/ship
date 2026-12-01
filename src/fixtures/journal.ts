@@ -60,6 +60,7 @@ export const ONE_JOURNAL_ENTRY: JournalEntry[] = [entry('k1', 0.15, { author: KE
 /** The text an opened entry reads, by its id. */
 export const JOURNAL_TEXT: Record<string, string> = {
   e5: '“An entry is nobody’s app.” The same entry can show in a project’s Journal, a Peek conversation or another app. What makes one Ship’s is that it is about a Ship file: a project or an issue.',
+  e8: 'Any accepted decision may be marked replaced by any other, whatever its status.',
   e7: 'The relay takes several fields in one change and refuses the whole change when one is out of date, so an entry never stands half-written.',
 }
 

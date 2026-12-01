@@ -331,8 +331,9 @@ export function ThreadListView(props: ThreadListViewProps) {
       open={openId}
       onOpenChange={setOpenId}
       loading={props.loading}
-      // Ship's words (Katerina, 2 November: Ship keeps its own where the kit differs).
-      empty="No conversations yet."
+      // Ship's words (Katerina, 2 November: Ship keeps its own where the kit differs); a framed column may say its own:
+      // an opened Journal entry says "No comments yet." under its "Comments" (Katerina, 1 December).
+      empty={props.frame?.empty ?? 'No conversations yet.'}
       box={box}
       below={horizon}
       {...(props.frame ? { title: props.frame.title, lead: props.frame.lead, ...(props.frame.actions ? { actions: props.frame.actions } : {}) } : {})}
