@@ -29,7 +29,8 @@ const draw = (entry: JournalEntry, text: string | null = null) =>
       entry={entry}
       nameOf={nameOf}
       text={text === null ? null : { value: text, format: 'marker' }}
-      actions={{ setStatus: () => undefined }}
+      actions={{ setStatus: () => undefined, setDecider: () => undefined }}
+      people={[{ value: RAVI, name: 'Ravi Mehta' }]}
       history={{ open: false, onOpenChange: () => undefined, pending: false, entries: [] }}
       commentCount={0}
       conversation={({ lead }) => <div>{lead}</div>}
@@ -56,5 +57,12 @@ describe('an opened entry’s byline', () => {
     const words = screen.getByText('The type names the word; the word is a field.')
     const status = screen.getByRole('combobox', { name: /status/i })
     expect(words.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('puts what waits on you under its pickers: who decided, then Accept', () => {
+    draw({ ...decision(RAVI), status: 'proposed' }, 'Words.')
+    const decider = screen.getByRole('combobox', { name: /decided/i })
+    const accept = screen.getByRole('button', { name: 'Accept' })
+    expect(decider.compareDocumentPosition(accept) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

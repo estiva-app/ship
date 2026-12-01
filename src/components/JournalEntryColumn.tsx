@@ -116,43 +116,11 @@ export function EntryStanding({
   const [choosing, setChoosing] = useState(false)
   return (
     <span className="flex flex-col gap-2" data-journal-standing>
-      {entry.status === 'proposed' && actions ? (
-        <JournalNotice icon={<IconHourglass size={16} stroke={1.5} />} title="Waiting for your answer" action={<AcceptReject busy={busy} onAnswer={(accept) => void actions.setStatus(entry, accept ? 'accepted' : 'rejected')} />} />
-      ) : null}
-      {entry.status === 'superseded' && (
-        <JournalNotice
-          icon={<IconReplace size={16} stroke={1.5} />}
-          title={<>Replaced by {replacedBy ? linkOf(replacedBy) : 'a newer decision, on the project’s Journal'}</>}
-          {...(actions
-            ? {
-                action: (
-                  <Button size="small" variant="muted" disabled={busy} onClick={() => void actions.setStatus(entry, 'accepted')}>
-                    Undo
-                  </Button>
-                ),
-              }
-            : {})}
-        >
-          {by && <span className="text-caption text-text-muted">{by}</span>}
-        </JournalNotice>
-      )}
-      {/* Sentences, so they wrap: MetaText keeps one line, and a long name or title pushed the column sideways. */}
-      {by && entry.status !== 'superseded' && <span className="text-caption text-text-muted">{by}</span>}
-      {replaces.length > 0 && (
-        <span className="text-caption text-text-muted">
-          Replaces{' '}
-          {replaces.map((other, i) => (
-            <span key={other.address}>
-              {i > 0 ? ', ' : ''}
-              {linkOf(other)}
-            </span>
-          ))}
-        </span>
-      )}
+      {/* Its pickers first, then what waits on you or what replaced it, under them (the prototype's order). */}
       {actions && (entry.status !== 'proposed' || 'owner' in decider) && (
         <span className="flex flex-wrap items-center gap-2">
           <LinkPickers
-            // While it waits, Accept and ✕ above answer it; who decided is still corrected here.
+            // While it waits, Accept and ✕ in the notice under it answer it; who decided is still corrected here.
             {...(entry.status !== 'proposed'
               ? {
                   status: {
@@ -184,6 +152,39 @@ export function EntryStanding({
               options={candidates.map((e) => ({ value: e.d, label: e.title || 'Untitled entry' }))}
             />
           )}
+        </span>
+      )}
+      {entry.status === 'proposed' && actions ? (
+        <JournalNotice icon={<IconHourglass size={16} stroke={1.5} />} title="Waiting for your answer" action={<AcceptReject busy={busy} onAnswer={(accept) => void actions.setStatus(entry, accept ? 'accepted' : 'rejected')} />} />
+      ) : null}
+      {entry.status === 'superseded' && (
+        <JournalNotice
+          icon={<IconReplace size={16} stroke={1.5} />}
+          title={<>Replaced by {replacedBy ? linkOf(replacedBy) : 'a newer decision, on the project’s Journal'}</>}
+          {...(actions
+            ? {
+                action: (
+                  <Button size="small" variant="muted" disabled={busy} onClick={() => void actions.setStatus(entry, 'accepted')}>
+                    Undo
+                  </Button>
+                ),
+              }
+            : {})}
+        >
+          {by && <span className="text-caption text-text-muted">{by}</span>}
+        </JournalNotice>
+      )}
+      {/* Sentences, so they wrap: MetaText keeps one line, and a long name or title pushed the column sideways. */}
+      {by && entry.status !== 'superseded' && <span className="text-caption text-text-muted">{by}</span>}
+      {replaces.length > 0 && (
+        <span className="text-caption text-text-muted">
+          Replaces{' '}
+          {replaces.map((other, i) => (
+            <span key={other.address}>
+              {i > 0 ? ', ' : ''}
+              {linkOf(other)}
+            </span>
+          ))}
         </span>
       )}
     </span>
