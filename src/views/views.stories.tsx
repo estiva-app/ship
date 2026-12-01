@@ -24,6 +24,9 @@ import { archivedNoticeOf } from '@/lib/archive'
 import { knowSpacesAmong } from '@/lib/topicLinks'
 import type { TopicOfFile } from '@/api/foreign'
 import { FileTopics } from '@/components/FileTopics'
+import { ProjectJournal } from '@/components/JournalList'
+import JournalBox, { type JournalWord } from '@/components/JournalBox'
+import type { JournalEntry } from '@/api/useJournal'
 
 /** Attach without a relay: the picked file, shown from the browser's own memory. */
 const pretendUpload = async (file: File) => ({ url: URL.createObjectURL(file), m: file.type || 'application/octet-stream', x: '0'.repeat(64), size: file.size, filename: file.name }) as unknown as Imeta
@@ -371,9 +374,41 @@ function StoryTopics({ start }: { start: TopicOfFile[] }) {
   )
 }
 
-const projectPage = (startTab: ProjectTab, startView: 'table' | 'board' = 'table', readOnlyReason?: string, archived = false, startSide: Side = 'comments'): Story => ({
+/** The Journal's people, by the key an entry names them with. */
+const JOURNAL_PEOPLE: Record<string, { name: string; picture?: string }> = { ana: ANA, ravi: RAVI, mara: MARA }
+const journalEntry = (d: string, word: JournalWord, title: string, author: string, hoursAgo: number, status = 'accepted'): JournalEntry => ({
+  address: `30852:${author}:${d}`,
+  d,
+  author,
+  team: STORY_TEAM.id,
+  word,
+  title,
+  status,
+  ...(status === 'proposed' ? {} : { statusBy: author, statusAt: SECONDS_NOW - hoursAgo * 3600 }),
+  ...(word === 'decision' ? { decider: author } : {}),
+  about: 'rel',
+  why: '',
+  createdAt: SECONDS_NOW - hoursAgo * 3600,
+})
+/** A project's Journal, newest first: two decisions (one waiting for an answer) and two updates. */
+const JOURNAL_ENTRIES: JournalEntry[] = [
+  journalEntry('j1', 'decision', 'Reads switch to the relay on 12 December', 'ravi', 3),
+  journalEntry('j2', 'update', 'Folders and comments now read from the relay', 'ana', 26),
+  journalEntry('j3', 'decision', 'Keep the old read path for two weeks after the switch', 'mara', 50, 'proposed'),
+  journalEntry('j4', 'update', 'Load test passed at four times today’s traffic', 'ravi', 98),
+]
+
+const projectPage = (
+  startTab: ProjectTab,
+  startView: 'table' | 'board' = 'table',
+  readOnlyReason?: string,
+  archived = false,
+  startSide: Side = 'comments',
+): Story => ({
   render: () => {
     const [tab, setTab] = useState<ProjectTab>(startTab)
+    // The Journal: what the box posts lands at the top of the list, under the box.
+    const [entries, setEntries] = useState<JournalEntry[]>(JOURNAL_ENTRIES)
     const [view, setView] = useState<'table' | 'board'>(startView)
     const [status, setStatus] = useState('in_progress')
     const [lead, setLead] = useState('ravi')
@@ -422,6 +457,28 @@ const projectPage = (startTab: ProjectTab, startView: 'table' | 'board' = 'table
           menu={{ archive: archived ? 'own' : 'none', onMove: fn(), onCopyLink: fn(), onArchive: fn(), onDelete: fn() }}
           comments={side.comments}
           overview={side.overview}
+          journal={
+            <ProjectJournal
+              read={{ state: 'ready', entries }}
+              nameOf={(key) => JOURNAL_PEOPLE[key]?.name ?? 'Someone'}
+              pictureOf={(key) => JOURNAL_PEOPLE[key]?.picture}
+              isNew={() => false}
+              onOpen={fn()}
+              onAnswer={fn()}
+              {...(archived
+                ? {}
+                : {
+                    box: (
+                      <JournalBox
+                        onWrite={async ({ word, title }) => {
+                          setEntries((all) => [journalEntry(`typed-${all.length}`, word, title, 'ana', 0), ...all])
+                          return { ok: true }
+                        }}
+                      />
+                    ),
+                  })}
+            />
+          }
         />
       </Shell>
     )
@@ -440,6 +497,9 @@ export const ProjectBoard: Story = projectPage('issues', 'board')
 export const ProjectSignedOut: Story = projectPage('overview', 'table', 'Sign in to react or reply.')
 /** Archived (FOL-46): the notice first on every tab; the fields shut, saying why; the ⋯ holds Unarchive and Delete. */
 export const ProjectArchived: Story = projectPage('overview', 'table', undefined, true)
+
+/** A project, Journal: Update | Decision at the top of the box, the title line and the text, Post in words; what is posted lands at the top of the list. No Add issue on this tab. Click into the box to open it. */
+export const ProjectJournalTab: Story = { name: 'Project Journal', ...projectPage('journal') }
 
 /** One issue: its title, fields and description, and beside it its comments or its Overview; the header's buttons show and hide them, and hold the ⋯. */
 const issuePage = (archivedWithProject = false, withSummary = true, newWhileHidden = false, startSide: Side = 'comments', onASpace = false): Story => ({
