@@ -35,7 +35,7 @@ import type { RelatedState } from '@/api/useRelated'
  * - **Issues** — the issues, full width, because the board has a column per status, with Table / Board at the right
  *   end of the tab row.
  *
- * "Add issue" is on both tabs. No details column (ONE-6, step 4b): the fields are a row under the summary, the
+ * "Add issue" is on Overview and Issues, not on the Journal. No details column (ONE-6, step 4b): the fields are a row under the summary, the
  * actions the header's ⋯. Beside the page on both tabs, one at a time, its comments (step 4c) or its Overview (step
  * 4d: Activity, the conversations elsewhere that name it; its History; what is placed under it, "Related"), each shown
  * or hidden from the header; the Activity tab went into the Overview (Katerina, 2 November). The open tab and the
@@ -211,7 +211,8 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
             size="small"
           />
         )}
-        {onAddIssue && (
+        {/* Not on the Journal: what is written there is an update or a decision, never an issue. The row keeps its height (min-h-8). */}
+        {onAddIssue && tab !== 'journal' && (
           <Button variant="primary" onClick={onAddIssue} disabledReason={readOnlyReason}>
             Add issue
           </Button>

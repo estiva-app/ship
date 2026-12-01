@@ -79,7 +79,7 @@ describe('IssueView, archived (SHI-36)', () => {
   })
 })
 
-const projectView = (tab: 'overview' | 'issues', extra: Partial<ProjectViewProps> = {}) => (
+const projectView = (tab: 'overview' | 'issues' | 'journal', extra: Partial<ProjectViewProps> = {}) => (
   <ProjectView
     crumbs={{ projectsHref: '/projects', title: 'Relay Migration' }}
     header={{ title: 'Relay Migration', description: 'Move every Folder to the new relay.', descriptionFormat: 'marker', archived: true, onRename: vi.fn(), onDescribe: vi.fn() }}
@@ -420,5 +420,19 @@ describe('the page without its details column (ONE-6, step 4b)', () => {
     render(projectView('issues'))
     expect(document.querySelector('[data-page-fields]')).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Status' })).toBeNull()
+  })
+})
+
+describe('ProjectView, Add issue by tab', () => {
+  // Changed on purpose (Katerina, 1 December): what is written on the Journal is an update or a decision, never an issue.
+  it('offers Add issue on Overview and Issues, and not on the Journal', () => {
+    for (const tab of ['overview', 'issues'] as const) {
+      const { unmount } = render(projectView(tab, { header: { title: 'Relay Migration', description: '', descriptionFormat: 'marker', archived: false, onRename: vi.fn(), onDescribe: vi.fn() } }))
+      expect(screen.getByRole('button', { name: 'Add issue' })).toBeInTheDocument()
+      unmount()
+    }
+    render(projectView('journal', { journal: <p>The Journal</p> }))
+    expect(screen.getByText('The Journal')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add issue' })).toBeNull()
   })
 })
