@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TeamMember } from '@estiva-app/conversation'
 import { archiveFolder, me, renameFolder, type DirectoryView, type WorkspaceState } from '@/api'
 import { folderArchiveImpact, loadQuery, readFolder, readTeamMembers, type FolderContents, type FolderSummary } from '@/api/foreign'
+import { readPastLimit } from '@/api/waitedRead'
 import { reloadTopics, useMuted, useTopicActivity, useTopicMembers, useTopics } from '@/api/topics'
 import { ArchiveDialog, ArchivedNotice, type AvatarGroupMember } from '@estiva-app/ui'
 import { ARCHIVE_WORDS, archivedNoticeOf, type Archives } from '@/lib/archive'
@@ -87,7 +88,8 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
     setFailed(false)
     void (async () => {
       try {
-        const next = await readFolder(id)
+        // Past the per-minute limit it stays loading and reads when the wait is over (SHI-71).
+        const next = await readPastLimit(() => readFolder(id), () => live)
         if (live) setContents(next)
       } catch {
         if (live) setFailed(true)
@@ -102,7 +104,8 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
   useEffect(() => {
     let live = true
     setRoster('loading')
-    readTeamMembers(id).then(
+    // Refused for the per-minute limit, it is read after the wait: the pill was missing until a reload (SHI-71).
+    readPastLimit(() => readTeamMembers(id), () => live).then(
       (members) => live && setRoster(members),
       () => live && setRoster('failed'),
     )
