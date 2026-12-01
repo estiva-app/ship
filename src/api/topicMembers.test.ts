@@ -81,3 +81,35 @@ describe("a topic's people are read from the changes naming someone (18d151fb)",
     }
   })
 })
+
+describe('a topic an agent made lists the agent’s owner (THEJ-2)', () => {
+  it('Explore’s Members and the topic’s page list the person the agent’s profile names as owner, and an ownerless agent adds nobody', async () => {
+    const { schnorr } = await import('@noble/curves/secp256k1')
+    const { sha256 } = await import('@noble/hashes/sha256')
+    const { bytesToHex, hexToBytes, utf8ToBytes } = await import('@noble/hashes/utils')
+    const ownerSecret = hexToBytes('0f'.repeat(32))
+    const owner = bytesToHex(schnorr.getPublicKey(ownerSecret))
+    const agent = 'c'.repeat(64)
+    const d = '0b6b8d1e-3f4a-4c2b-9e7d-5a1c2b3d4e5f'
+    const made = `30840:${agent}:${d}`
+    const agentRoot = event({ kind: 30840, pubkey: agent, tags: [['d', d], ['h', TEAM]] })
+    const tag = ['auth', owner, '', bytesToHex(schnorr.sign(sha256(utf8ToBytes(`nostr:agent-auth:${agent}:`)), ownerSecret))]
+    const withOwner = event({ kind: 0, pubkey: agent, tags: [tag], content: JSON.stringify({ name: 'Claude', bot: true }) })
+    const ownerProfile = event({ kind: 0, pubkey: owner, tags: [] })
+    stored.push(agentRoot, withOwner, ownerProfile)
+    try {
+      const members = await readTopicMembers([{ address: made, folder: TEAM } as typeof topic])
+      expect(members.get(made)).toEqual(expect.arrayContaining([agent, owner]))
+      const { listed: people } = await readTopicPlace({ address: made, folder: TEAM })
+      expect(people.map((p) => p.pubkey)).toContain(owner)
+
+      // The same topic, its agent's profile carrying no owner: only the agent is listed.
+      stored.splice(stored.indexOf(withOwner), 1, event({ kind: 0, pubkey: agent, tags: [], content: JSON.stringify({ name: 'Claude', bot: true }) }))
+      resetProfileKeysForTests()
+      const { listed: alone } = await readTopicPlace({ address: made, folder: TEAM })
+      expect(alone.map((p) => p.pubkey)).not.toContain(owner)
+    } finally {
+      stored.splice(stored.indexOf(agentRoot))
+    }
+  })
+})

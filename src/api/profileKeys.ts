@@ -1,3 +1,4 @@
+import type { OwnerOf } from '@estiva-app/conversation'
 import { parseProfile, type SignedEvent } from '@estiva-app/protocol'
 import { relay } from './store'
 
@@ -63,6 +64,19 @@ export async function ownAgents(me: string | undefined): Promise<ReadonlySet<str
   if (!me) return new Set()
   await profileKeys()
   return new Set([...owners].filter(([agent, owner]) => owner === me && agent !== me).map(([agent]) => agent))
+}
+
+/**
+ * Who each agent works for, from the same shared read: what an agent creates
+ * is its owner's too, a file or a topic or space, for whoever opens it
+ * (SPEC §11.8, THEJ-2). When the relay did not answer, the owners last read; before any read, nobody.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-agents-owner-is-a-member-of-the-files-their-agent-writes.md
+ */
+export async function agentOwners(): Promise<OwnerOf> {
+  await profileKeys()
+  const known = new Map(owners)
+  return (author) => known.get(author)
 }
 
 /** Test seam. */
