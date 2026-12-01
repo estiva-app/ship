@@ -137,6 +137,15 @@ describe('a comment by the reader’s own agent (PEE-79)', () => {
     expect(Object.values(dots).flat()).toEqual([theirs.id])
   })
 
+  it('still shows one for a colleague’s agent, whose owner tag is valid but names the colleague', async () => {
+    const colleagueSecret = hexToBytes('0e'.repeat(32))
+    const colleague = bytesToHex(schnorr.getPublicKey(colleagueSecret))
+    const joined = comment(ME, 1500, 'Count me in.')
+    const agents = comment(AGENT, 1800, 'Recorded the decision on the Journal.')
+    const dots = await dotsFor([agentProfile(colleague, colleagueSecret), joined, agents])
+    expect(Object.values(dots).flat()).toEqual([agents.id])
+  })
+
   it('still shows one when the owner tag on the agent’s profile was not signed by the reader', async () => {
     const joined = comment(ME, 1500, 'Count me in.')
     const agents = comment(AGENT, 1800, 'Recorded the decision on the Journal.')
