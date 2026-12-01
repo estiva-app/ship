@@ -9,6 +9,7 @@ import { readMuted } from './useFeedJudges'
 import { nip44 } from './nip44'
 import { relay, signer, times } from './store'
 import { isRateLimited } from '@/lib/relayBudget'
+import { readPastLimit } from './waitedRead'
 
 /**
  * The relay saying the person's requests for the minute are spent is read
@@ -175,14 +176,16 @@ export function ensureTopics(): Promise<unknown> {
 /**
  * The Leaf documents a topic's page lists, with their titles: one read for
  * all of them (SHIPS-4). `undefined` while it reads, `failed` when it did not
- * land. `key` is their addresses, space-separated.
+ * land. `key` is their addresses, space-separated. Refused for the relay's
+ * per-minute limit, it keeps reading and asks again when the wait is over
+ * (SHI-70), as the team page does; anything else is `failed` at once.
  */
 export function useTopicDocuments(key: string): { documents: ForeignObject[] | 'failed' | undefined; retry: () => void } {
   const [answer, setAnswer] = useState<{ key: string; value: ForeignObject[] | 'failed' }>()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true
-    readTopicDocuments(key ? key.split(' ') : []).then(
+    readPastLimit(() => readTopicDocuments(key ? key.split(' ') : []), () => live).then(
       (value) => live && setAnswer({ key, value }),
       () => live && setAnswer({ key, value: 'failed' }),
     )
@@ -197,14 +200,24 @@ export function useTopicDocuments(key: string): { documents: ForeignObject[] | '
 /**
  * Who a topic lists, and its own events, for its page's members pill (TOPI-8): one read when the page opens and
  * again after a Join, Leave or Add. `undefined` until it lands; a failed read keeps the pill out, as a file's does.
+ * Refused for the per-minute limit, it asks again when the wait is over (SHI-70), while the page is still on it.
  */
 export function useTopicPlace(topic: { address: string; folder: string } | undefined): { place: Awaited<ReturnType<typeof readTopicPlace>> | undefined; reload: () => Promise<void> } {
   const [answer, setAnswer] = useState<{ key: string; value: Awaited<ReturnType<typeof readTopicPlace>> }>()
   const key = topic ? `${topic.address} ${topic.folder}` : ''
+  // The topic the page is on now; '' once it has closed. A wait for another one stops asking.
+  const onKey = useRef(key)
+  useEffect(() => {
+    onKey.current = key
+    return () => {
+      onKey.current = ''
+    }
+  }, [key])
   const load = useCallback(async () => {
     if (!topic) return
     try {
-      const value = await readTopicPlace(topic)
+      const value = await readPastLimit(() => readTopicPlace(topic), () => onKey.current === key)
+      if (onKey.current !== key) return
       setAnswer({ key, value })
     } catch (error) {
       console.warn('[topics] members:', error)
