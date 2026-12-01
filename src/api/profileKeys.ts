@@ -69,7 +69,7 @@ export async function ownAgents(me: string | undefined): Promise<ReadonlySet<str
 /**
  * Who each agent works for, from the same shared read: what an agent creates
  * is its owner's too, a file or a topic or space, for whoever opens it
- * (SPEC §11.8, THEJ-2). Names nobody when the relay did not answer.
+ * (SPEC §11.8, THEJ-2). When the relay did not answer, the owners last read; before any read, nobody.
  *
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-agents-owner-is-a-member-of-the-files-their-agent-writes.md
  */
