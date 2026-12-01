@@ -3,7 +3,7 @@ import { IconHourglass, IconReplace, IconX } from '@tabler/icons-react'
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
 import { CONTENT_FORMAT_TAG, contentFormatOf, type ContentFormat, type SignedEvent } from '@estiva-app/protocol'
-import { Button, Card, CollapsibleSection, Divider, IconButton, Link, LinkPickers, MetaText, Property, SectionHeader, SkeletonList, WithTooltip, type PickerOption } from '@estiva-app/ui'
+import { Button, Card, CollapsibleSection, Divider, IconButton, Link, LinkPickers, Property, SectionHeader, SkeletonList, WithTooltip, type PickerOption } from '@estiva-app/ui'
 import { History, type HistoryEntry } from '@/components/History'
 import { journalHistory } from '@/components/journalHistory'
 import type { WorkspacePerson } from '@/components/PageFields'
@@ -133,12 +133,13 @@ export function EntryStanding({
               }
             : {})}
         >
-          {by && <MetaText tone="muted">{by}</MetaText>}
+          {by && <span className="text-caption text-text-muted">{by}</span>}
         </JournalNotice>
       )}
-      {by && entry.status !== 'superseded' && <MetaText tone="muted">{by}</MetaText>}
+      {/* Sentences, so they wrap: MetaText keeps one line, and a long name or title pushed the column sideways. */}
+      {by && entry.status !== 'superseded' && <span className="text-caption text-text-muted">{by}</span>}
       {replaces.length > 0 && (
-        <MetaText tone="muted">
+        <span className="text-caption text-text-muted">
           Replaces{' '}
           {replaces.map((other, i) => (
             <span key={other.address}>
@@ -146,7 +147,7 @@ export function EntryStanding({
               {linkOf(other)}
             </span>
           ))}
-        </MetaText>
+        </span>
       )}
       {actions && (entry.status !== 'proposed' || 'owner' in decider) && (
         <span className="flex flex-wrap items-center gap-2">
@@ -251,20 +252,23 @@ export interface JournalEntryPanelProps {
  * "Comments · n" on the kit's labelled divider, 8px over what each holds; the comments, and the box at the foot.
  */
 export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, nameOf, text, history, commentCount, conversation, onClose }: JournalEntryPanelProps) {
+  // Who wrote it, and who decided where that is someone else: one person is named once (the prototype's byline).
   const writer = nameOf(entry.author)
-  const by = entry.word === 'decision' && entry.decider ? `Decided by ${nameOf(entry.decider)} · written by ${writer}` : `Written by ${writer}`
+  const by = entry.word === 'decision' && entry.decider && entry.decider !== entry.author ? `Decided by ${nameOf(entry.decider)} · written by ${writer}` : `Written by ${writer}`
   // The column's body is 12px in (the kit's); 4px more puts the entry on the panels' 16px.
   const lead = (
-    <div className="flex flex-col gap-6 px-1 pt-1">
+    // Long words (a link in a why) break where they must, so nothing widens the 384px column.
+    <div className="flex flex-col gap-6 px-1 pt-1 break-words">
       <div className="flex flex-col gap-3">
         <span className="flex flex-col gap-1">
           <span className="text-h4 text-text-primary">{entry.title || 'Untitled entry'}</span>
-          <MetaText tone="muted">
-            {by} ·{' '}
+          {/* A sentence, not a figure beside a name: small and quiet as the prototype's, and it wraps (MetaText keeps one line). */}
+          <span className="text-caption text-text-muted">
+            {by},{' '}
             <WithTooltip label={day(entry.createdAt)} inline>
               <span>{agoOrDate(entry.createdAt)}</span>
             </WithTooltip>
-          </MetaText>
+          </span>
         </span>
         <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} />
         {text === undefined ? <SkeletonList rows={2} /> : text ? <ShipRichText value={text.value} format={text.format} nameOf={nameOf} /> : null}
