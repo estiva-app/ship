@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { failureReasonOf } from '@estiva-app/platform'
 import type { WorkspaceEvents, WorkspaceState } from '../nostr/store'
 import { useRefresh } from '../lib/useRefresh'
 import { isRateLimited, isRelayBusy, pausedForMs, relayBudget } from '../lib/relayBudget'
@@ -122,6 +123,10 @@ export function useWorkspace(opened?: Opened): Workspace {
   const [clock, setClock] = useState<string | null>(null)
   const clockSaid = useRef(false)
   const [busy, setBusy] = useState(false)
+  /** A read failed unheard (not reached) under a page already drawn: the poll runs until one lands (SHI-72). */
+  const [behind, setBehind] = useState(false)
+  /** Whether the page has drawn anything: a whole read, or the opened page's own. */
+  const drawn = useRef(false)
   const inFlight = useRef<Promise<void> | null>(null)
   const latest = useRef(0)
   const mounted = useRef(true)
@@ -149,10 +154,12 @@ export function useWorkspace(opened?: Opened): Workspace {
       .then((next) => {
         if (!mounted.current || ticket !== latest.current) return
         events.current = next
+        drawn.current = true
         setState(foldWorkspace(next))
         setReadAt(startedAt)
         setPartial(false)
         setError(null)
+        setBehind(false)
         // Set right: the skew a write would reuse is the wrong one now.
         if (clockSaid.current) forgetClockSkew()
         clockSaid.current = false
@@ -183,6 +190,18 @@ export function useWorkspace(opened?: Opened): Workspace {
           // stays invisible, and without one it is the only thing that can
           // explain the empty page.
           setBusy(true)
+          return
+        }
+        /*
+          A server not reached for a moment under a page already drawn — a laptop
+          waking, the wifi dropping — is the same kind of wait: the page keeps what
+          it shows, says nothing, and reads again until a read lands (SHI-72; Miky,
+          1 Dec). Katerina's open topic page got the red banner on 24 Nov, and it
+          stayed after the connection was back: with the socket live, nothing
+          polled. A page that never drew still says it could not load.
+        */
+        if (drawn.current && failureReasonOf(reason) === 'not-reached') {
+          setBehind(true)
           return
         }
         setError(text)
@@ -305,6 +324,7 @@ export function useWorkspace(opened?: Opened): Workspace {
       asked.then(
         (own) => {
           if (!mounted.current || events.current) return
+          drawn.current = true
           setState(foldWorkspace(own))
           setPartial(true)
         },
@@ -366,7 +386,15 @@ export function useWorkspace(opened?: Opened): Workspace {
   // first read the relay was too busy for is never asked again and the busy
   // banner's "clears on its own" never comes true (APP-9). The same rate as a
   // tab with no socket.
-  useRefresh(poll, { interval: !live || !state?.folders.length })
+  useRefresh(poll, { interval: !live || !state?.folders.length || behind })
+
+  // Behind: the browser saying it is back online asks at once, rather than at the next tick (SHI-72).
+  useEffect(() => {
+    if (!behind) return
+    const back = (): void => void poll()
+    window.addEventListener('online', back)
+    return () => window.removeEventListener('online', back)
+  }, [behind, poll])
 
   return {
     state,
