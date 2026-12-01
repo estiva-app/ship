@@ -23,12 +23,13 @@ const decision = (decider: string): JournalEntry => ({
   why: '',
   createdAt: Math.floor(Date.now() / 1000) - 30,
 })
-const draw = (entry: JournalEntry) =>
+const draw = (entry: JournalEntry, text: string | null = null) =>
   render(
     <JournalEntryPanel
       entry={entry}
       nameOf={nameOf}
-      text={null}
+      text={text === null ? null : { value: text, format: 'marker' }}
+      actions={{ setStatus: () => undefined }}
       history={{ open: false, onOpenChange: () => undefined, pending: false, entries: [] }}
       commentCount={0}
       conversation={({ lead }) => <div>{lead}</div>}
@@ -48,5 +49,12 @@ describe('an opened entry’s byline', () => {
   it('names who decided and who wrote it when they differ', () => {
     draw(decision(RAVI))
     expect(screen.getByText(/^Decided by Ravi Mehta · written by Ana Duarte,/)).toBeTruthy()
+  })
+
+  it('reads its text before where it stands: the text, then the status to change', () => {
+    draw(decision(RAVI), 'The type names the word; the word is a field.')
+    const words = screen.getByText('The type names the word; the word is a field.')
+    const status = screen.getByRole('combobox', { name: /status/i })
+    expect(words.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

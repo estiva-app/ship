@@ -270,8 +270,9 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
             </WithTooltip>
           </span>
         </span>
-        <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} />
+        {/* What it says before where it stands: its text under the byline, then its notice and its pickers (the prototype's order). */}
         {text === undefined ? <SkeletonList rows={2} /> : text ? <ShipRichText value={text.value} format={text.format} nameOf={nameOf} /> : null}
+        <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} />
       </div>
       {entry.why && (
         <section className="flex flex-col gap-2" aria-label="Details">
