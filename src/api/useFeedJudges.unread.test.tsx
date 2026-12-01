@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import type { SignedEvent } from '@estiva-app/protocol'
+import { schnorr } from '@noble/curves/secp256k1'
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils'
 
 /*
   A project you never joined shows no unread dots (SPEC §11.8, CON-19). Ship
@@ -10,7 +13,9 @@ import type { SignedEvent } from '@estiva-app/protocol'
   under it are covered in `useFeedJudges.test.ts`, the verdict a page acts on
   is covered here (PEE-50 planted it, and nothing went red).
 */
-const ME = 'c'.repeat(64)
+/** The reader's key, from a secret, so the test can sign an owner tag for the reader's agent (PEE-79). */
+const ME_SECRET = hexToBytes('0c'.repeat(32))
+const ME = bytesToHex(schnorr.getPublicKey(ME_SECRET))
 const OWNER = 'a'.repeat(64)
 const ELSE = 'd'.repeat(64)
 const PROJECT = { addr: `30850:${OWNER}:the-project`, createdAt: 1000 }
@@ -24,7 +29,11 @@ let onRelay: SignedEvent[] = []
 let mutePlaintext: string | undefined
 vi.mock('./store', () => ({
   relay: { queryAll: async () => onRelay },
-  signer: { pubkey: 'c'.repeat(64) },
+  signer: {
+    get pubkey() {
+      return ME
+    },
+  },
 }))
 vi.mock('./nip44', () => ({ nip44: { decrypt: async () => mutePlaintext } }))
 vi.mock('../auth/estivaId', () => ({ signedIn: () => true }))
@@ -33,6 +42,7 @@ vi.mock('@/lib/useRefresh', () => ({ useRefresh: () => {} }))
 const { useFeedJudges, resetFeedFactsForTests } = await import('./useFeedJudges')
 const { unreadByThread } = await import('./unreadFeed')
 const { readState } = await import('../nostr/read')
+const { resetProfileKeysForTests } = await import('./profileKeys')
 
 let n = 0
 /** A comment on the project as Ship publishes one: NIP-22, the project as its root. */
@@ -101,5 +111,36 @@ describe('unread dots on a project page', () => {
     const theirs = comment(ELSE, 2000, 'Shipping Friday.')
     const dots = await dotsFor([mine, muteList([CHANNEL]), theirs], CHANNEL)
     expect(Object.values(dots).flat()).toEqual([theirs.id])
+  })
+})
+
+describe('a comment by the reader’s own agent (PEE-79)', () => {
+  const AGENT = 'a1'.repeat(32)
+  /** The agent's profile as Estiva ID publishes it: `bot`, with its owner's NIP-OA tag signed by `secret`. */
+  const agentProfile = (owner: string, secret: Uint8Array): SignedEvent => ({
+    id: (++n).toString(16).padStart(64, '0'),
+    pubkey: AGENT,
+    kind: 0,
+    created_at: 1,
+    tags: [['auth', owner, '', bytesToHex(schnorr.sign(sha256(utf8ToBytes(`nostr:agent-auth:${AGENT}:`)), secret))]],
+    content: JSON.stringify({ name: 'Claude', bot: true }),
+    sig: '0'.repeat(128),
+  })
+
+  beforeEach(() => resetProfileKeysForTests())
+
+  it('shows no dot to its owner on a project they joined, while another member’s comment still shows one', async () => {
+    const joined = comment(ME, 1500, 'Count me in.')
+    const agents = comment(AGENT, 1800, 'Recorded the decision on the Journal.')
+    const theirs = comment(ELSE, 2000, 'Shipping Friday.')
+    const dots = await dotsFor([agentProfile(ME, ME_SECRET), joined, agents, theirs])
+    expect(Object.values(dots).flat()).toEqual([theirs.id])
+  })
+
+  it('still shows one when the owner tag on the agent’s profile was not signed by the reader', async () => {
+    const joined = comment(ME, 1500, 'Count me in.')
+    const agents = comment(AGENT, 1800, 'Recorded the decision on the Journal.')
+    const dots = await dotsFor([agentProfile(ME, hexToBytes('0d'.repeat(32))), joined, agents])
+    expect(Object.values(dots).flat()).toEqual([agents.id])
   })
 })
