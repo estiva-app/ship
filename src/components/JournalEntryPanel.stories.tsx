@@ -2,11 +2,13 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { fn } from 'storybook/test'
 import { JOURNAL_ENTRIES, JOURNAL_HISTORY, JOURNAL_PEOPLE, JOURNAL_TEXT } from '@/fixtures/journal'
+import { THREADS } from '@/fixtures/issues'
+import type { ThreadData } from '@/components/ConversationThread'
 import { ThreadListView } from '@/components/conversations/ThreadList'
 import { JournalEntryPanel, type JournalEntryPanelProps } from './JournalEntryColumn'
 
 /** The panel as the page holds it: the column's full height, beside the page. */
-function Column({ reading = false, ...props }: Omit<JournalEntryPanelProps, 'history' | 'conversation' | 'onClose' | 'nameOf' | 'text'> & { reading?: boolean }) {
+function Column({ reading = false, threads = [], ...props }: Omit<JournalEntryPanelProps, 'history' | 'conversation' | 'onClose' | 'nameOf' | 'text' | 'commentCount'> & { reading?: boolean; threads?: ThreadData[] }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="flex h-screen justify-end bg-bg-base">
@@ -15,7 +17,8 @@ function Column({ reading = false, ...props }: Omit<JournalEntryPanelProps, 'his
         nameOf={JOURNAL_PEOPLE.nameOf}
         text={reading ? undefined : JOURNAL_TEXT[props.entry.d] ? { value: JOURNAL_TEXT[props.entry.d]!, format: 'marker' } : null}
         history={{ open, onOpenChange: setOpen, pending: false, entries: JOURNAL_HISTORY }}
-        conversation={<ThreadListView threads={[]} onStart={fn()} onReply={fn()} className="min-h-0 flex-1" />}
+        commentCount={threads.length}
+        conversation={(frame) => <ThreadListView threads={threads} onStart={fn()} onReply={fn()} frame={frame} className="min-h-0 flex-1" />}
         onClose={fn()}
       />
     </div>
@@ -51,3 +54,6 @@ export const Update: Story = { render: () => <Column entry={UPDATE} entries={JOU
 
 /** Its text still reading. */
 export const TextReading: Story = { render: () => <Column entry={DECIDED} entries={JOURNAL_ENTRIES} reading /> }
+
+/** With its conversations: the entry and the comments scroll as one under the bar, and the box stays at the foot. */
+export const WithComments: Story = { render: () => <Column entry={DECIDED} entries={JOURNAL_ENTRIES} actions={actions} people={people} threads={THREADS} /> }

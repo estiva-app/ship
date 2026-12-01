@@ -122,7 +122,7 @@ function JournalEntryRow({ entry, entries, isNew, selected, onOpen, nameOf, pict
         <JournalWordChip word={entry.word} />
       </span>
       <span className={cn('flex flex-col gap-1', ended && 'opacity-60')}>
-        <span className={cn('text-body-1 font-medium text-text-primary', entry.status === 'superseded' && 'line-through decoration-text-muted')}>
+        <span className={cn('text-body-2-strong text-text-primary', entry.status === 'superseded' && 'line-through decoration-text-muted')}>
           <TitleWithDot title={entry.title || 'Untitled entry'} isNew={isNew} />
         </span>
         {replacedBy && <MetaText tone="muted">Replaced by “{replacedBy.title || 'Untitled entry'}”</MetaText>}

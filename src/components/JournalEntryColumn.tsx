@@ -3,7 +3,7 @@ import { IconHourglass, IconReplace, IconX } from '@tabler/icons-react'
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
 import { CONTENT_FORMAT_TAG, contentFormatOf, type ContentFormat, type SignedEvent } from '@estiva-app/protocol'
-import { Button, Card, CollapsibleSection, IconButton, Link, LinkPickers, MetaText, Panel, Property, SectionHeader, SkeletonList, WithTooltip, type PickerOption } from '@estiva-app/ui'
+import { Button, Card, CollapsibleSection, Divider, IconButton, Link, LinkPickers, MetaText, Property, SectionHeader, SkeletonList, WithTooltip, type PickerOption } from '@estiva-app/ui'
 import { History, type HistoryEntry } from '@/components/History'
 import { journalHistory } from '@/components/journalHistory'
 import type { WorkspacePerson } from '@/components/PageFields'
@@ -234,33 +234,29 @@ export interface JournalEntryPanelProps {
   text: { value: string; format: ContentFormat } | null | undefined
   /** Its History, folded, read only while open. */
   history: { open: boolean; onOpenChange: (open: boolean) => void; pending: boolean; entries: HistoryEntry[] }
-  /** Its own conversation: the comments, with their box at the column's foot. */
-  conversation: ReactNode
+  /** How many conversations it has, for the Comments line. */
+  commentCount: number
+  /**
+   * Its own conversation, the kit's one column, drawn in the frame given: the column's header this entry's (its word,
+   * ✕), the entry at the top of its body, scrolling with the comments over the box at the column's foot.
+   */
+  conversation: (frame: { title: ReactNode; actions: ReactNode; lead: ReactNode }) => ReactNode
   onClose: () => void
 }
 
 /**
- * An opened Journal entry, drawn from what was read: its word as the small chip in the bar, its title 16px under it,
- * who decided and wrote it and when on one line that wraps, where it stands, its text, its why under Details, its
- * History, then its own conversation, whose box stays at the column's foot (the prototype's panel, 29 Nov).
+ * An opened Journal entry, drawn from what was read, as the prototype's panel (29 Nov): one column whose bar holds the
+ * word's small chip and ✕; under it, 16px in, the title (14px under the bar's 16px) with who decided and wrote it and
+ * when on one line that wraps, where it stands, its text; then 24px apart its Details (the why), its History and
+ * "Comments · n" on the kit's labelled divider, 8px over what each holds; the comments, and the box at the foot.
  */
-export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, nameOf, text, history, conversation, onClose }: JournalEntryPanelProps) {
+export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, nameOf, text, history, commentCount, conversation, onClose }: JournalEntryPanelProps) {
   const writer = nameOf(entry.author)
   const by = entry.word === 'decision' && entry.decider ? `Decided by ${nameOf(entry.decider)} · written by ${writer}` : `Written by ${writer}`
-  return (
-    <div className="flex w-96 min-h-0 shrink-0 flex-col border-l border-border-default" data-journal-entry-column>
-      {/* The entry takes the room it needs and scrolls inside itself past it; its conversation keeps at least room for a
-          line and its box, at the column's foot, and takes whatever the entry leaves. */}
-      <Panel
-        title={<JournalWordChip word={entry.word} />}
-        actions={
-          <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
-            <IconX size={16} stroke={1.5} />
-          </IconButton>
-        }
-        className="h-auto min-h-0 flex-initial"
-        bodyClassName="flex flex-col gap-3 px-4 pt-4 pb-4"
-      >
+  // The column's body is 12px in (the kit's); 4px more puts the entry on the panels' 16px.
+  const lead = (
+    <div className="flex flex-col gap-6 px-1 pt-1">
+      <div className="flex flex-col gap-3">
         <span className="flex flex-col gap-1">
           <span className="text-h4 text-text-primary">{entry.title || 'Untitled entry'}</span>
           <MetaText tone="muted">
@@ -272,20 +268,33 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
         </span>
         <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} />
         {text === undefined ? <SkeletonList rows={2} /> : text ? <ShipRichText value={text.value} format={text.format} nameOf={nameOf} /> : null}
-        {entry.why && (
-          <section className="flex flex-col gap-1" aria-label="Details">
-            {/* The heading's own 8px outdented, so its word stands on the text's edge (the prototype's sections). */}
-            <SectionHeader title="Details" hover="none" className="-mx-2" />
-            <Property label="Why" className="items-start">
-              <span className="min-w-0 text-caption text-text-secondary">{entry.why}</span>
-            </Property>
-          </section>
-        )}
-        <CollapsibleSection title="History" open={history.open} onOpenChange={history.onOpenChange} pending={history.pending} className="-mx-2" contentClassName="px-2 pt-1">
-          <History entries={history.entries} />
-        </CollapsibleSection>
-      </Panel>
-      <div className="flex min-h-56 flex-1 flex-col border-t border-border-default">{conversation}</div>
+      </div>
+      {entry.why && (
+        <section className="flex flex-col gap-2" aria-label="Details">
+          {/* The heading's own 8px outdented, so its word stands on the text's edge (the prototype's sections). */}
+          <SectionHeader title="Details" hover="none" className="-mx-2" />
+          <Property label="Why" className="items-start">
+            <span className="min-w-0 text-caption text-text-secondary">{entry.why}</span>
+          </Property>
+        </section>
+      )}
+      <CollapsibleSection title="History" open={history.open} onOpenChange={history.onOpenChange} pending={history.pending} className="-mx-2" contentClassName="px-2 pt-2">
+        <History entries={history.entries} />
+      </CollapsibleSection>
+      <Divider look="section" label={commentCount ? `Comments · ${commentCount}` : 'Comments'} />
+    </div>
+  )
+  return (
+    <div className="flex min-h-0 shrink-0 flex-col border-l border-border-default" data-journal-entry-column>
+      {conversation({
+        title: <JournalWordChip word={entry.word} />,
+        actions: (
+          <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
+            <IconX size={16} stroke={1.5} />
+          </IconButton>
+        ),
+        lead,
+      })}
     </div>
   )
 }
@@ -346,7 +355,8 @@ export function JournalEntryColumn({
       nameOf={directory.nameOf}
       text={text}
       history={{ open: historyFold.open, onOpenChange: historyFold.setOpen, pending: historyFold.open && historyFold.changes === undefined, entries: history }}
-      conversation={<ThreadList {...conversation.list} className="min-h-0 flex-1" />}
+      commentCount={conversation.list.threads.length}
+      conversation={(frame) => <ThreadList {...conversation.list} frame={frame} className="min-h-0 flex-1" />}
       onClose={onClose}
     />
   )
