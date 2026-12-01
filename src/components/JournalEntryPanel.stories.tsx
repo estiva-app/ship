@@ -8,7 +8,9 @@ import { ThreadListView } from '@/components/conversations/ThreadList'
 import { JournalEntryPanel, type JournalEntryPanelProps } from './JournalEntryColumn'
 
 /** The panel as the page holds it: the column's full height, beside the page. */
-function Column({ reading = false, threads = [], ...props }: Omit<JournalEntryPanelProps, 'history' | 'conversation' | 'onClose' | 'nameOf' | 'text' | 'commentCount'> & { reading?: boolean; threads?: ThreadData[] }) {
+function Column({ reading = false, threads = [], resolved = [], ...props }: Omit<JournalEntryPanelProps, 'history' | 'conversation' | 'onClose' | 'nameOf' | 'text' | 'commentCount'> & { reading?: boolean; threads?: ThreadData[]; resolved?: string[] }) {
+  // Threads resolved in Peek or Leaf, by their id: they wait closed under "Resolved".
+  const resolvedBy = Object.fromEntries(resolved.map((id) => [id, { id: `r-${id}`, action: 'resolved' as const, by: 'b'.repeat(64), at: 1_795_970_000, orderMs: 1_795_970_000_000 }]))
   const [open, setOpen] = useState(false)
   return (
     <div className="flex h-screen justify-end bg-bg-base">
@@ -18,7 +20,7 @@ function Column({ reading = false, threads = [], ...props }: Omit<JournalEntryPa
         text={reading ? undefined : JOURNAL_TEXT[props.entry.d] ? { value: JOURNAL_TEXT[props.entry.d]!, format: 'marker' } : null}
         history={{ open, onOpenChange: setOpen, pending: false, entries: JOURNAL_HISTORY }}
         commentCount={threads.length}
-        conversation={(frame) => <ThreadListView threads={threads} onStart={fn()} onReply={fn()} frame={frame} className="min-h-0 flex-1" />}
+        conversation={(frame) => <ThreadListView threads={threads} resolvedBy={resolvedBy} onStart={fn()} onReply={fn()} frame={frame} className="min-h-0 flex-1" />}
         onClose={fn()}
       />
     </div>
@@ -66,7 +68,14 @@ export const Waiting: Story = { render: () => <Column entry={WAITING} entries={J
 export const Update: Story = { render: () => <Column entry={UPDATE} entries={JOURNAL_ENTRIES} actions={actions} /> }
 
 /** The decision that replaced another: "Replaces" and a link, under its byline. */
-export const Replaces: Story = { render: () => <Column entry={JOURNAL_ENTRIES[2]!} entries={JOURNAL_ENTRIES} actions={actions} people={people} /> }
+export const Replaces: Story = { render: () => <Column entry={JOURNAL_ENTRIES[2]!} entries={JOURNAL_ENTRIES} actions={actions} people={people} hrefOf={(e) => `#/journal/${e.d}`} /> }
+
+/** With a resolved comment: it waits closed under "Resolved", its arrow after the name, the count at the row's end. */
+export const WithAResolvedComment: Story = { render: () => <Column entry={DECIDED} entries={JOURNAL_ENTRIES} actions={actions} people={people} threads={THREADS} resolved={[THREADS[1]!.id]} /> }
+
+/** A decision someone else accepted, which replaces another: "Accepted" and "Replaces" as rows under Details, beside Why. */
+const BOTH = { ...JOURNAL_ENTRIES[2]!, statusBy: 'b'.repeat(64), statusAt: JOURNAL_ENTRIES[2]!.createdAt + 3600 }
+export const AcceptedBySomeoneElse: Story = { render: () => <Column entry={BOTH} entries={[BOTH, ...JOURNAL_ENTRIES.filter((e) => e.d !== 'e3')]} actions={actions} people={people} hrefOf={(e) => `#/journal/${e.d}`} /> }
 
 /** A turned-down decision: "Rejected" in the notice a replaced one has, who and when under it, and Undo; its status list keeps Superseded, shut, saying only an accepted decision can be superseded. */
 export const Rejected: Story = { render: () => <Column entry={JOURNAL_ENTRIES[3]!} entries={JOURNAL_ENTRIES} actions={actions} people={people} /> }
