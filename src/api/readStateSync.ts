@@ -20,6 +20,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRefresh } from '@/lib/useRefresh'
 import { relay, signer } from './store'
+import { quietly } from './writeWait'
+import type { SignedEvent } from '@estiva-app/protocol'
 import { nip44, nip44UnlessRefused } from './nip44'
 import { signedIn } from '../auth/estivaId'
 import {
@@ -99,6 +101,9 @@ function show(from: Readonly<Record<string, number>>): void {
   for (const listener of shownListeners) listener()
 }
 
+/** The read-state slot's publish: it waits out the per-minute limit like any write, but never holds the person on the page (SHI-69). */
+export const publishReadState = (event: SignedEvent) => relay.publish(quietly(event))
+
 /**
  * The tab's one queue. Its own slot is read back with a decrypt that
  * **throws** whenever it does not decrypt: `nip44.decrypt` answers `undefined`
@@ -126,7 +131,7 @@ const queue = createReadStateQueue({
     },
   },
   sign: (event) => signer.sign(event),
-  publish: (event) => relay.publish(event),
+  publish: (event) => publishReadState(event),
   // On this screen at once, not after the publish and the next re-read.
   onMarked: (contexts) => {
     marked = laterOf(marked, contexts)
