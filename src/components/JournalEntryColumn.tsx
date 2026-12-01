@@ -275,7 +275,8 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
   // The column's body is 12px in (the kit's); 4px more puts the entry on the panels' 16px.
   const lead = (
     // Long words (a link in a why) break where they must, so nothing widens the 384px column.
-    <div className="flex flex-col gap-6 px-1 pt-1 break-words">
+    // 16px under the last line ("Comments") and the kit's 8px gap to the comments: 24px, as above it.
+    <div className="flex flex-col gap-6 px-1 pt-1 pb-4 break-words">
       <div className="flex flex-col gap-3">
         <span className="flex flex-col gap-1">
           <span className="text-h4 text-text-primary">{entry.title || 'Untitled entry'}</span>
@@ -292,8 +293,8 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
         <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} />
       </div>
       {hasEntryNotice(entry, actions) && (
-        // Its own section, a line above and below: what waits on you, or what replaced it.
-        <section className="flex flex-col gap-4" aria-label="Notice">
+        // Its own section, a line above and below, 24px each side of each line, as between every section here.
+        <section className="flex flex-col gap-6" aria-label="Notice">
           <Divider />
           <EntryNotice entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} />
           <Divider />
