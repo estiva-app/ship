@@ -93,4 +93,16 @@ describe('an initiative page past the per-minute limit waits (SHI-70)', () => {
     expect(result.current.place).toEqual(PLACE)
     expect(readTopicPlace).toHaveBeenCalledTimes(2)
   })
+
+  it('asks nothing more for the members of an initiative the page has left while it waited', async () => {
+    readTopicPlace.mockImplementationOnce(refusedOnQuota).mockResolvedValue(PLACE)
+    const OTHER = { address: '30315:a:other', folder: 'f2' }
+    const { rerender } = renderHook(({ topic }) => useTopicPlace(topic), { initialProps: { topic: TOPIC } })
+
+    await pass(2_000)
+    rerender({ topic: OTHER })
+    await pass(30_000)
+    // Once for the first initiative, refused; once for the one the page moved to. Never again for the first.
+    expect(readTopicPlace.mock.calls.map(([topic]) => (topic as typeof TOPIC).address)).toEqual([TOPIC.address, OTHER.address])
+  })
 })
