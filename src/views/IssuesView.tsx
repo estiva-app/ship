@@ -3,7 +3,7 @@ import { PageHeader, Panel } from '@estiva-app/ui'
 import { Button } from '@/components/ui/Button'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import { Tabs } from '@/components/ui/Tabs'
-import { DeletedProjectRow, type DeletedProjectRowProps } from '@/components/DeletedProjectRow'
+import { DeletedList, type DeletedProjectRowProps } from '@/components/DeletedProjectRow'
 import type { StatusEntry } from '@/lib/issues'
 import { issueStage } from '@/api'
 import { IssueList } from '@/components/IssueList'
@@ -111,11 +111,7 @@ export function IssuesView({ title = 'Issues', issues, statuses, mine, scope, on
         />
       )}
       {showDeleted ? (
-        <div className="flex flex-col divide-y divide-border-subtle">
-          {deleted.map((issue) => (
-            <DeletedProjectRow key={issue.href} {...issue} />
-          ))}
-        </div>
+        <DeletedList aria-label="Deleted issues" rows={deleted} />
       ) : scope === 'archived' && deletedLoading && archived.length === 0 ? (
         <SkeletonList rows={3} />
       ) : (

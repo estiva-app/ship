@@ -1,13 +1,14 @@
 import { useState } from 'react'
-import { PageHeader, Panel, Toolbar, ToolbarButton } from '@estiva-app/ui'
+import { ItemList, PageHeader, Panel, Toolbar, ToolbarButton } from '@estiva-app/ui'
 import { IconLayoutGrid, IconList } from '@tabler/icons-react'
-import { DeletedProjectRow, type DeletedProjectRowProps } from '@/components/DeletedProjectRow'
+import type { DeletedProjectRowProps } from '@/components/DeletedProjectRow'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import { Tabs } from '@/components/ui/Tabs'
 import { ProjectCard } from '@/components/ProjectCard'
-import { ProjectRow } from '@/components/ProjectRow'
+import { DeletedList } from '@/components/DeletedProjectRow'
+import { workItems } from '@/components/workItems'
 import type { ProjectRowData } from '@/lib/projects'
 import { PROJECTS_TABS, type ProjectsTab } from '@/router'
 
@@ -34,6 +35,8 @@ export interface ProjectsViewProps {
   deleted?: DeletedProjectRowProps[]
   /** The deleted ones' titles are still on their way: their rows draw as loading. */
   deletedLoading?: boolean
+  /** What "5h ago" counts back from, in ms. Default the first draw. */
+  now?: number
 }
 
 export type ProjectsLayout = 'table' | 'cards'
@@ -47,12 +50,15 @@ const EMPTY: Record<ProjectsTab, string> = {
   archived: 'No archived projects.',
 }
 
-export function ProjectsView({ title = 'Projects', lists, tab, onTab, layout, onLayout, showFolder, onAddProject, addDisabledReason, deleted = [], deletedLoading = false }: ProjectsViewProps) {
+export function ProjectsView({ title = 'Projects', lists, tab, onTab, layout, onLayout, showFolder, onAddProject, addDisabledReason, deleted = [], deletedLoading = false, now: givenNow }: ProjectsViewProps) {
   const [filter, setFilter] = useState<'archived' | 'deleted'>('archived')
+  const [opened] = useState(() => Date.now())
+  const now = givenNow ?? opened
   // With nothing archived, the Archived tab opens on what is there: the deleted ones.
   const showDeleted = tab === 'archived' && deleted.length > 0 && (lists.archived.length === 0 || filter === 'deleted')
   const list = lists[tab]
-  // A tab that is one status says it already; All and Archived mix them.
+  // A tab that is one status says it already; All and Archived mix them. The list keeps the column, empty, so the
+  // other facts stay where a team's page has them.
   const showStatus = tab === 'all' || tab === 'archived'
   return (
     // `data-surface` is the smoke test's waypoint — see IssuesView. The list's name in the page's bar, as Peek's and Leaf's
@@ -83,7 +89,7 @@ export function ProjectsView({ title = 'Projects', lists, tab, onTab, layout, on
             }
           />
         }
-        bodyClassName="flex flex-col gap-4 px-6 py-5"
+        bodyClassName="flex flex-col gap-6 px-6 py-5"
       >
       {/* The bar's title is words, not a heading: the page's heading, for assistive technology. */}
       <h1 className="sr-only">{title}</h1>
@@ -109,31 +115,33 @@ export function ProjectsView({ title = 'Projects', lists, tab, onTab, layout, on
       {showDeleted && deletedLoading ? (
         <SkeletonList rows={deleted.length} />
       ) : showDeleted ? (
-        <div className="flex flex-col divide-y divide-border-subtle">
-          {deleted.map((project) => (
-            <DeletedProjectRow key={project.href} {...project} />
-          ))}
-        </div>
+        <DeletedList aria-label="Deleted projects" rows={deleted} />
       ) : list.length === 0 ? (
         <EmptyState scope="section" message={EMPTY[tab]} />
       ) : layout === 'table' ? (
-        <div className="flex flex-col gap-2">
-          <div className="hidden items-center gap-3 px-3 text-caption text-text-muted sm:flex">
-            <span className="flex-1 pl-7">Name</span>
-            {showFolder && <span className="hidden w-24 md:inline">Team</span>}
-            {showStatus && <span className="w-20">Status</span>}
-            <span className="w-10">Lead</span>
-            <span className="w-36">Progress</span>
-          </div>
-          {/* Rows as Ship's issue list and Topics draw them: the story's bordered box is no package part. */}
-          <div className="flex flex-col gap-px">
-            {list.map((project) => (
-              <ProjectRow key={project.addr} project={project} showFolder={showFolder} showStatus={showStatus} />
-            ))}
-          </div>
-        </div>
+        // The kit's list, the row a team's page and an initiative's page draw for the same project: Status, People,
+        // Progress and When, in the same columns; its team, on the whole workspace's list, in the line under its name.
+        <ItemList
+          aria-label={title}
+          rows={workItems(
+            'project',
+            list.map((project) => ({
+              address: project.addr,
+              title: project.title,
+              href: project.href,
+              ...(showFolder && project.folder ? { description: project.folder } : {}),
+              ...(showStatus ? { status: project.status } : {}),
+              ...(project.lead ? { person: project.lead } : {}),
+              progress: project.progress,
+              ...(project.at !== undefined ? { at: project.at } : {}),
+              ...(project.edited ? { edited: project.edited } : {}),
+            })),
+            now,
+          )}
+        />
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        // Ship's card, as many to a line as fit at 320px and more, its facts at its foot so they line up across a line.
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-3">
           {list.map((project) => (
             <ProjectCard key={project.addr} project={project} showFolder={showFolder} showStatus={showStatus} />
           ))}

@@ -27,18 +27,19 @@ const row = (d: string, title: string, folder: string, status: ProjectRowData['s
   ...extra,
 })
 
+const HOUR = 3600
 const ACTIVE_ROWS = [
-  row('des', 'Design System', 'Product', IN_PROGRESS, 2, 11, { lead: ANA }),
-  row('rel', 'Relay Migration, every workspace read and write moved onto the relay one surface at a time', 'Engineering', IN_PROGRESS, 2, 9, { lead: RAVI }),
-  row('sea', 'Search', 'Engineering', IN_PROGRESS, 0, 0),
+  row('des', 'Design System', 'Product', IN_PROGRESS, 2, 11, { lead: ANA, at: NOW - 5 * HOUR, edited: 'Ana, 5h ago' }),
+  row('rel', 'Relay Migration, every workspace read and write moved onto the relay one surface at a time', 'Engineering', IN_PROGRESS, 2, 9, { lead: RAVI, at: NOW - 2 * HOUR, edited: 'Ravi, 2h ago' }),
+  row('sea', 'Search', 'Engineering', IN_PROGRESS, 0, 0, { at: NOW - 26 * HOUR, edited: 'Mara, 1d ago' }),
 ]
 const PLANNED_ROWS = [
-  row('pay', 'Payment integration', 'Engineering', PLANNED, 1, 11, { lead: RAVI }),
-  row('onb', 'Onboarding flow for new workspaces', 'Product', PLANNED, 0, 6, { lead: MARA }),
+  row('pay', 'Payment integration', 'Engineering', PLANNED, 1, 11, { lead: RAVI, at: NOW - 3 * 24 * HOUR, edited: 'Ravi, 3d ago' }),
+  row('onb', 'Onboarding flow for new workspaces', 'Product', PLANNED, 0, 6, { lead: MARA, at: NOW - 6 * 24 * HOUR, edited: 'Mara, 6d ago' }),
   // A lead nobody has published a profile for: a face with no name, never a key.
-  row('mob', 'Mobile app', 'Product', PLANNED, 0, 0, { lead: {} }),
+  row('mob', 'Mobile app', 'Product', PLANNED, 0, 0, { lead: {}, at: NOW - 9 * HOUR, edited: 'Ana, 9h ago' }),
 ]
-const COMPLETED_ROWS = [row('doc', 'Docs site', 'Product', COMPLETED, 5, 5, { lead: ANA })]
+const COMPLETED_ROWS = [row('doc', 'Docs site', 'Product', COMPLETED, 5, 5, { lead: ANA, at: NOW - 10 * HOUR, edited: 'Ravi, 10h ago' })]
 
 /** Projects' tabs as `projectTabs` hands them over, every branch drawn: a lead or none, no issues, a long name. */
 export const PROJECT_TABS: Record<ProjectsTab, ProjectRowData[]> = {
@@ -46,7 +47,7 @@ export const PROJECT_TABS: Record<ProjectsTab, ProjectRowData[]> = {
   planned: PLANNED_ROWS,
   active: ACTIVE_ROWS,
   completed: COMPLETED_ROWS,
-  archived: [row('web', 'Website refresh', 'Product', COMPLETED, 6, 6, { lead: RAVI, archived: true })],
+  archived: [row('web', 'Website refresh', 'Product', COMPLETED, 6, 6, { lead: RAVI, archived: true, at: NOW - 40 * 24 * HOUR, edited: 'Ravi, Oct 22' })],
 }
 
 export const SIDEBAR_PROJECTS: { addr: string; title: string; href: string; openCount: number }[] = [
