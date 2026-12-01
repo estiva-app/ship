@@ -58,6 +58,51 @@ function JournalNotice({ icon, title, children, action }: { icon: ReactNode; tit
   )
 }
 
+/** Another entry of the same Journal, by its title: a link where it opens, words where it opens nowhere. */
+function entryLink(other: JournalEntry, hrefOf?: (entry: JournalEntry) => string) {
+  return hrefOf ? (
+    <Link key={other.address} {...linkTo(hrefOf(other))}>
+      {other.title || 'Untitled entry'}
+    </Link>
+  ) : (
+    <span key={other.address}>{other.title || 'Untitled entry'}</span>
+  )
+}
+
+/** Whether an opened entry has a notice: it waits for an answer you may give, or a newer decision replaced it. */
+export const hasEntryNotice = (entry: JournalEntry, actions?: JournalEntryActions): boolean => (entry.status === 'proposed' && !!actions) || entry.status === 'superseded'
+
+/**
+ * An opened entry's notice, its own section under its pickers: Accept and ✕ while it waits for an answer you may give,
+ * or what replaced it, with who did and when, and Undo. Nothing otherwise.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-replaced-decision-names-the-one-that-replaced-it.md
+ */
+export function EntryNotice({ entry, entries, hrefOf, actions, nameOf }: { entry: JournalEntry; entries: readonly JournalEntry[]; hrefOf?: (entry: JournalEntry) => string; actions?: JournalEntryActions; nameOf: (pubkey: string) => string }) {
+  const busy = actions?.answering?.has(entry.address) ?? false
+  if (entry.status === 'proposed' && actions)
+    return <JournalNotice icon={<IconHourglass size={16} stroke={1.5} />} title="Waiting for your answer" action={<AcceptReject busy={busy} onAnswer={(accept) => void actions.setStatus(entry, accept ? 'accepted' : 'rejected')} />} />
+  if (entry.status !== 'superseded') return null
+  const replacedBy = entry.replacement ? entries.find((e) => e.d === entry.replacement) : undefined
+  const by = statusLine(entry, nameOf)
+  return (
+    <JournalNotice
+      icon={<IconReplace size={16} stroke={1.5} />}
+      title={<>Replaced by {replacedBy ? entryLink(replacedBy, hrefOf) : 'a newer decision, on the project’s Journal'}</>}
+      {...(actions
+        ? {
+            action: (
+              <Button size="small" variant="muted" disabled={busy} onClick={() => void actions.setStatus(entry, 'accepted')}>
+                Undo
+              </Button>
+            ),
+          }
+        : {})}
+    >
+      {by && <span className="text-caption text-text-muted">{by}</span>}
+    </JournalNotice>
+  )
+}
+
 /** The statuses a person sets from the opened entry; Superseded is set by naming what replaced it. */
 const SETTABLE = ['proposed', 'accepted', 'rejected']
 
@@ -99,16 +144,7 @@ export function EntryStanding({
         }
       : {}
   const by = statusLine(entry, nameOf)
-  const replacedBy = entry.replacement ? entries.find((e) => e.d === entry.replacement) : undefined
   const replaces = entries.filter((e) => e.replacement === entry.d)
-  const linkOf = (other: JournalEntry) =>
-    hrefOf ? (
-      <Link key={other.address} {...linkTo(hrefOf(other))}>
-        {other.title || 'Untitled entry'}
-      </Link>
-    ) : (
-      <span key={other.address}>{other.title || 'Untitled entry'}</span>
-    )
   // What may replace a decision: another accepted decision of this Journal, never a call still waiting for a yes.
   const candidates = entries.filter((e) => e.word === 'decision' && e.address !== entry.address && e.status === 'accepted' && e.replacement !== entry.d)
   // Superseded is offered on an accepted decision with something to name; choosing it asks "by which?" (the story).
@@ -116,7 +152,7 @@ export function EntryStanding({
   const [choosing, setChoosing] = useState(false)
   return (
     <span className="flex flex-col gap-2" data-journal-standing>
-      {/* Its pickers first, then what waits on you or what replaced it, under them (the prototype's order). */}
+      {/* Its pickers, then who set its status and what it replaces; its notice is a section of its own (EntryNotice). */}
       {actions && (entry.status !== 'proposed' || 'owner' in decider) && (
         <span className="flex flex-wrap items-center gap-2">
           <LinkPickers
@@ -154,33 +190,6 @@ export function EntryStanding({
           )}
         </span>
       )}
-      {/* The notice between two lines, under the pickers: what waits on you, or what replaced it. */}
-      {((entry.status === 'proposed' && actions) || entry.status === 'superseded') && (
-        <span className="flex flex-col gap-3 py-1">
-          <Divider />
-          {entry.status === 'proposed' && actions ? (
-            <JournalNotice icon={<IconHourglass size={16} stroke={1.5} />} title="Waiting for your answer" action={<AcceptReject busy={busy} onAnswer={(accept) => void actions.setStatus(entry, accept ? 'accepted' : 'rejected')} />} />
-          ) : null}
-          {entry.status === 'superseded' && (
-            <JournalNotice
-              icon={<IconReplace size={16} stroke={1.5} />}
-              title={<>Replaced by {replacedBy ? linkOf(replacedBy) : 'a newer decision, on the project’s Journal'}</>}
-              {...(actions
-                ? {
-                    action: (
-                      <Button size="small" variant="muted" disabled={busy} onClick={() => void actions.setStatus(entry, 'accepted')}>
-                        Undo
-                      </Button>
-                    ),
-                  }
-                : {})}
-            >
-              {by && <span className="text-caption text-text-muted">{by}</span>}
-            </JournalNotice>
-          )}
-          <Divider />
-        </span>
-      )}
       {/* Sentences, so they wrap: MetaText keeps one line, and a long name or title pushed the column sideways. */}
       {by && entry.status !== 'superseded' && <span className="text-caption text-text-muted">{by}</span>}
       {replaces.length > 0 && (
@@ -189,7 +198,7 @@ export function EntryStanding({
           {replaces.map((other, i) => (
             <span key={other.address}>
               {i > 0 ? ', ' : ''}
-              {linkOf(other)}
+              {entryLink(other, hrefOf)}
             </span>
           ))}
         </span>
@@ -282,6 +291,14 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
         {text === undefined ? <SkeletonList rows={2} /> : text ? <ShipRichText value={text.value} format={text.format} nameOf={nameOf} /> : null}
         <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} />
       </div>
+      {hasEntryNotice(entry, actions) && (
+        // Its own section, a line above and below: what waits on you, or what replaced it.
+        <section className="flex flex-col gap-4" aria-label="Notice">
+          <Divider />
+          <EntryNotice entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} />
+          <Divider />
+        </section>
+      )}
       {entry.why && (
         <section className="flex flex-col gap-2" aria-label="Details">
           {/* The heading's own 8px outdented, so its word stands on the text's edge (the prototype's sections). */}
