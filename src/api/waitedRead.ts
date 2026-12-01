@@ -46,10 +46,13 @@ export async function readPastLimit<T>(read: () => Promise<T>, live: () => boole
       const reason = error instanceof Error ? error.message : String(error)
       if (!isRateLimited(reason) || !live()) throw error
       // The transport has recorded the pause; a refusal it did not see waits what the refusal names.
-      if (pausedForMs() > 0) await relayBudget.whenClear()
-      else await sleep(retryHintMs(reason) ?? DEFAULT_BACKOFF_MS)
-      await sleep(ROUNDED_DOWN_MS)
-      await whenShown()
+      if (pausedForMs() === 0) await sleep(retryHintMs(reason) ?? DEFAULT_BACKOFF_MS)
+      // Again when the pause is back by the time the tab is shown: another tab of this person's was refused meanwhile.
+      do {
+        await relayBudget.whenClear()
+        await sleep(ROUNDED_DOWN_MS)
+        await whenShown()
+      } while (live() && pausedForMs() > 0)
       if (!live()) throw error
     }
   }

@@ -144,6 +144,25 @@ describe('FolderPage — past the per-minute limit a team page waits (SHI-71)', 
     expect(screen.getByRole('heading', { name: 'Onboarding' })).toBeInTheDocument()
   })
 
+  it('shown again while the relay says wait once more, it waits that out before asking', async () => {
+    readFolder.mockImplementationOnce(refusedOnQuota).mockResolvedValue(team())
+    render(<FolderPage id="f1" say={say} />)
+    await pass(0)
+    show('hidden')
+    await pass(60_000)
+
+    // Another tab of the same person was refused a moment ago: the wait is shared.
+    noteRateLimited('rate-limited: quota exceeded; retry in 20s')
+    show('visible')
+    await pass(5_000)
+    expect(readFolder).toHaveBeenCalledTimes(1)
+    expect(loading()).not.toBeNull()
+
+    await pass(16_100)
+    expect(screen.getByRole('heading', { name: 'Onboarding' })).toBeInTheDocument()
+    expect(readFolder).toHaveBeenCalledTimes(2)
+  })
+
   it('asks nothing more for a team the person has left, and draws the one they opened', async () => {
     readFolder.mockImplementation(async (id: string) => (id === 'f1' ? refusedOnQuota() : team('f2', 'Design')))
     const page = render(<FolderPage id="f1" say={say} />)
