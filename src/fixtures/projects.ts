@@ -21,6 +21,7 @@ const row = (d: string, title: string, folder: string, status: ProjectRowData['s
   href: `#/project/30850%3Aa%3A${d}`,
   title,
   folder,
+  folderId: folder.toLowerCase(),
   status,
   progress: { done, total },
   archived: false,

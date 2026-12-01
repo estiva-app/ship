@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { KindIcon, type AvatarGroupMember, type ItemListRow, type LinkedStatus } from '@estiva-app/ui'
 import { formatActive } from '@/lib/time'
 import { ISSUE_STATUSES, PROJECT_STATUSES } from '@/nostr/kinds'
@@ -24,6 +25,8 @@ export interface WorkItem {
   rows?: WorkItem[]
   /** Under the name, one line: an initiative's summary, an issue's project on an initiative's page, another app's file's type. */
   description?: string
+  /** Right after the name, on its line: the team it is in, as the kit's `TeamChip` (Projects' whole-workspace list). */
+  after?: ReactNode
   /** A project's or an issue's status, in Ship's vocabulary. */
   status?: { value: string; label: string }
   /** A project's lead, an issue's assignee, who edited a document last: one face. */
@@ -74,6 +77,7 @@ export function workItems(kind: WorkKind, rows: WorkItem[], now: number = Date.n
       icon: <KindIcon kind={kind === 'document' ? 'file' : kind} />,
       ...(row.href ? { href: row.href, external: !!row.external } : {}),
       ...(row.description ? { description: row.description } : {}),
+      ...(row.after != null ? { after: row.after } : {}),
       status: kind !== 'project' && kind !== 'issue' ? null : waiting ? undefined : row.status ? statusOf(kind, row.status) : null,
       // As Projects' list drew a lead: a person with no name read yet is the kit's face for nobody named, not a letter.
       people: kind === 'topic' ? (row.members === undefined ? undefined : { members: row.members }) : waiting ? undefined : row.person ? { person: row.person } : null,

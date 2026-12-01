@@ -12,7 +12,7 @@ const issueStage = (status: string) => STAGE[status]
 const projectStage = (status: string) => STAGE[status]
 import { ago } from '@/lib/time'
 import { ProjectsPage } from '@/pages/ProjectsPage'
-import { parse } from '@/router'
+import { href, parse } from '@/router'
 import { StatusLabel } from './ui/StatusLabel'
 
 const LEAD = 'b'.repeat(64)
@@ -115,10 +115,10 @@ describe('the Projects page', () => {
     expect(screen.queryByRole('link', { name: 'Docs' })).toBeNull()
   })
 
-  it('names each project’s team under its name on the whole workspace’s All', () => {
+  it('names each project’s team in a chip right after its name, opening the team’s page, on the whole workspace’s All', () => {
     render(page('all', undefined, [{ id: 'f', name: 'Product', addresses: [] }]))
-    const row = screen.getByRole('link', { name: /^Billing/ }).closest('[role="row"]') as HTMLElement
-    expect(within(row).getByText('Product')).toBeTruthy()
+    const row = screen.getByRole('link', { name: 'Billing' }).closest('[role="row"]') as HTMLElement
+    expect(within(row).getByRole('link', { name: 'Product' }).getAttribute('href')).toBe(href({ name: 'folder', id: 'f' }))
     // All mixes statuses, so each row says its own.
     expect(within(row).getByText('In Progress')).toBeTruthy()
   })

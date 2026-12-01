@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ItemList, PageHeader, Panel, Toolbar, ToolbarButton } from '@estiva-app/ui'
+import { ItemList, PageHeader, Panel, TeamChip, Toolbar, ToolbarButton } from '@estiva-app/ui'
 import { IconLayoutGrid, IconList } from '@tabler/icons-react'
 import type { DeletedProjectRowProps } from '@/components/DeletedProjectRow'
 import { Button } from '@/components/ui/Button'
@@ -10,7 +10,7 @@ import { ProjectCard } from '@/components/ProjectCard'
 import { DeletedList } from '@/components/DeletedProjectRow'
 import { workItems } from '@/components/workItems'
 import type { ProjectRowData } from '@/lib/projects'
-import { PROJECTS_TABS, type ProjectsTab } from '@/router'
+import { href, linkTo, PROJECTS_TABS, type ProjectsTab } from '@/router'
 
 /**
  * Ship's Projects, as the approved story draws it (estiva-ui `concept/cross-app-navigation`, `ShipTopics.tsx`;
@@ -120,7 +120,8 @@ export function ProjectsView({ title = 'Projects', lists, tab, onTab, layout, on
         <EmptyState scope="section" message={EMPTY[tab]} />
       ) : layout === 'table' ? (
         // The kit's list, the row a team's page and an initiative's page draw for the same project: Status, People,
-        // Progress and When, in the same columns; its team, on the whole workspace's list, in the line under its name.
+        // Progress and When, in the same columns; its team, on the whole workspace's list, as the chip right after its
+        // name that a project's page has after its title, so the row keeps one line.
         <ItemList
           aria-label={title}
           rows={workItems(
@@ -129,7 +130,7 @@ export function ProjectsView({ title = 'Projects', lists, tab, onTab, layout, on
               address: project.addr,
               title: project.title,
               href: project.href,
-              ...(showFolder && project.folder ? { description: project.folder } : {}),
+              ...(showFolder && project.folder && project.folderId ? { after: <TeamChip name={project.folder} {...linkTo(href({ name: 'folder', id: project.folderId }))} /> } : {}),
               ...(showStatus ? { status: project.status } : {}),
               ...(project.lead ? { person: project.lead } : {}),
               progress: project.progress,

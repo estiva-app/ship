@@ -1070,7 +1070,8 @@ async function main() {
   check('  …but is reachable behind a tab', await page.getByRole('tab', { name: /^Archived/ }).isVisible())
   await page.getByRole('tab', { name: /^Archived/ }).click()
   await projects.getByRole('link').first().waitFor()
-  check('  …which shows it', (await projects.getByRole('link').count()) === 1)
+  // One row, by role: a row holds two links now, the project and its team's chip.
+  check('  …which shows it', (await projects.getByRole('rowgroup').getByRole('row').count()) === 1)
   await shot(page, '10-archived')
 
   // And back (FOL-46): restoring asks nothing and puts it where it was. Later
