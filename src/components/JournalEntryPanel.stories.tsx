@@ -37,6 +37,7 @@ type Story = StoryObj<typeof JournalEntryPanel>
 const DECIDED = JOURNAL_ENTRIES[4]!
 const WAITING = JOURNAL_ENTRIES[6]!
 const UPDATE = JOURNAL_ENTRIES[1]!
+const REPLACED = JOURNAL_ENTRIES[7]!
 const actions = { setStatus: fn(), setDecider: fn() }
 const people = [
   { value: 'b'.repeat(64), name: 'Ravi Mehta' },
@@ -60,3 +61,6 @@ export const WithComments: Story = { render: () => <Column entry={DECIDED} entri
 
 /** Long names and a link in its why: the byline and the why wrap, and the column never scrolls sideways. */
 export const LongWords: Story = { render: () => <Column entry={LONG_JOURNAL_ENTRY} entries={[LONG_JOURNAL_ENTRY, ...JOURNAL_ENTRIES]} actions={actions} people={people} /> }
+
+/** A decision replaced by a newer one: its text, then the notice naming what replaced it, with Undo, then its pickers. */
+export const Replaced: Story = { render: () => <Column entry={REPLACED} entries={JOURNAL_ENTRIES} actions={actions} people={people} /> }
