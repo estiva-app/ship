@@ -17,16 +17,43 @@ import { RATE_LIMITED_WRITE_WAIT_MS, type RelayOptions, type SignedEvent } from 
  * never hold the person ({@link quietly}).
  */
 
-/** Changes still waiting out the limit. */
+/** Writes still waiting out the limit, the person's and Ship's own. */
 const waiting = new Set<Promise<unknown>>()
+
+/** The person's changes not yet answered: one sent after a write that waits is queued behind it (protocol's lane). */
+const unanswered = new Set<Promise<unknown>>()
 
 /** Events published for Ship's own bookkeeping, never a change the person made. */
 const background = new WeakSet<object>()
 
 let watching: EventTarget | undefined
 
+/** Holds `promise` in `set` until it settles. */
+function holdIn(set: Set<Promise<unknown>>, promise: Promise<unknown>): void {
+  set.add(promise)
+  const settled = () => {
+    set.delete(promise)
+  }
+  promise.then(settled, settled)
+}
+
+function watch(target: EventTarget | undefined): void {
+  if (!target || watching === target) return
+  watching?.removeEventListener('beforeunload', warnWhileWaiting)
+  target.addEventListener('beforeunload', warnWhileWaiting)
+  watching = target
+}
+
+/**
+ * A change of the person's is still on its way while a write waits out the limit: its own wait, or a write of Ship's
+ * it is queued behind (security review of ship#472: a change queued behind the read-state write's wait was lost).
+ */
+function aChangeWaits(): boolean {
+  return waiting.size > 0 && unanswered.size > 0
+}
+
 function warnWhileWaiting(event: Event): void {
-  if (waiting.size === 0) return
+  if (!aChangeWaits()) return
   event.preventDefault()
   // Older browsers ask only when a value is set; the words are the browser's own.
   ;(event as BeforeUnloadEvent).returnValue = ''
@@ -38,24 +65,22 @@ export function quietly<E extends object>(event: E): E {
   return event
 }
 
-/** How many of the person's changes are still waiting out the limit. */
-export function changesWaiting(): number {
-  return waiting.size
+/** Told by the relay that `event` is waiting out the limit, until `done` settles. */
+function holdWhileWaiting(event: SignedEvent, done: Promise<unknown>): void {
+  holdIn(waiting, done)
+  // The person's own change counts as unanswered already ({@link answering}); Ship's own only makes others wait.
+  watch(typeof window === 'undefined' ? undefined : window)
 }
 
-/** Told by the relay that `event` is waiting out the limit, until `done` settles. */
-export function holdWhileWaiting(event: SignedEvent, done: Promise<unknown>, target: EventTarget | undefined = typeof window === 'undefined' ? undefined : window): void {
-  if (background.has(event)) return
-  waiting.add(done)
-  const settled = () => {
-    waiting.delete(done)
-  }
-  done.then(settled, settled)
-  if (target && watching !== target) {
-    watching?.removeEventListener('beforeunload', warnWhileWaiting)
-    target.addEventListener('beforeunload', warnWhileWaiting)
-    watching = target
-  }
+/** `relay.publish`, keeping each of the person's changes as unanswered until the relay answers it. */
+export function answering<R extends { publish(event: SignedEvent): Promise<unknown> }>(relay: R): R {
+  const publish = relay.publish.bind(relay)
+  relay.publish = ((event: SignedEvent) => {
+    const answer = publish(event)
+    if (!background.has(event)) holdIn(unanswered, answer)
+    return answer
+  }) as R['publish']
+  return relay
 }
 
 /** The relay's options for a write past the limit: wait for the minute to turn, and hold the person while it does. */
