@@ -124,6 +124,11 @@ export interface ThreadListViewProps extends ConversationsProps {
   upload?: (file: File) => Promise<Imeta>
   /** Where unsent text is kept — CON-10. Injected so a test needs no browser. */
   drafts?: DraftStore
+  /**
+   * The column as a thing's own panel (an opened Journal entry): its header's title and actions in place of
+   * "Comments", and the thing itself at the top of the body, scrolling with its comments over the box.
+   */
+  frame?: { title: ReactNode; actions?: ReactNode; lead: ReactNode }
 }
 
 export interface MentionListViewProps extends ActivityProps {

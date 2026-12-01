@@ -335,6 +335,7 @@ export function ThreadListView(props: ThreadListViewProps) {
       empty="No conversations yet."
       box={box}
       below={horizon}
+      {...(props.frame ? { title: props.frame.title, lead: props.frame.lead, ...(props.frame.actions ? { actions: props.frame.actions } : {}) } : {})}
       className={className}
     />
   )
@@ -401,7 +402,7 @@ export function MentionListView(props: MentionListViewProps) {
  * (never per message — RIC-10, CON-2), and a reaction re-read from the relay
  * after it is written rather than patched on screen.
  */
-export function ThreadList(props: ConversationsProps & Pick<ThreadListViewProps, 'upload' | 'drafts'>) {
+export function ThreadList(props: ConversationsProps & Pick<ThreadListViewProps, 'upload' | 'drafts' | 'frame'>) {
   const { resolved } = useThreadReferences(props.threads)
   const { reactionsBy, omitted, cut, resolvedBy, goneBy, refresh } = useThreadReactions(props.threads)
   // ⌘K marks the open file's resolved threads as this column knows them (KIN-6).

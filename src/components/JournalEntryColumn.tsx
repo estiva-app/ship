@@ -1,15 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { IconHourglass, IconNotebook, IconReplace, IconX } from '@tabler/icons-react'
+import { IconHourglass, IconReplace, IconX } from '@tabler/icons-react'
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
 import { CONTENT_FORMAT_TAG, contentFormatOf, type ContentFormat, type SignedEvent } from '@estiva-app/protocol'
-import { Button, Card, CollapsibleSection, IconButton, Link, LinkPickers, MetaText, Panel, ScrollArea, SkeletonList, StatusMark, WithTooltip, type PickerOption } from '@estiva-app/ui'
-import { History } from '@/components/History'
+import { Button, Card, CollapsibleSection, Divider, IconButton, Link, LinkPickers, MetaText, Property, SectionHeader, SkeletonList, WithTooltip, type PickerOption } from '@estiva-app/ui'
+import { History, type HistoryEntry } from '@/components/History'
 import { journalHistory } from '@/components/journalHistory'
 import type { WorkspacePerson } from '@/components/PageFields'
 import { useHistoryFold } from '@/api/useFileChanges'
 import { Select } from '@/components/ui/Select'
 import { AcceptReject, statusLine } from '@/components/JournalList'
+import { JournalWordChip } from '@/components/JournalWordChip'
 import { linkTo } from '@/router'
 import type { WorkspaceState } from '@/api'
 import { loadQuery } from '@/api/foreign'
@@ -17,7 +18,7 @@ import type { DirectoryView } from '@/api/useDirectory'
 import { HIGHLIGHT_KIND, type JournalEntry } from '@/api/useJournal'
 import { ThreadList } from '@/components/conversations/ThreadList'
 import { ShipRichText } from '@/components/ui/ShipRichText'
-import { ago, day } from '@/lib/time'
+import { agoOrDate, day } from '@/lib/time'
 import { useMarkRead } from '@/lib/useMarkRead'
 import type { Say } from '@/pages/act'
 import { useTopicConversation } from '@/pages/topicConversation'
@@ -218,10 +219,89 @@ function useEntryText(entry: JournalEntry): { value: string; format: ContentForm
   return text?.address === entry.address ? text.text : undefined
 }
 
+export interface JournalEntryPanelProps {
+  entry: JournalEntry
+  /** Every entry of the Journal it was opened from: what replaced it, what it replaces, what may replace it. */
+  entries?: readonly JournalEntry[]
+  /** Where another entry of that Journal opens. */
+  hrefOf?: (entry: JournalEntry) => string
+  /** Its status, changed as you (THE-27); absent where nobody may write. */
+  actions?: JournalEntryActions
+  /** Who may be named as a Decision's decider. */
+  people?: readonly WorkspacePerson[]
+  nameOf: (pubkey: string) => string
+  /** Its text: `undefined` while it reads, `null` when it has none. */
+  text: { value: string; format: ContentFormat } | null | undefined
+  /** Its History, folded, read only while open. */
+  history: { open: boolean; onOpenChange: (open: boolean) => void; pending: boolean; entries: HistoryEntry[] }
+  /** How many conversations it has, for the Comments line. */
+  commentCount: number
+  /**
+   * Its own conversation, the kit's one column, drawn in the frame given: the column's header this entry's (its word,
+   * ✕), the entry at the top of its body, scrolling with the comments over the box at the column's foot.
+   */
+  conversation: (frame: { title: ReactNode; actions: ReactNode; lead: ReactNode }) => ReactNode
+  onClose: () => void
+}
+
+/**
+ * An opened Journal entry, drawn from what was read, as the prototype's panel (29 Nov): one column whose bar holds the
+ * word's small chip and ✕; under it, 16px in, the title (14px under the bar's 16px) with who decided and wrote it and
+ * when on one line that wraps, where it stands, its text; then 24px apart its Details (the why), its History and
+ * "Comments · n" on the kit's labelled divider, 8px over what each holds; the comments, and the box at the foot.
+ */
+export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, nameOf, text, history, commentCount, conversation, onClose }: JournalEntryPanelProps) {
+  const writer = nameOf(entry.author)
+  const by = entry.word === 'decision' && entry.decider ? `Decided by ${nameOf(entry.decider)} · written by ${writer}` : `Written by ${writer}`
+  // The column's body is 12px in (the kit's); 4px more puts the entry on the panels' 16px.
+  const lead = (
+    <div className="flex flex-col gap-6 px-1 pt-1">
+      <div className="flex flex-col gap-3">
+        <span className="flex flex-col gap-1">
+          <span className="text-h4 text-text-primary">{entry.title || 'Untitled entry'}</span>
+          <MetaText tone="muted">
+            {by} ·{' '}
+            <WithTooltip label={day(entry.createdAt)} inline>
+              <span>{agoOrDate(entry.createdAt)}</span>
+            </WithTooltip>
+          </MetaText>
+        </span>
+        <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} />
+        {text === undefined ? <SkeletonList rows={2} /> : text ? <ShipRichText value={text.value} format={text.format} nameOf={nameOf} /> : null}
+      </div>
+      {entry.why && (
+        <section className="flex flex-col gap-2" aria-label="Details">
+          {/* The heading's own 8px outdented, so its word stands on the text's edge (the prototype's sections). */}
+          <SectionHeader title="Details" hover="none" className="-mx-2" />
+          <Property label="Why" className="items-start">
+            <span className="min-w-0 text-caption text-text-secondary">{entry.why}</span>
+          </Property>
+        </section>
+      )}
+      <CollapsibleSection title="History" open={history.open} onOpenChange={history.onOpenChange} pending={history.pending} className="-mx-2" contentClassName="px-2 pt-2">
+        <History entries={history.entries} />
+      </CollapsibleSection>
+      <Divider look="section" label={commentCount ? `Comments · ${commentCount}` : 'Comments'} />
+    </div>
+  )
+  return (
+    <div className="flex min-h-0 shrink-0 flex-col border-l border-border-default" data-journal-entry-column>
+      {conversation({
+        title: <JournalWordChip word={entry.word} />,
+        actions: (
+          <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
+            <IconX size={16} stroke={1.5} />
+          </IconButton>
+        ),
+        lead,
+      })}
+    </div>
+  )
+}
+
 /**
  * A Journal entry opened beside its list (THE-28; the approved story ProjectJournalEntryOpen, as Peek opens a thread
- * beside its topic): the kit's Panel in the 384px column the Overview and the comments use, its ✕ closing it. Its
- * word and status, its title, who decided and who wrote it, when and why, its text, then its own conversation.
+ * beside its topic): the reads behind `JournalEntryPanel`, in the 384px column the Overview and the comments use.
  *
  * Opening it is seeing it: the entry's own file marker is set (its address key), so its dot goes, here and in every app
  * (records a-files-unread-state-is-keyed-file-and-its-id, a-journal-entry-is-new-to-its-teams-readers-from-their-first-look).
@@ -265,50 +345,19 @@ export function JournalEntryColumn({
   const conversation = useTopicConversation({ address: entry.address, folder: entry.team, createdAt: entry.createdAt }, state, directory, say, refresh)
   // A highlight is no base kind, so its file marker is its address key (§11.6; `fileIdFormOf` covers the four base kinds).
   useMarkRead([fileContext(entry.address)])
-  const status = STATUS[entry.status]
-  const writer = directory.nameOf(entry.author)
-  const by = entry.word === 'decision' && entry.decider ? `Decided by ${directory.nameOf(entry.decider)} · written by ${writer}` : `Written by ${writer}`
   return (
-    <div className="flex w-96 min-h-0 shrink-0 flex-col border-l border-border-default" data-journal-entry-column>
-      <Panel
-        title={
-          <span className="flex items-center gap-2">
-            <span className="flex items-center gap-1 text-info-default">
-              <IconNotebook size={16} stroke={1.5} />
-              {entry.word === 'decision' ? 'Decision' : 'Update'}
-            </span>
-            {status && <StatusMark status={status} />}
-          </span>
-        }
-        actions={
-          <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
-            <IconX size={16} stroke={1.5} />
-          </IconButton>
-        }
-        className="min-h-0 flex-1"
-        bodyClassName="flex min-h-0 flex-1 flex-col"
-      >
-        <ScrollArea className="max-h-[65%] shrink-0" contentClassName="flex flex-col gap-3 px-4 pb-4">
-          <span className="flex flex-col gap-1">
-            <span className="text-h4 text-text-primary">{entry.title || 'Untitled entry'}</span>
-            <MetaText tone="muted">{by}</MetaText>
-            <MetaText tone="muted">
-              <WithTooltip label={day(entry.createdAt)}>
-                <span>{ago(entry.createdAt)}</span>
-              </WithTooltip>
-              {entry.why ? ` · ${entry.why}` : ''}
-            </MetaText>
-          </span>
-          <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={directory.nameOf} {...(people ? { people } : {})} />
-          {text === undefined ? <SkeletonList rows={2} /> : text ? <ShipRichText value={text.value} format={text.format} nameOf={directory.nameOf} /> : null}
-          <CollapsibleSection title="History" open={historyFold.open} onOpenChange={historyFold.setOpen} pending={historyFold.open && historyFold.changes === undefined} contentClassName="pt-1">
-            <History entries={history} />
-          </CollapsibleSection>
-        </ScrollArea>
-        <div className="flex min-h-0 flex-1 flex-col border-t border-border-default">
-          <ThreadList {...conversation.list} className="min-h-0 flex-1" />
-        </div>
-      </Panel>
-    </div>
+    <JournalEntryPanel
+      entry={entry}
+      entries={entries}
+      {...(hrefOf ? { hrefOf } : {})}
+      {...(actions ? { actions } : {})}
+      {...(people ? { people } : {})}
+      nameOf={directory.nameOf}
+      text={text}
+      history={{ open: historyFold.open, onOpenChange: historyFold.setOpen, pending: historyFold.open && historyFold.changes === undefined, entries: history }}
+      commentCount={conversation.list.threads.length}
+      conversation={(frame) => <ThreadList {...conversation.list} frame={frame} className="min-h-0 flex-1" />}
+      onClose={onClose}
+    />
   )
 }

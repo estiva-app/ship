@@ -219,6 +219,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
             onOpen={(e) => setOpenEntry((open) => (open === e.address ? undefined : e.address))}
             nameOf={directory.nameOf}
             pictureOf={(key) => directory.personOf(key)?.picture}
+            isBot={(key) => directory.personOf(key)?.bot === true}
             {...(deleted || archive ? {} : { onAnswer: journalActions.onAnswer, answering: journalActions.answering })}
           />
         }

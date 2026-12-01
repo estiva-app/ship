@@ -1,28 +1,23 @@
 /**
- * A project's Journal, and an issue's own entries (THE-28), from the approved stories on `concept/insights-journal-risks`
- * (ProjectJournal, ProjectJournalEmpty, Issue): one unbroken line, newest first, a square at each entry, each entry as
- * a conversation message — the writer's face and name, its word, when and why — with its title below and the blue dot
- * while it is new to you. No action in the log (Miky, 17 Nov); Accept and ✕ come with THE-27.
+ * A project's Journal, and an issue's own entries (THE-28), as the prototype's timeline draws them (the stories on
+ * `concept/insights-journal-risks`, 29 Nov): newest first under day headings, one line from the first entry's dot to
+ * the last one's, each entry read like a changelog — who and when small above, its word as the small chip, its title
+ * leading, and the blue dot while it is new to you. No action in the log (Miky, 17 Nov) but Accept and ✕ on what waits.
  *
- * Changed from the stories: an entry from a Claude session says where it was said (its why) where a marked source
- * would be; no Insights or Risks; the To decide filter is back (the project's Done-when, 28 Nov).
+ * Changed from the stories: an entry's why (a Claude session's note, often a long one) is read in the entry, not in
+ * its row; no Insights or Risks; the To decide filter is back (the project's Done-when, 28 Nov).
  */
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { IconNotebook, IconX } from '@tabler/icons-react'
-import { Avatar, Button, Card, EmptyState, IconButton, MetaText, SectionHeader, SkeletonList, StatusMark, Tabs } from '@estiva-app/ui'
+import { Avatar, Button, Card, EmptyState, IconButton, MetaText, SectionHeader, SkeletonList, Tabs, cn } from '@estiva-app/ui'
 import type { JournalEntry, JournalRead } from '@/api/useJournal'
-import { ago } from '@/lib/time'
+import { JournalWordChip } from '@/components/JournalWordChip'
+import { ago, agoOrDate, day } from '@/lib/time'
 
 export type JournalFilter = 'all' | 'decided' | 'updates' | 'to-decide'
 
-const WORD_LABEL: Record<JournalEntry['word'], string> = { decision: 'Decision', update: 'Update' }
-
-/** A Journal entry's status as people read it; a live one (accepted) shows none, as the stories draw it. */
-const STATUS_LABEL: Record<string, { label: string; colour: 'neutral' | 'muted' }> = {
-  proposed: { label: 'Proposed', colour: 'neutral' },
-  superseded: { label: 'Superseded', colour: 'muted' },
-  rejected: { label: 'Rejected', colour: 'muted' },
-}
+/** A status said in words after the time: an ended entry's, and Proposed where nobody here may answer it. */
+const STATUS_WORD: Record<string, string> = { proposed: 'Proposed', superseded: 'Superseded', rejected: 'Rejected', outdated: 'Outdated' }
 const ENDED = new Set(['superseded', 'rejected', 'outdated'])
 
 /** What each filter keeps: Decided the accepted and superseded Decisions, Updates every Update not turned down, To decide what waits for a yes. */
@@ -36,6 +31,8 @@ export function filterJournal(entries: readonly JournalEntry[], filter: JournalF
 export interface JournalPeople {
   nameOf: (pubkey: string) => string
   pictureOf?: (pubkey: string) => string | undefined
+  /** An agent's key: its face is the kit's robot, as everywhere else it writes. */
+  isBot?: (pubkey: string) => boolean
 }
 
 /**
@@ -75,57 +72,90 @@ export interface JournalAnswer {
 
 interface EntryProps extends JournalPeople, JournalAnswer {
   entry: JournalEntry
+  /** The list it is in: what replaced it. */
+  entries: readonly JournalEntry[]
   isNew: boolean
   selected: boolean
   onOpen: () => void
 }
 
-/** One entry: who wrote it, its word, when and where it was said; its title, and the dot while new. */
-function JournalEntryRow({ entry, isNew, selected, onOpen, nameOf, pictureOf, onAnswer, answering }: EntryProps) {
-  const name = nameOf(entry.author)
-  const status = STATUS_LABEL[entry.status]
-  const ended = ENDED.has(entry.status)
+/** The title, and the blue dot while it is new, kept with the title's last word so it never wraps onto a line alone. */
+function TitleWithDot({ title, isNew }: { title: string; isNew: boolean }) {
+  if (!isNew) return <>{title}</>
+  const cut = title.lastIndexOf(' ') + 1
   return (
-    <Card fill="none" hover="fill" quietUntilHover onPress={onOpen} selected={selected}>
-      <div className="flex flex-col gap-1 p-2">
-        <div className="flex h-6 min-w-0 items-center gap-2">
-          <Avatar name={name} src={pictureOf?.(entry.author)} size={20} />
-          <span className="shrink-0 text-body-2 font-medium text-text-primary">{name}</span>
-          <span className="flex shrink-0 items-center gap-1 text-caption text-info-default">
-            <IconNotebook size={14} stroke={1.5} />
-            {WORD_LABEL[entry.word]}
-          </span>
-          <span className="min-w-0 truncate">
+    <>
+      {title.slice(0, cut)}
+      <span className="whitespace-nowrap">
+        {title.slice(cut)}
+        <span aria-label="New" className="ml-1.5 inline-block size-1.5 shrink-0 rounded-full bg-accent-primary align-middle" />
+      </span>
+    </>
+  )
+}
+
+/**
+ * One entry, read like a changelog: who and when on a quiet first row with its word, what happened as its title, then
+ * what waits on you or what replaced it. Its why is read where it opens.
+ */
+function JournalEntryRow({ entry, entries, isNew, selected, onOpen, nameOf, pictureOf, isBot, onAnswer, answering }: EntryProps) {
+  const name = nameOf(entry.author)
+  const ended = ENDED.has(entry.status)
+  const asks = entry.status === 'proposed' && onAnswer
+  const said = ended || (entry.status === 'proposed' && !onAnswer) ? STATUS_WORD[entry.status] : undefined
+  const replacedBy = entry.status === 'superseded' && entry.replacement ? entries.find((e) => e.d === entry.replacement) : undefined
+  return (
+    <Card fill="none" hover="fill" quietUntilHover onPress={onOpen} selected={selected} className="flex flex-col gap-1 p-3">
+      <span className="flex h-6 min-w-0 items-center gap-2">
+        <Avatar name={name} size={20} {...(isBot?.(entry.author) ? { bot: true } : { src: pictureOf?.(entry.author) })} />
+        <span className="min-w-0 truncate text-caption text-text-secondary">{name}</span>
+        <span className="shrink-0">
+          <MetaText tone="muted">· {agoOrDate(entry.createdAt)}</MetaText>
+        </span>
+        {said && (
+          <span className="shrink-0">
             <MetaText tone="muted">
-              {ago(entry.createdAt)}
-              {entry.why ? ` · ${entry.why}` : ''}
+              · <span>{said}</span>
             </MetaText>
           </span>
-          {entry.status === 'proposed' && onAnswer ? (
-            <span className="ml-auto">
-              <AcceptReject busy={answering?.has(entry.address)} onAnswer={(accept) => onAnswer(entry, accept)} />
-            </span>
-          ) : (
-            status && (
-              <span className="ml-auto flex shrink-0 items-center">
-                <StatusMark status={status} />
-              </span>
-            )
-          )}
-        </div>
-        <div className={ended ? 'flex flex-col gap-0.5 pl-7 opacity-60' : 'flex flex-col gap-0.5 pl-7'}>
-          <span className={entry.status === 'superseded' ? 'text-body-2 font-medium text-text-primary line-through' : 'text-body-2 font-medium text-text-primary'}>
-            {entry.title || 'Untitled entry'}
-            {isNew && <span aria-label="New" className="ml-1.5 inline-block size-1.5 shrink-0 rounded-full bg-accent-primary align-middle" />}
-          </span>
-        </div>
-      </div>
+        )}
+        <JournalWordChip word={entry.word} />
+      </span>
+      <span className={cn('flex flex-col gap-1', ended && 'opacity-60')}>
+        <span className={cn('text-body-2-strong text-text-primary', entry.status === 'superseded' && 'line-through decoration-text-muted')}>
+          <TitleWithDot title={entry.title || 'Untitled entry'} isNew={isNew} />
+        </span>
+        {replacedBy && <MetaText tone="muted">Replaced by “{replacedBy.title || 'Untitled entry'}”</MetaText>}
+      </span>
+      {asks && (
+        <span className="flex items-center justify-between gap-3 pt-1">
+          <MetaText tone="secondary">Waiting for your answer</MetaText>
+          <AcceptReject busy={answering?.has(entry.address)} onAnswer={(accept) => onAnswer(entry, accept)} />
+        </span>
+      )}
     </Card>
   )
 }
 
-const markerClass = (entry: JournalEntry) =>
-  entry.status === 'proposed' ? 'border-info-default bg-bg-surface' : ENDED.has(entry.status) ? 'border-border-strong bg-border-strong' : 'border-info-default bg-info-default'
+type Stage = 'live' | 'waiting' | 'ended'
+const stageOf = (entry: JournalEntry): Stage => (entry.status === 'proposed' ? 'waiting' : ENDED.has(entry.status) ? 'ended' : 'live')
+/** The dot: filled once it holds, a ring while it waits, grey once ended; ringed in the page's colour so the line stops around it. */
+const DOT_CLASSES: Record<Stage, string> = {
+  live: 'bg-info-default',
+  waiting: 'border-2 border-info-default bg-bg-base',
+  ended: 'bg-border-strong',
+}
+
+/** The heading an entry falls under: Today, Yesterday, a day this week (Ship's own `day`), then its month. */
+export function dayHeading(seconds: number, now: number = Date.now()): string {
+  const at = new Date(seconds * 1000)
+  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((start(new Date(now)) - start(at)) / 86_400_000)
+  if (days <= 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days < 7) return day(seconds, now)
+  return at.toLocaleString('en-US', { month: 'long', ...(at.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}) })
+}
 
 export interface JournalTimelineProps extends JournalPeople, JournalAnswer {
   entries: readonly JournalEntry[]
@@ -135,16 +165,54 @@ export interface JournalTimelineProps extends JournalPeople, JournalAnswer {
   onOpen: (entry: JournalEntry) => void
 }
 
-/** The entries as one timeline, newest first, a square on the line at each: hollow while Proposed, grey once ended. */
+/**
+ * The entries as one timeline, newest first, under day headings: one line from the first entry's dot to the last
+ * one's (one element, measured as entries come and change; none for a single entry), the entries 8px apart so a
+ * hovered one's fill never touches the next.
+ */
 export function JournalTimeline({ entries, label, isNew, openAddress, onOpen, ...people }: JournalTimelineProps) {
+  const list = useRef<HTMLOListElement>(null)
+  const [line, setLine] = useState<{ top: number; height: number }>()
+  useLayoutEffect(() => {
+    const ol = list.current
+    if (!ol) return
+    const measure = () => {
+      const dots = ol.querySelectorAll<HTMLElement>('[data-dot]')
+      if (dots.length < 2) return setLine(undefined)
+      const base = ol.getBoundingClientRect().top
+      const centre = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect()
+        return r.top + r.height / 2 - base
+      }
+      const top = centre(dots[0]!)
+      setLine({ top, height: centre(dots[dots.length - 1]!) - top })
+    }
+    measure()
+    // Every browser has it; a test's document has none, and there the first measure stands.
+    if (typeof ResizeObserver === 'undefined') return
+    const sizes = new ResizeObserver(measure)
+    sizes.observe(ol)
+    return () => sizes.disconnect()
+  }, [entries])
+  let heading = ''
   return (
-    <ol className="ml-2 flex flex-col border-l-2 border-border-strong pl-5" aria-label={label}>
-      {entries.map((entry) => (
-        <li key={entry.address} className="relative">
-          <span aria-hidden className={`absolute -left-[25px] top-4 size-2 rounded-sm border-2 ${markerClass(entry)}`} />
-          <JournalEntryRow entry={entry} isNew={isNew(entry)} selected={entry.address === openAddress} onOpen={() => onOpen(entry)} {...people} />
-        </li>
-      ))}
+    <ol ref={list} className="relative flex flex-col gap-2 pl-7" aria-label={label}>
+      {line && <span aria-hidden className="absolute left-2 w-0.5 -translate-x-1/2 rounded-full bg-border-default" style={{ top: line.top, height: line.height }} />}
+      {entries.map((entry) => {
+        const at = dayHeading(entry.createdAt)
+        const shown = at !== heading ? (heading = at) : undefined
+        return (
+          <li key={entry.address} className="flex flex-col gap-1">
+            {/* On the entries' text edge: past the card's 1px edge and its 12px. */}
+            {shown && <SectionHeader title={shown} hover="none" look="quiet" className="mt-2 ml-px pl-3" />}
+            <div className="relative">
+              {/* Centred on the entry's first row: its 1px edge, 12px, half of a 24px row. */}
+              <span aria-hidden data-dot className={cn('absolute -left-6 top-5 mt-px size-2 rounded-full ring-4 ring-bg-base', DOT_CLASSES[stageOf(entry)])} />
+              <JournalEntryRow entry={entry} entries={entries} isNew={isNew(entry)} selected={entry.address === openAddress} onOpen={() => onOpen(entry)} {...people} />
+            </div>
+          </li>
+        )
+      })}
     </ol>
   )
 }
