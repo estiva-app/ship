@@ -103,22 +103,24 @@ describe('the Projects page', () => {
   }
   const tab = (name: RegExp) => screen.getByRole('tab', { name })
 
-  it('opens on the tab asked for with every tab counted, as a table with progress and the lead, and no status column on a one-status tab', () => {
+  it('opens on the tab asked for with every tab counted, each row with its progress and lead, and no status on a one-status tab', () => {
     render(page('active'))
     expect(tab(/^All/).textContent).toContain('2')
     expect(tab(/^Active/).getAttribute('aria-selected')).toBe('true')
     expect(tab(/^Completed/).textContent).toContain('1')
-    const row = screen.getByRole('link', { name: 'Billing' }).closest('[data-project]') as HTMLElement
-    expect(within(row).getByText('1 / 2')).toBeTruthy()
+    const row = screen.getByRole('link', { name: 'Billing' }).closest('[role="row"]') as HTMLElement
+    expect(within(row).getByText('1/2')).toBeTruthy()
     expect(within(row).getByRole('img', { name: 'Ana Duarte' })).toBeTruthy()
-    expect(screen.queryByText('Status')).toBeNull()
+    expect(within(row).queryByText('In Progress')).toBeNull()
     expect(screen.queryByRole('link', { name: 'Docs' })).toBeNull()
   })
 
-  it('shows the status column on All', () => {
-    render(page('all'))
-    expect(screen.getByText('Status')).toBeTruthy()
-    expect(screen.getByText('In Progress')).toBeTruthy()
+  it('names each project’s team under its name on the whole workspace’s All', () => {
+    render(page('all', undefined, [{ id: 'f', name: 'Product', addresses: [] }]))
+    const row = screen.getByRole('link', { name: /^Billing/ }).closest('[role="row"]') as HTMLElement
+    expect(within(row).getByText('Product')).toBeTruthy()
+    // All mixes statuses, so each row says its own.
+    expect(within(row).getByText('In Progress')).toBeTruthy()
   })
 
   it('says so in one line on a tab with nothing in it', () => {
@@ -166,7 +168,7 @@ describe('the Projects page', () => {
     expect(screen.queryByRole('link', { name: 'First name' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Restore/ })).toBeNull()
     rerender(at(['30850:a:gone']))
-    expect(screen.getByRole('link', { name: 'First name' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: /^First name/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Restore/ })).toBeTruthy()
   })
 

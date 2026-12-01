@@ -18,6 +18,10 @@ export interface ProjectRowData {
   /** Its issues done of all but the cancelled ones; an issue archived on its own is not its to count (FOL-46). */
   progress: { done: number; total: number }
   archived: boolean
+  /** Unix seconds: when it last changed. */
+  at?: number
+  /** Who changed it last and when, in Ship's words ("Ana, 5h ago"), as a team's and an initiative's rows say it. */
+  edited?: string
 }
 
 /** The status tab a project not archived sits on, by what its status means; a cancelled one is only under All. */

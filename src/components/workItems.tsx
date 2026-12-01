@@ -75,7 +75,7 @@ export function workItems(kind: WorkKind, rows: WorkItem[], now: number = Date.n
       ...(row.href ? { href: row.href, external: !!row.external } : {}),
       ...(row.description ? { description: row.description } : {}),
       status: kind !== 'project' && kind !== 'issue' ? null : waiting ? undefined : row.status ? statusOf(kind, row.status) : null,
-      // As `ProjectRow` draws a lead: a person with no name read yet is the kit's face for nobody named, not a letter.
+      // As Projects' list drew a lead: a person with no name read yet is the kit's face for nobody named, not a letter.
       people: kind === 'topic' ? (row.members === undefined ? undefined : { members: row.members }) : waiting ? undefined : row.person ? { person: row.person } : null,
       progress: kind !== 'project' ? null : waiting ? undefined : (row.progress ?? null),
       // An initiative's Active not read yet is the dash, as Explore's; for a project or an issue no time is nothing to say.

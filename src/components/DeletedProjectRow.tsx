@@ -1,9 +1,8 @@
 import { IconTrash } from '@tabler/icons-react'
-import { Link } from '@estiva-app/ui'
+import { ListTable, ListTableRow } from '@estiva-app/ui'
 import { Button } from '@/components/ui/Button'
-import { linkTo } from '../router'
 
-/** A deleted project in the Archived view's Deleted filter: its title, who deleted it and when, and Restore (story "Deleted, in the Archived view", ALO-4). */
+/** A deleted project or issue in the Archived view's Deleted filter: its title, who deleted it and when, and Restore (story "Deleted, in the Archived view", ALO-4). */
 export interface DeletedProjectRowProps {
   href: string
   title: string
@@ -13,19 +12,34 @@ export interface DeletedProjectRowProps {
   onRestore: () => Promise<unknown>
 }
 
-export function DeletedProjectRow({ href, title, deleted, onRestore }: DeletedProjectRowProps) {
+/**
+ * One deleted file as the kit's list row: the trash for its kind's icon, its title opening it, who deleted it and when
+ * in the line under it, and Restore at its end, where Explore's rows hold Join.
+ */
+function DeletedProjectRow({ href, title, deleted, onRestore }: DeletedProjectRowProps) {
   return (
-    <div className="flex items-center gap-2 py-2">
-      <IconTrash size={16} stroke={1.5} className="shrink-0 text-text-muted" aria-hidden />
-      <span className="min-w-0 flex-1 text-body-2 text-text-primary">
-        <Link {...linkTo(href)} variant="plain" truncate>
-          {title || 'Untitled project'}
-        </Link>
-      </span>
-      <span className="shrink-0 text-caption text-text-muted">{deleted}</span>
-      <Button variant="outlined" size="small" className="shrink-0" onClick={onRestore}>
-        Restore
-      </Button>
-    </div>
+    <ListTableRow
+      href={href}
+      label={title || 'Untitled project'}
+      description={deleted}
+      icon={<IconTrash size={16} stroke={1.5} aria-hidden />}
+      cells={[]}
+      end={
+        <Button variant="outlined" size="small" onClick={onRestore}>
+          Restore
+        </Button>
+      }
+    />
+  )
+}
+
+/** Deleted projects or issues for restoring: the kit's list rows, who deleted each and when under its title, Restore at the end. */
+export function DeletedList({ 'aria-label': label, rows }: { 'aria-label': string; rows: DeletedProjectRowProps[] }) {
+  return (
+    <ListTable aria-label={label} columns={[]} end>
+      {rows.map((row) => (
+        <DeletedProjectRow key={row.href} {...row} />
+      ))}
+    </ListTable>
   )
 }
