@@ -69,6 +69,20 @@ function entryLink(other: JournalEntry, hrefOf?: (entry: JournalEntry) => string
   )
 }
 
+/** "Replaces" and each decision it replaces, linked. */
+function ReplacesWords({ replaces, hrefOf }: { replaces: readonly JournalEntry[]; hrefOf?: (entry: JournalEntry) => string }) {
+  return (
+    <>
+      {replaces.map((other, i) => (
+        <span key={other.address}>
+          {i > 0 ? ', ' : ''}
+          {entryLink(other, hrefOf)}
+        </span>
+      ))}
+    </>
+  )
+}
+
 /** Whether an opened entry has a notice: it waits for an answer you may give, a newer decision replaced it, or it was turned down. */
 export const hasEntryNotice = (entry: JournalEntry, actions?: JournalEntryActions): boolean => (entry.status === 'proposed' && !!actions) || entry.status === 'superseded' || entry.status === 'rejected'
 
@@ -132,8 +146,9 @@ export type JournalOf = 'project' | 'issue'
 const SETTABLE = ['proposed', 'accepted', 'rejected']
 
 /**
- * Where the entry stands: Accept and ✕ while it waits; once answered, who set its status and when, the status to
- * correct it with, and for a decision what replaced it, or what it replaces, each a link to that entry.
+ * Where the entry stands: its status to correct it with and who decided, the box asking what replaced it once
+ * Superseded is picked, or both as words for someone who may not change them. Who set it and what it replaces are
+ * under the panel's Details; what waits, replaced it or turned it down is its notice.
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-replaced-decision-names-the-one-that-replaced-it.md
  */
 export function EntryStanding({
@@ -171,8 +186,6 @@ export function EntryStanding({
           ownerLabel: 'Decided by',
         }
       : {}
-  const by = statusLine(entry, nameOf)
-  const replaces = entries.filter((e) => e.replacement === entry.d)
   // What may replace a decision: another accepted decision of this Journal, never a call still waiting for a yes.
   const candidates = entries.filter((e) => e.word === 'decision' && e.address !== entry.address && e.status === 'accepted' && e.replacement !== entry.d)
   // Superseded is offered on an accepted decision with something to name; choosing it asks "by which?" (the story).
@@ -238,19 +251,6 @@ export function EntryStanding({
           status={{ value: entry.status, options: [{ value: entry.status, ...(STATUS[entry.status] ?? { label: entry.status }) }] }}
           {...(entry.word === 'decision' && entry.decider ? { owner: { value: entry.decider, options: deciderOptions(entry, people ?? [], nameOf) }, ownerLabel: 'Decided by' } : {})}
         />
-      )}
-      {/* Sentences, so they wrap: MetaText keeps one line, and a long name or title pushed the column sideways. */}
-      {by && entry.status !== 'superseded' && entry.status !== 'rejected' && <span className="text-caption text-text-muted">{by}</span>}
-      {replaces.length > 0 && (
-        <span className="text-caption text-text-muted">
-          Replaces{' '}
-          {replaces.map((other, i) => (
-            <span key={other.address}>
-              {i > 0 ? ', ' : ''}
-              {entryLink(other, hrefOf)}
-            </span>
-          ))}
-        </span>
       )}
     </span>
   )
@@ -320,6 +320,11 @@ export interface JournalEntryPanelProps {
  * "Comments · n" on the kit's labelled divider, 8px over what each holds; the comments, and the box at the foot.
  */
 export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, journalOf, nameOf, text, history, commentCount, conversation, onClose }: JournalEntryPanelProps) {
+  // Facts about the decision sit under Details with its why (Katerina, 1 December): who set its status, when someone
+  // other than its writer did ("Accepted · Ravi Mehta · 22h ago"; a replaced or turned-down one says it in its notice),
+  // and the decisions it replaces, each a link.
+  const replaces = entries.filter((e) => e.replacement === entry.d)
+  const setBy = entry.status === 'superseded' || entry.status === 'rejected' ? undefined : statusLine(entry, nameOf)?.match(/^(.+?) by (.+)$/)
   // Who wrote it, and who decided where that is someone else: one person is named once (the prototype's byline).
   const writer = nameOf(entry.author)
   const by = entry.word === 'decision' && entry.decider && entry.decider !== entry.author ? `Decided by ${nameOf(entry.decider)} · written by ${writer}` : `Written by ${writer}`
@@ -350,7 +355,11 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
         ) : text ? (
           <ShipRichText value={text.value} format={text.format} nameOf={nameOf} />
         ) : null}
-        <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} {...(journalOf ? { journalOf } : {})} />
+        {/* 16px over its pickers, whatever stands above them (its text, or the byline when it has none): 4px more than
+            the 12px between the rest (Katerina, 1 December). */}
+        <div className="pt-1">
+          <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} {...(journalOf ? { journalOf } : {})} />
+        </div>
       </div>
       {hasEntryNotice(entry, actions) && (
         // Its own section, a line above and below, 24px each side of each line, as between every section here.
@@ -360,13 +369,27 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
           <Divider />
         </section>
       )}
-      {entry.why && (
+      {(entry.why || setBy || replaces.length > 0) && (
         <section className="flex flex-col gap-2" aria-label="Details">
           {/* The heading's own 8px outdented, so its word stands on the text's edge (the prototype's sections). */}
           <SectionHeader title="Details" hover="none" className="-mx-2" />
-          <Property label="Why" className="items-start">
-            <span className="min-w-0 text-caption text-text-secondary">{entry.why}</span>
-          </Property>
+          {entry.why && (
+            <Property label="Why" className="items-start">
+              <span className="min-w-0 text-caption text-text-secondary">{entry.why}</span>
+            </Property>
+          )}
+          {setBy && (
+            <Property label={setBy[1]!} className="items-start">
+              <span className="min-w-0 text-caption text-text-secondary">{setBy[2]}</span>
+            </Property>
+          )}
+          {replaces.length > 0 && (
+            <Property label="Replaces" className="items-start">
+              <span className="min-w-0 text-caption text-text-secondary">
+                <ReplacesWords replaces={replaces} hrefOf={hrefOf} />
+              </span>
+            </Property>
+          )}
         </section>
       )}
       <CollapsibleSection title="History" chevronAt="after" open={history.open} onOpenChange={history.onOpenChange} pending={history.pending} className="-mx-2" contentClassName="px-2 pt-2">

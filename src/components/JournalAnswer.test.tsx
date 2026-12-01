@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JournalEntry } from '@/api/useJournal'
-import { EntryNotice, EntryStanding } from './JournalEntryColumn'
+import { EntryNotice, EntryStanding, JournalEntryPanel } from './JournalEntryColumn'
 import { ProjectJournal } from './JournalList'
 
 const CLAUDE = 'c'.repeat(64)
@@ -63,10 +63,27 @@ const Standing = (props: Parameters<typeof EntryStanding>[0]) => (
   </>
 )
 
+/** The opened entry as its panel draws it, its comments left out: where its facts sit, under Details. */
+const Panel = ({ entry: e, entries, hrefOf }: { entry: JournalEntry; entries: JournalEntry[]; hrefOf?: (entry: JournalEntry) => string }) => (
+  <JournalEntryPanel
+    entry={e}
+    entries={entries}
+    {...(hrefOf ? { hrefOf } : {})}
+    nameOf={nameOf}
+    text={null}
+    history={{ open: false, onOpenChange: () => undefined, pending: false, entries: [] }}
+    commentCount={0}
+    conversation={({ lead }) => <div>{lead}</div>}
+    onClose={() => undefined}
+  />
+)
+
 describe('an opened entry’s standing', () => {
-  it('says who accepted it and when', () => {
-    render(<Standing entry={DECIDED} entries={[DECIDED]} nameOf={nameOf} />)
-    expect(screen.getByText(/^Accepted by Miky · /)).toBeTruthy()
+  it('says who accepted it and when, as a row under Details beside its why', () => {
+    render(<Panel entry={DECIDED} entries={[DECIDED]} />)
+    const details = within(screen.getByRole('region', { name: 'Details' }))
+    expect(details.getByText('Accepted')).toBeTruthy()
+    expect(details.getByText(/^Miky · /)).toBeTruthy()
   })
 
   it('a replaced decision links what replaced it, and the newer one links what it replaces', () => {
@@ -77,9 +94,10 @@ describe('an opened entry’s standing', () => {
     expect(screen.getByRole('link', { name: 'Main and All' }).getAttribute('href')).toBe('/journal/3')
     expect(screen.getByText(/^Superseded by Miky/)).toBeTruthy()
     cleanup()
-    render(<Standing entry={newer} entries={[newer, old]} hrefOf={hrefOf} nameOf={nameOf} />)
-    expect(screen.getByText(/^Replaces/).textContent).toContain('One search box')
-    expect(screen.getByRole('link', { name: 'One search box' }).getAttribute('href')).toBe('/journal/4')
+    render(<Panel entry={newer} entries={[newer, old]} hrefOf={hrefOf} />)
+    const details = within(screen.getByRole('region', { name: 'Details' }))
+    expect(details.getByText('Replaces')).toBeTruthy()
+    expect(details.getByRole('link', { name: 'One search box' }).getAttribute('href')).toBe('/journal/4')
   })
 
   it('a replaced decision offers Undo, which makes it accepted again and so drops what replaced it', () => {
@@ -163,9 +181,9 @@ describe('an opened entry’s standing', () => {
     })
   })
 
-  it('a decision its own writer accepted says no "Accepted by" line; one accepted by someone else does', () => {
-    render(<Standing entry={{ ...DECIDED, statusBy: CLAUDE }} entries={[DECIDED]} nameOf={nameOf} />)
-    expect(screen.queryByText(/^Accepted by/)).toBeNull()
+  it('a decision its own writer accepted names nobody under Details; one accepted by someone else does', () => {
+    render(<Panel entry={{ ...DECIDED, statusBy: CLAUDE }} entries={[DECIDED]} />)
+    expect(screen.queryByRole('region', { name: 'Details' })).toBeNull()
   })
 
   it('the person a decision names can say who really decided, even while it waits (THE-26)', async () => {
