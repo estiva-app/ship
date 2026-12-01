@@ -153,3 +153,58 @@ describe('a comment by the reader’s own agent (PEE-79)', () => {
     expect(Object.values(dots).flat()).toEqual([agents.id])
   })
 })
+
+describe('a file the reader’s agent wrote is the reader’s too (THEJ-2)', () => {
+  const AGENT = 'a2'.repeat(32)
+  const ENTRY = { addr: `30852:${AGENT}:the-entry`, createdAt: 1000 }
+  /** The agent's profile as Estiva ID publishes it: `bot`, with `owner`'s NIP-OA tag signed by `secret`, or no tag. */
+  const agentProfile = (owner?: { pubkey: string; secret: Uint8Array }): SignedEvent => ({
+    id: (++n).toString(16).padStart(64, '0'),
+    pubkey: AGENT,
+    kind: 0,
+    created_at: 1,
+    tags: owner ? [['auth', owner.pubkey, '', bytesToHex(schnorr.sign(sha256(utf8ToBytes(`nostr:agent-auth:${AGENT}:`)), owner.secret))]] : [],
+    content: JSON.stringify({ name: 'Claude', bot: true }),
+    sig: '0'.repeat(128),
+  })
+  /** A comment on the agent's entry, as Ship publishes one. */
+  const onEntry = (pubkey: string, at: number, content: string): SignedEvent => ({
+    id: (++n).toString(16).padStart(64, '0'),
+    pubkey,
+    kind: 1111,
+    created_at: at,
+    tags: [['A', ENTRY.addr], ['a', ENTRY.addr], ['K', '30852'], ['P', AGENT], ['h', FOLDER]],
+    content,
+    sig: '0'.repeat(128),
+  })
+  async function read(events: SignedEvent[]) {
+    onRelay = events
+    const { result } = renderHook(() => useFeedJudges(ENTRY, undefined))
+    await waitFor(() => expect(result.current.file).toBeDefined())
+    await waitFor(() => expect(result.current.members).toBeDefined())
+    const judge = result.current.file
+    const { conversations } = readState(events, () => [])
+    return { dots: unreadByThread(conversations, {}, () => judge), members: [...(result.current.members?.keys() ?? [])].sort() }
+  }
+
+  beforeEach(() => resetProfileKeysForTests())
+
+  it('a colleague’s comment on an entry the reader’s agent wrote shows a dot, though the reader never wrote there', async () => {
+    const theirs = onEntry(ELSE, 2000, 'Why this one?')
+    const { dots } = await read([agentProfile({ pubkey: ME, secret: ME_SECRET }), theirs])
+    expect(Object.values(dots).flat()).toEqual([theirs.id])
+  })
+
+  it('an agent with no owner on its profile adds nobody: the same comment shows no dot', async () => {
+    const theirs = onEntry(ELSE, 2000, 'Why this one?')
+    const { dots } = await read([agentProfile(), theirs])
+    expect(dots).toEqual({})
+  })
+
+  it('the entry’s Members lists the owner for whoever opens it, a colleague’s agent included', async () => {
+    const colleagueSecret = hexToBytes('0e'.repeat(32))
+    const colleague = bytesToHex(schnorr.getPublicKey(colleagueSecret))
+    const { members } = await read([agentProfile({ pubkey: colleague, secret: colleagueSecret })])
+    expect(members).toEqual([AGENT, colleague].sort())
+  })
+})

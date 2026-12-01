@@ -62,7 +62,7 @@ import { safeLink } from '@/lib/handoff'
 import { KIND } from '../nostr/kinds'
 import { DOCUMENT_TYPE, ISSUE_TYPE, PROJECT_TYPE, TOPIC_TYPE } from '@estiva-app/protocol'
 import { relay, searchedTypes, signer, times } from './store'
-import { profileKeys } from './profileKeys'
+import { agentOwners, profileKeys } from './profileKeys'
 
 export type { ForeignObject, ResolvedSlot, FolderContents, FolderSummary } from '@estiva-app/interop'
 
@@ -640,6 +640,8 @@ function answersFilter(event: SignedEvent, filter: Record<string, unknown>): boo
 export async function readTopicMembers(topics: readonly ReadTopic[]): Promise<Map<string, string[] | undefined>> {
   if (topics.length === 0) return new Map()
   const people = await profileKeys()
+  // A topic or space an agent made lists its owner, as its author (THEJ-2).
+  const ownerOf = await agentOwners()
   if (!people) throw new Error('The people could not be read just now.')
   const asked = topics.map((topic) => {
     const place = { address: topic.address, team: topic.folder }
@@ -660,7 +662,7 @@ export async function readTopicMembers(topics: readonly ReadTopic[]): Promise<Ma
       const listing = mine.filter((event) => event.kind === KIND_FOLDER_STATE || event.kind === KIND_FOLDER_COMMAND)
       const own = mine.filter((event) => !roster.includes(event) && !listing.includes(event))
       // Who, by key, in the listing's order: the count is how many, and a row's faces are the first three (as Peek's topicMembersAsViewer).
-      return [topic.address, placeListing(place, { events: own, roster, listing }).map((listed) => listed.pubkey)]
+      return [topic.address, placeListing(place, { events: own, roster, listing, ownerOf }).map((listed) => listed.pubkey)]
     }),
   )
 }
@@ -711,13 +713,15 @@ export async function readTeamsYouAreIn(teams: readonly string[], viewer: string
 export async function readTopicPlace(topic: { address: string; folder: string }): Promise<{ listed: Listed[]; events: SignedEvent[] }> {
   const place = { address: topic.address, team: topic.folder }
   const people = await profileKeys()
+  // A topic or space an agent made lists its owner, as its author (THEJ-2).
+  const ownerOf = await agentOwners()
   if (!people) throw new Error('The people could not be read just now.')
   const filters = (placeFilters(place, signer.pubkey, people) as Record<string, unknown>[]).filter((filter) => !(filter.kinds as number[]).includes(KIND_APP_DATA))
   const events: SignedEvent[] = await relay.queryAll(filters as never)
   const roster = events.filter((event) => event.kind === KIND_ROSTER || ROSTER_COMMANDS.includes(event.kind))
   const listing = events.filter((event) => event.kind === KIND_FOLDER_STATE || event.kind === KIND_FOLDER_COMMAND)
   const own = events.filter((event) => !roster.includes(event) && !listing.includes(event))
-  return { listed: placeListing(place, { events: own, roster, listing }), events: own }
+  return { listed: placeListing(place, { events: own, roster, listing, ownerOf }), events: own }
 }
 
 /**
