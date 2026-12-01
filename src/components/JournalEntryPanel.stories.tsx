@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
-import { fn } from 'storybook/test'
+import { fn, screen, userEvent } from 'storybook/test'
 import { JOURNAL_ENTRIES, JOURNAL_HISTORY, JOURNAL_PEOPLE, JOURNAL_TEXT, LONG_JOURNAL_ENTRY } from '@/fixtures/journal'
 import { THREADS } from '@/fixtures/issues'
 import type { ThreadData } from '@/components/ConversationThread'
@@ -47,11 +47,41 @@ const people = [
 /** An accepted decision: who decided and wrote it on one line, its text, its why under Details, its History folded. */
 export const Decision: Story = { render: () => <Column entry={DECIDED} entries={JOURNAL_ENTRIES} actions={actions} people={people} /> }
 
+/** An accepted decision with no other accepted decision to name: Superseded stays in the status list, shut, saying why on hover. */
+export const DecisionNothingToReplaceIt: Story = {
+  name: 'Decision, nothing to replace it',
+  render: () => <Column entry={DECIDED} entries={[DECIDED]} actions={actions} people={people} />,
+}
+
+/** The same, opened from an issue: there its Journal is the entries about that issue alone, and the reason says so. */
+export const DecisionNothingToReplaceItOnAnIssue: Story = {
+  name: 'Decision, nothing to replace it, on an issue',
+  render: () => <Column entry={DECIDED} entries={[DECIDED]} actions={actions} people={people} journalOf="issue" />,
+}
+
 /** A decision that waits: the notice asks for your answer. */
 export const Waiting: Story = { render: () => <Column entry={WAITING} entries={JOURNAL_ENTRIES} actions={actions} people={people} /> }
 
 /** A hand-written update with no text and no why: the title, its byline, its status. */
 export const Update: Story = { render: () => <Column entry={UPDATE} entries={JOURNAL_ENTRIES} actions={actions} /> }
+
+/** The decision that replaced another: "Replaces" and a link, under its byline. */
+export const Replaces: Story = { render: () => <Column entry={JOURNAL_ENTRIES[2]!} entries={JOURNAL_ENTRIES} actions={actions} people={people} /> }
+
+/** A turned-down decision: "Rejected" in the notice a replaced one has, who and when under it, and Undo; its status list keeps Superseded, shut, saying only an accepted decision can be superseded. */
+export const Rejected: Story = { render: () => <Column entry={JOURNAL_ENTRIES[3]!} entries={JOURNAL_ENTRIES} actions={actions} people={people} /> }
+
+/** Someone who may not change it: its status and who decided, as words. */
+export const ReadOnly: Story = { render: () => <Column entry={DECIDED} entries={JOURNAL_ENTRIES} /> }
+
+/** Superseded picked in its status: a box beside the pickers asks which decision replaced it. */
+export const PickingWhatReplacedIt: Story = {
+  render: () => <Column entry={DECIDED} entries={JOURNAL_ENTRIES} actions={actions} people={people} />,
+  play: async () => {
+    await userEvent.click(screen.getByRole('combobox', { name: 'Status' }))
+    await userEvent.click(await screen.findByRole('option', { name: /Superseded/ }))
+  },
+}
 
 /** Its text still reading. */
 export const TextReading: Story = { render: () => <Column entry={DECIDED} entries={JOURNAL_ENTRIES} reading /> }

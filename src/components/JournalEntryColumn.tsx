@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { IconHourglass, IconReplace, IconX } from '@tabler/icons-react'
+import { IconCircleX, IconHourglass, IconReplace, IconX } from '@tabler/icons-react'
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
 import { CONTENT_FORMAT_TAG, contentFormatOf, type ContentFormat, type SignedEvent } from '@estiva-app/protocol'
-import { Button, Card, CollapsibleSection, Divider, IconButton, Link, LinkPickers, Property, SectionHeader, SkeletonList, WithTooltip, type PickerOption } from '@estiva-app/ui'
+import { Button, Card, CollapsibleSection, Divider, IconButton, Link, LinkPickers, Property, SectionHeader, SkeletonBar, WithTooltip, type PickerOption } from '@estiva-app/ui'
 import { History, type HistoryEntry } from '@/components/History'
 import { journalHistory } from '@/components/journalHistory'
 import type { WorkspacePerson } from '@/components/PageFields'
@@ -69,18 +69,40 @@ function entryLink(other: JournalEntry, hrefOf?: (entry: JournalEntry) => string
   )
 }
 
-/** Whether an opened entry has a notice: it waits for an answer you may give, or a newer decision replaced it. */
-export const hasEntryNotice = (entry: JournalEntry, actions?: JournalEntryActions): boolean => (entry.status === 'proposed' && !!actions) || entry.status === 'superseded'
+/** Whether an opened entry has a notice: it waits for an answer you may give, a newer decision replaced it, or it was turned down. */
+export const hasEntryNotice = (entry: JournalEntry, actions?: JournalEntryActions): boolean => (entry.status === 'proposed' && !!actions) || entry.status === 'superseded' || entry.status === 'rejected'
 
 /**
  * An opened entry's notice, its own section under its pickers: Accept and ✕ while it waits for an answer you may give,
- * or what replaced it, with who did and when, and Undo. Nothing otherwise.
+ * what replaced it, or that it was turned down, with who did and when, and Undo. Nothing otherwise.
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-replaced-decision-names-the-one-that-replaced-it.md
  */
 export function EntryNotice({ entry, entries, hrefOf, actions, nameOf }: { entry: JournalEntry; entries: readonly JournalEntry[]; hrefOf?: (entry: JournalEntry) => string; actions?: JournalEntryActions; nameOf: (pubkey: string) => string }) {
   const busy = actions?.answering?.has(entry.address) ?? false
   if (entry.status === 'proposed' && actions)
     return <JournalNotice icon={<IconHourglass size={16} stroke={1.5} />} title="Waiting for your answer" action={<AcceptReject busy={busy} onAnswer={(accept) => void actions.setStatus(entry, accept ? 'accepted' : 'rejected')} />} />
+  // Turned down, it says so in the same notice a replaced one has, who and when under it, and Undo puts it back to
+  // waiting for an answer (Katerina, 1 December: one pattern for every ended entry).
+  if (entry.status === 'rejected') {
+    const by = statusLine(entry, nameOf)
+    return (
+      <JournalNotice
+        icon={<IconCircleX size={16} stroke={1.5} />}
+        title="Rejected"
+        {...(actions
+          ? {
+              action: (
+                <Button size="small" variant="muted" disabled={busy} onClick={() => void actions.setStatus(entry, 'proposed')}>
+                  Undo
+                </Button>
+              ),
+            }
+          : {})}
+      >
+        {by && <span className="text-caption text-text-muted">{by.replace(/^Rejected by/, 'By')}</span>}
+      </JournalNotice>
+    )
+  }
   if (entry.status !== 'superseded') return null
   const replacedBy = entry.replacement ? entries.find((e) => e.d === entry.replacement) : undefined
   const by = statusLine(entry, nameOf)
@@ -103,6 +125,9 @@ export function EntryNotice({ entry, entries, hrefOf, actions, nameOf }: { entry
   )
 }
 
+/** Whose Journal an opened entry was read from: its project's, or one issue's. */
+export type JournalOf = 'project' | 'issue'
+
 /** The statuses a person sets from the opened entry; Superseded is set by naming what replaced it. */
 const SETTABLE = ['proposed', 'accepted', 'rejected']
 
@@ -118,6 +143,7 @@ export function EntryStanding({
   actions,
   nameOf,
   people,
+  journalOf = 'project',
 }: {
   entry: JournalEntry
   entries: readonly JournalEntry[]
@@ -126,6 +152,8 @@ export function EntryStanding({
   nameOf: (pubkey: string) => string
   /** Who may be named as its decider; absent, the decider is read, not picked. */
   people?: readonly WorkspacePerson[]
+  /** Whose Journal `entries` is: a project's, or one issue's (the entries about it), named in why it cannot be superseded yet. */
+  journalOf?: JournalOf
 }) {
   const busy = actions?.answering?.has(entry.address) ?? false
   // Who decided is corrected where it is read, by anyone who may write here, the person it names included (THE-26).
@@ -149,6 +177,14 @@ export function EntryStanding({
   const candidates = entries.filter((e) => e.word === 'decision' && e.address !== entry.address && e.status === 'accepted' && e.replacement !== entry.d)
   // Superseded is offered on an accepted decision with something to name; choosing it asks "by which?" (the story).
   const canReplace = Boolean(actions) && entry.word === 'decision' && entry.status === 'accepted' && candidates.length > 0
+  // A decision always lists Superseded, shut with why while it cannot be chosen yet: it vanished with no word, and the
+  // reader was left wondering where it went (Katerina, 1 December).
+  const supersededReason =
+    entry.word !== 'decision' || canReplace || entry.status === 'superseded'
+      ? undefined
+      : entry.status !== 'accepted'
+        ? 'Only an accepted decision can be superseded.'
+        : `No other accepted decision ${journalOf === 'issue' ? 'about this issue' : 'in this project'} yet.`
   const [choosing, setChoosing] = useState(false)
   return (
     <span className="flex flex-col gap-2" data-journal-standing>
@@ -161,7 +197,11 @@ export function EntryStanding({
               ? {
                   status: {
                     value: entry.status,
-                    options: [...SETTABLE, ...(entry.status === 'superseded' || canReplace ? ['superseded'] : [])].map((value) => ({ value, ...STATUS[value]! })),
+                    options: [...SETTABLE, ...(entry.word === 'decision' || entry.status === 'superseded' ? ['superseded'] : [])].map((value) => ({
+                      value,
+                      ...STATUS[value]!,
+                      ...(value === 'superseded' && supersededReason ? { disabledReason: supersededReason } : {}),
+                    })),
                     onChange: (value: string) => {
                       if (value === entry.status) return
                       if (value === 'superseded') setChoosing(true)
@@ -190,8 +230,17 @@ export function EntryStanding({
           )}
         </span>
       )}
+      {/* Someone who may not change it still reads where it stands: the status and who decided, as words (Katerina,
+          1 December). The kit's pickers draw words when they are given no onChange. */}
+      {!actions && (
+        <LinkPickers
+          readOnly
+          status={{ value: entry.status, options: [{ value: entry.status, ...(STATUS[entry.status] ?? { label: entry.status }) }] }}
+          {...(entry.word === 'decision' && entry.decider ? { owner: { value: entry.decider, options: deciderOptions(entry, people ?? [], nameOf) }, ownerLabel: 'Decided by' } : {})}
+        />
+      )}
       {/* Sentences, so they wrap: MetaText keeps one line, and a long name or title pushed the column sideways. */}
-      {by && entry.status !== 'superseded' && <span className="text-caption text-text-muted">{by}</span>}
+      {by && entry.status !== 'superseded' && entry.status !== 'rejected' && <span className="text-caption text-text-muted">{by}</span>}
       {replaces.length > 0 && (
         <span className="text-caption text-text-muted">
           Replaces{' '}
@@ -247,6 +296,8 @@ export interface JournalEntryPanelProps {
   actions?: JournalEntryActions
   /** Who may be named as a Decision's decider. */
   people?: readonly WorkspacePerson[]
+  /** Whose Journal `entries` is: its project's (default) or one issue's. */
+  journalOf?: JournalOf
   nameOf: (pubkey: string) => string
   /** Its text: `undefined` while it reads, `null` when it has none. */
   text: { value: string; format: ContentFormat } | null | undefined
@@ -258,7 +309,7 @@ export interface JournalEntryPanelProps {
    * Its own conversation, the kit's one column, drawn in the frame given: the column's header this entry's (its word,
    * ✕), the entry at the top of its body, scrolling with the comments over the box at the column's foot.
    */
-  conversation: (frame: { title: ReactNode; actions: ReactNode; lead: ReactNode }) => ReactNode
+  conversation: (frame: { title: ReactNode; actions: ReactNode; lead: ReactNode; empty: string }) => ReactNode
   onClose: () => void
 }
 
@@ -268,29 +319,38 @@ export interface JournalEntryPanelProps {
  * when on one line that wraps, where it stands, its text; then 24px apart its Details (the why), its History and
  * "Comments · n" on the kit's labelled divider, 8px over what each holds; the comments, and the box at the foot.
  */
-export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, nameOf, text, history, commentCount, conversation, onClose }: JournalEntryPanelProps) {
+export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, journalOf, nameOf, text, history, commentCount, conversation, onClose }: JournalEntryPanelProps) {
   // Who wrote it, and who decided where that is someone else: one person is named once (the prototype's byline).
   const writer = nameOf(entry.author)
   const by = entry.word === 'decision' && entry.decider && entry.decider !== entry.author ? `Decided by ${nameOf(entry.decider)} · written by ${writer}` : `Written by ${writer}`
-  // The column's body is 12px in (the kit's); 4px more puts the entry on the panels' 16px.
+  // The kit stands a lead on the panels' 16px, and the empty line under it (@estiva-app/ui 0.132.0).
   const lead = (
     // Long words (a link in a why) break where they must, so nothing widens the 384px column.
     // 16px under the last line ("Comments") and the kit's 8px gap to the comments: 24px, as above it.
-    <div className="flex flex-col gap-6 px-1 pt-1 pb-4 break-words">
+    <div className="flex flex-col gap-6 pt-1 pb-4 break-words">
       <div className="flex flex-col gap-3">
         <span className="flex flex-col gap-1">
           <span className="text-h4 text-text-primary">{entry.title || 'Untitled entry'}</span>
           {/* A sentence, not a figure beside a name: small and quiet as the prototype's, and it wraps (MetaText keeps one line). */}
           <span className="text-caption text-text-muted">
             {by},{' '}
-            <WithTooltip label={day(entry.createdAt)} inline>
+            <WithTooltip label={day(entry.createdAt)} inline placement="bottom">
               <span>{agoOrDate(entry.createdAt)}</span>
             </WithTooltip>
           </span>
         </span>
         {/* What it says before where it stands: its text under the byline, then its notice and its pickers (the prototype's order). */}
-        {text === undefined ? <SkeletonList rows={2} /> : text ? <ShipRichText value={text.value} format={text.format} nameOf={nameOf} /> : null}
-        <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} />
+        {text === undefined ? (
+          // Its text still coming: lines of it, not list rows.
+          <span aria-hidden className="flex flex-col gap-2 animate-skeleton-in">
+            <SkeletonBar className="h-3 w-full" />
+            <SkeletonBar className="h-3" style={{ width: '82%' }} />
+            <SkeletonBar className="h-3" style={{ width: '56%' }} />
+          </span>
+        ) : text ? (
+          <ShipRichText value={text.value} format={text.format} nameOf={nameOf} />
+        ) : null}
+        <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} {...(journalOf ? { journalOf } : {})} />
       </div>
       {hasEntryNotice(entry, actions) && (
         // Its own section, a line above and below, 24px each side of each line, as between every section here.
@@ -309,7 +369,7 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
           </Property>
         </section>
       )}
-      <CollapsibleSection title="History" open={history.open} onOpenChange={history.onOpenChange} pending={history.pending} className="-mx-2" contentClassName="px-2 pt-2">
+      <CollapsibleSection title="History" chevronAt="after" open={history.open} onOpenChange={history.onOpenChange} pending={history.pending} className="-mx-2" contentClassName="px-2 pt-2">
         <History entries={history.entries} />
       </CollapsibleSection>
       <Divider look="section" label={commentCount ? `Comments · ${commentCount}` : 'Comments'} />
@@ -325,6 +385,8 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
           </IconButton>
         ),
         lead,
+        // Under its "Comments", the kit's own words (Katerina, 1 December).
+        empty: 'No comments yet.',
       })}
     </div>
   )
@@ -349,6 +411,7 @@ export function JournalEntryColumn({
   refresh,
   onClose,
   people,
+  journalOf,
 }: {
   entry: JournalEntry
   /** Every entry of the Journal it was opened from: what replaced it, what it replaces, what may replace it. */
@@ -364,6 +427,8 @@ export function JournalEntryColumn({
   onClose: () => void
   /** Who may be named as a Decision's decider. */
   people?: readonly WorkspacePerson[]
+  /** Whose Journal `entries` is: its project's (default) or one issue's. */
+  journalOf?: JournalOf
 }) {
   const text = useEntryText(entry)
   // Its History, folded and read only while open, as an issue's (THE-26: a corrected decider shows who corrected it).
@@ -383,6 +448,7 @@ export function JournalEntryColumn({
       {...(hrefOf ? { hrefOf } : {})}
       {...(actions ? { actions } : {})}
       {...(people ? { people } : {})}
+      {...(journalOf ? { journalOf } : {})}
       nameOf={directory.nameOf}
       text={text}
       history={{ open: historyFold.open, onOpenChange: historyFold.setOpen, pending: historyFold.open && historyFold.changes === undefined, entries: history }}

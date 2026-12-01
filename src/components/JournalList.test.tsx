@@ -91,6 +91,15 @@ describe('a project’s Journal tab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(retry).toHaveBeenCalledOnce()
   })
+
+  it('keeps the box to write in while its entries are read, and when the read failed', () => {
+    const box = <p>Write an update or a decision…</p>
+    const { rerender } = render(<ProjectJournal read={{ state: 'loading' }} box={box} isNew={() => false} onOpen={vi.fn()} {...people} />)
+    expect(screen.getByText('Write an update or a decision…')).toBeTruthy()
+    rerender(<ProjectJournal read={{ state: 'error' }} box={box} isNew={() => false} onOpen={vi.fn()} {...people} />)
+    expect(screen.getByText('Write an update or a decision…')).toBeTruthy()
+    expect(screen.getByText('Couldn’t load the Journal.')).toBeTruthy()
+  })
 })
 
 describe('an issue’s own entries', () => {
@@ -104,5 +113,18 @@ describe('an issue’s own entries', () => {
   it('list its entries under About this issue', () => {
     render(<IssueJournal read={{ state: 'ready', entries: [OWN_CALL] }} isNew={() => false} onOpen={vi.fn()} {...people} />)
     expect(within(screen.getByRole('region', { name: 'About this issue' })).getByText('Keep 5 min in OPT-3')).toBeTruthy()
+  })
+
+  it('say so when the read failed, with Try again, rather than looking like none', () => {
+    const retry = vi.fn()
+    render(<IssueJournal read={{ state: 'error' }} onRetry={retry} isNew={() => false} onOpen={vi.fn()} {...people} />)
+    expect(within(screen.getByRole('region', { name: 'About this issue' })).getByText('Couldn’t load this issue’s Journal entries.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalledOnce()
+  })
+
+  it('link to the project’s Journal, where they are kept and written', () => {
+    render(<IssueJournal read={{ state: 'ready', entries: [OWN_CALL] }} journalHref="/app/projects/p1/journal" isNew={() => false} onOpen={vi.fn()} {...people} />)
+    expect(screen.getByRole('link', { name: 'Open Journal' }).getAttribute('href')).toBe('/app/projects/p1/journal')
   })
 })

@@ -24,9 +24,10 @@ import { archivedNoticeOf } from '@/lib/archive'
 import { knowSpacesAmong } from '@/lib/topicLinks'
 import type { TopicOfFile } from '@/api/foreign'
 import { FileTopics } from '@/components/FileTopics'
-import { ProjectJournal } from '@/components/JournalList'
+import { IssueJournal, ProjectJournal } from '@/components/JournalList'
 import JournalBox, { type JournalWord } from '@/components/JournalBox'
-import type { JournalEntry } from '@/api/useJournal'
+import type { JournalEntry, JournalRead } from '@/api/useJournal'
+import { JournalEntryPanel } from '@/components/JournalEntryColumn'
 
 /** Attach without a relay: the picked file, shown from the browser's own memory. */
 const pretendUpload = async (file: File) => ({ url: URL.createObjectURL(file), m: file.type || 'application/octet-stream', x: '0'.repeat(64), size: file.size, filename: file.name }) as unknown as Imeta
@@ -424,11 +425,12 @@ const projectPage = (
   readOnlyReason?: string,
   archived = false,
   startSide: Side = 'comments',
+  journalCase?: { read?: JournalRead; noBox?: boolean; entries?: JournalEntry[] },
 ): Story => ({
   render: () => {
     const [tab, setTab] = useState<ProjectTab>(startTab)
     // The Journal: what the box posts lands at the top of the list, under the box.
-    const [entries, setEntries] = useState<JournalEntry[]>(JOURNAL_ENTRIES)
+    const [entries, setEntries] = useState<JournalEntry[]>(journalCase?.entries ?? JOURNAL_ENTRIES)
     const [view, setView] = useState<'table' | 'board'>(startView)
     const [status, setStatus] = useState('in_progress')
     const [lead, setLead] = useState('ravi')
@@ -479,13 +481,14 @@ const projectPage = (
           overview={side.overview}
           journal={
             <ProjectJournal
-              read={{ state: 'ready', entries }}
+              read={journalCase?.read ?? { state: 'ready', entries }}
+              onRetry={fn()}
               nameOf={(key) => JOURNAL_PEOPLE[key]?.name ?? 'Someone'}
               pictureOf={(key) => JOURNAL_PEOPLE[key]?.picture}
               isNew={() => false}
               onOpen={fn()}
               onAnswer={fn()}
-              {...(archived
+              {...(archived || journalCase?.noBox
                 ? {}
                 : {
                     box: (
@@ -520,11 +523,26 @@ export const ProjectArchived: Story = projectPage('overview', 'table', undefined
 
 /** A project, Journal: Update | Decision at the top of the box, the title line and the text, Post in words; what is posted lands at the top of the list. No Add issue on this tab. Click into the box to open it. */
 export const ProjectJournalTab: Story = { name: 'Project Journal', ...projectPage('journal') }
+/** The Journal tab while its entries are read. */
+export const ProjectJournalLoading: Story = { name: 'Project Journal: loading', ...projectPage('journal', 'table', undefined, false, 'comments', { read: { state: 'loading' } }) }
+/** The Journal tab when the read failed. */
+export const ProjectJournalFailed: Story = { name: 'Project Journal: failed', ...projectPage('journal', 'table', undefined, false, 'comments', { read: { state: 'error' } }) }
+/** The Journal tab with no entries yet, for someone who may write: the box, then the empty state. */
+export const ProjectJournalEmpty: Story = { name: 'Project Journal: empty', ...projectPage('journal', 'table', undefined, false, 'comments', { entries: [] }) }
+/** The Journal tab with no entries yet, for someone who may not write: the empty state alone. */
+export const ProjectJournalEmptyReader: Story = { name: 'Project Journal: empty, reader', ...projectPage('journal', 'table', undefined, false, 'comments', { entries: [], noBox: true }) }
+/** The Journal tab with nothing waiting: its To decide filter is empty. */
+export const ProjectJournalNothingToDecide: Story = { name: 'Project Journal: nothing to decide', ...projectPage('journal', 'table', undefined, false, 'comments', { entries: JOURNAL_ENTRIES.filter((e) => e.status !== 'proposed') }) }
 
 /** One issue: its title, fields and description, and beside it its comments or its Overview; the header's buttons show and hide them, and hold the ⋯. */
-const issuePage = (archivedWithProject = false, withSummary = true, newWhileHidden = false, startSide: Side = 'comments', onASpace = false): Story => ({
+const issuePage = (archivedWithProject = false, withSummary = true, newWhileHidden = false, startSide: Side = 'comments', onASpace = false, journal?: 'list' | 'open'): Story => ({
   render: () => {
     const issue = ISSUES[0]
+    // The Journal entries about this issue (THE-28): two of the project's, one opened beside the page with 'open'.
+    const [openEntry, setOpenEntry] = useState<string | undefined>(journal === 'open' ? JOURNAL_ENTRIES[0]!.address : undefined)
+    const [historyOpen, setHistoryOpen] = useState(false)
+    const issueEntries = [JOURNAL_ENTRIES[0]!, JOURNAL_ENTRIES[2]!]
+    const opened = issueEntries.find((e) => e.address === openEntry)
     // A team's # topic among the topics that list it: the read of your topics says it is a space (FileTopics' other branch).
     if (onASpace) knowSpacesAmong([{ address: SPACE.address, space: true }])
     const [status, setStatus] = useState(issue.status)
@@ -572,11 +590,49 @@ const issuePage = (archivedWithProject = false, withSummary = true, newWhileHidd
           menu={{ archive: archivedWithProject ? 'with' : 'none', onCopyLink: fn(), onArchive: fn(), onDelete: fn() }}
           comments={side.comments}
           overview={side.overview}
+          {...(journal
+            ? {
+                journal: (
+                  <IssueJournal
+                    read={{ state: 'ready', entries: issueEntries }}
+                    journalHref="#/project/30850%3Aa%3Arel/journal"
+                    nameOf={(key) => JOURNAL_PEOPLE[key]?.name ?? 'Someone'}
+                    pictureOf={(key) => JOURNAL_PEOPLE[key]?.picture}
+                    isNew={() => false}
+                    {...(openEntry ? { openAddress: openEntry } : {})}
+                    onOpen={(e) => setOpenEntry(e.address === openEntry ? undefined : e.address)}
+                    onAnswer={fn()}
+                  />
+                ),
+                ...(opened
+                  ? {
+                      entryColumn: (
+                        <JournalEntryPanel
+                          entry={opened}
+                          entries={issueEntries}
+                          actions={{ setStatus: fn() }}
+                          nameOf={(key) => JOURNAL_PEOPLE[key]?.name ?? 'Someone'}
+                          text={{ value: 'From 12 December every read goes to the relay. The old read path stays switched off but deployable for two weeks.', format: 'marker' }}
+                          history={{ open: historyOpen, onOpenChange: setHistoryOpen, pending: false, entries: [] }}
+                          commentCount={0}
+                          conversation={(frame) => <ThreadListView threads={[]} onStart={fn()} onReply={fn()} frame={frame} className="min-h-0 flex-1" />}
+                          onClose={() => setOpenEntry(undefined)}
+                        />
+                      ),
+                    }
+                  : {}),
+              }
+            : {})}
         />
       </Shell>
     )
   },
 })
+
+/** An issue with its Journal entries under the description, "About this issue" (THE-28). */
+export const IssueAboutThisIssue: Story = { name: 'Issue: About this issue', ...issuePage(false, true, false, 'comments', false, 'list') }
+/** An issue with one of its Journal entries opened beside it, in the comments' place (THE-28). */
+export const IssueEntryOpen: Story = { name: 'Issue: a Journal entry opened', ...issuePage(false, true, false, 'comments', false, 'open') }
 
 /** An issue: its summary under the title — click it to change it. */
 export const Issue: Story = issuePage()

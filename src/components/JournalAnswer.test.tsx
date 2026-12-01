@@ -106,6 +106,63 @@ describe('an opened entry’s standing', () => {
     expect(setStatus).toHaveBeenCalledWith(DECIDED, 'superseded', '3')
   })
 
+  it('a turned-down entry says who turned it down, and Undo puts it back to waiting for an answer', () => {
+    const setStatus = vi.fn()
+    const rejected = entry('6', 'rejected', 'A save that fails shows the relay’s own message', { statusBy: MIKY, statusAt: Math.floor(Date.now() / 1000) - 60 })
+    render(<Standing entry={rejected} entries={[rejected]} actions={{ setStatus }} nameOf={nameOf} />)
+    expect(screen.getByText(/^By Miky/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(setStatus).toHaveBeenCalledWith(rejected, 'proposed')
+  })
+
+  it('someone who may not change a decision still reads its status and who decided', () => {
+    render(<EntryStanding entry={{ ...DECIDED, decider: MIKY }} entries={[DECIDED]} nameOf={nameOf} />)
+    expect(screen.getByText('Accepted')).toBeTruthy()
+    expect(screen.getByText('Miky')).toBeTruthy()
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  describe('Superseded is always listed on a decision, shut with why while it cannot be chosen (Katerina, 1 December)', () => {
+    /** The status list, opened, and its Superseded row: `undefined` when the list leaves it out. */
+    async function supersededRow(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('combobox', { name: 'Status' }))
+      await screen.findByRole('listbox')
+      return screen.getAllByRole('option').find((option) => option.textContent?.includes('Superseded'))
+    }
+
+    it('an accepted decision with no other accepted decision in the project: shut, saying so, and picking it does nothing', async () => {
+      const user = userEvent.setup()
+      const setStatus = vi.fn()
+      render(<EntryStanding entry={DECIDED} entries={[DECIDED, WAITS]} actions={{ setStatus }} nameOf={nameOf} />)
+      const row = await supersededRow(user)
+      expect(row?.getAttribute('aria-disabled')).toBe('true')
+      await user.hover(row!)
+      expect((await screen.findByRole('tooltip')).textContent).toBe('No other accepted decision in this project yet.')
+      await user.click(row!)
+      expect(setStatus).not.toHaveBeenCalled()
+      expect(screen.queryByRole('combobox', { name: 'Replaced by which decision?' })).toBeNull()
+    })
+
+    it('opened from an issue, where the Journal is the entries about it, the reason names the issue', async () => {
+      const user = userEvent.setup()
+      render(<EntryStanding entry={DECIDED} entries={[DECIDED]} actions={{ setStatus: vi.fn() }} nameOf={nameOf} journalOf="issue" />)
+      const row = await supersededRow(user)
+      expect(row?.getAttribute('aria-disabled')).toBe('true')
+      await user.hover(row!)
+      expect((await screen.findByRole('tooltip')).textContent).toBe('No other accepted decision about this issue yet.')
+    })
+
+    it('a rejected decision: shut, only an accepted one can be superseded, even with another to name', async () => {
+      const user = userEvent.setup()
+      const turnedDown = entry('6', 'rejected', 'Two search boxes', { statusBy: MIKY, statusAt: 1_795_970_100 })
+      render(<EntryStanding entry={turnedDown} entries={[turnedDown, DECIDED]} actions={{ setStatus: vi.fn() }} nameOf={nameOf} />)
+      const row = await supersededRow(user)
+      expect(row?.getAttribute('aria-disabled')).toBe('true')
+      await user.hover(row!)
+      expect((await screen.findByRole('tooltip')).textContent).toBe('Only an accepted decision can be superseded.')
+    })
+  })
+
   it('a decision its own writer accepted says no "Accepted by" line; one accepted by someone else does', () => {
     render(<Standing entry={{ ...DECIDED, statusBy: CLAUDE }} entries={[DECIDED]} nameOf={nameOf} />)
     expect(screen.queryByText(/^Accepted by/)).toBeNull()

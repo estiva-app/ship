@@ -214,6 +214,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
         journal={
           <IssueJournal
             read={journal}
+            onRetry={journal.retry}
+            {...(project ? { journalHref: href({ name: 'project', d: project.id, slug: project.title, view: 'table', tab: 'journal' }) } : {})}
             isNew={isNewEntry}
             openAddress={openEntry}
             onOpen={(e) => setOpenEntry((open) => (open === e.address ? undefined : e.address))}
@@ -228,6 +230,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
             <JournalEntryColumn
               entry={entry}
               entries={journal.state === 'ready' ? journal.entries : []}
+              // The entries about this issue alone: why Superseded is shut says so.
+              journalOf="issue"
               // Another entry opens beside its project's Journal, where every entry of the project is.
               {...(project ? { hrefOf: (other: JournalEntry) => href({ name: 'project', d: project.id, slug: project.title, view: 'table', tab: 'journal', entry: other.d }) } : {})}
               {...(deleted || archive ? {} : { actions: journalActions })}

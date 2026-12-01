@@ -36,5 +36,10 @@ export const Failed: Story = { args: { read: { state: 'error' }, onRetry: fn() }
 
 /** An issue's own entries, under its description. */
 export const AboutThisIssue: Story = {
-  render: (args) => <IssueJournal {...args} read={{ state: 'ready', entries: JOURNAL_ENTRIES.slice(2, 5) }} />,
+  render: (args) => <IssueJournal {...args} read={{ state: 'ready', entries: JOURNAL_ENTRIES.slice(2, 5) }} journalHref="#/project/onboarding/journal" />,
+}
+
+/** An issue's entries that could not be read: said in words, with Try again, under the heading. */
+export const AboutThisIssueFailed: Story = {
+  render: (args) => <IssueJournal {...args} read={{ state: 'error' }} onRetry={fn()} journalHref="#/project/onboarding/journal" />,
 }

@@ -3,8 +3,9 @@
  * each named once, and when.
  */
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JournalEntry } from '@/api/useJournal'
+import { ThreadListView } from '@/components/conversations/ThreadList'
 import { JournalEntryPanel } from './JournalEntryColumn'
 
 const ANA = 'a'.repeat(64)
@@ -64,5 +65,22 @@ describe('an opened entry’s byline', () => {
     const decider = screen.getByRole('combobox', { name: /decided/i })
     const accept = screen.getByRole('button', { name: 'Accept' })
     expect(decider.compareDocumentPosition(accept) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+describe('an opened entry’s comments', () => {
+  it('say "No comments yet." under its Comments when there are none', () => {
+    render(
+      <JournalEntryPanel
+        entry={decision(ANA)}
+        nameOf={nameOf}
+        text={null}
+        history={{ open: false, onOpenChange: () => undefined, pending: false, entries: [] }}
+        commentCount={0}
+        conversation={(frame) => <ThreadListView threads={[]} onStart={vi.fn()} onReply={vi.fn()} frame={frame} />}
+        onClose={() => undefined}
+      />,
+    )
+    expect(screen.getByText('No comments yet.')).toBeTruthy()
   })
 })

@@ -128,7 +128,7 @@ export interface ThreadListViewProps extends ConversationsProps {
    * The column as a thing's own panel (an opened Journal entry): its header's title and actions in place of
    * "Comments", and the thing itself at the top of the body, scrolling with its comments over the box.
    */
-  frame?: { title: ReactNode; actions?: ReactNode; lead: ReactNode }
+  frame?: { title: ReactNode; actions?: ReactNode; lead: ReactNode; empty?: string }
 }
 
 export interface MentionListViewProps extends ActivityProps {
