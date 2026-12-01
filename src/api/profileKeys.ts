@@ -1,9 +1,11 @@
-import type { SignedEvent } from '@estiva-app/protocol'
+import { parseProfile, type SignedEvent } from '@estiva-app/protocol'
 import { relay } from './store'
 
 /** How long the list is trusted: a profile made meanwhile is read on the next page open after it. */
 const HELD_MS = 60_000
 
+/** Each agent's owner, from the newest profile's verified NIP-OA tag (PEE-79). */
+let owners: ReadonlyMap<string, string> = new Map()
 let held: { at: number; keys: string[] } | undefined
 let asking: Promise<string[] | undefined> | undefined
 
@@ -24,6 +26,7 @@ export function profileKeys(): Promise<string[] | undefined> {
     .then(() => relay.queryAll([{ kinds: [0] }]))
     .then((events) => {
       const keys = [...new Set((events as SignedEvent[]).map((e) => e.pubkey))].sort()
+      owners = ownersOf(events as SignedEvent[])
       held = { at: Date.now(), keys }
       return keys
     })
@@ -34,8 +37,37 @@ export function profileKeys(): Promise<string[] | undefined> {
   return asking
 }
 
+function ownersOf(events: readonly SignedEvent[]): Map<string, string> {
+  const newest = new Map<string, SignedEvent>()
+  for (const e of events) {
+    if (e.kind !== 0) continue
+    const had = newest.get(e.pubkey)
+    if (!had || e.created_at > had.created_at) newest.set(e.pubkey, e)
+  }
+  const out = new Map<string, string>()
+  for (const [pubkey, event] of newest) {
+    const { owner } = parseProfile(event)
+    if (owner) out.set(pubkey, owner)
+  }
+  return out
+}
+
+/**
+ * The agents `me` owns, by the verified owner tag on each agent's profile, from
+ * the same shared read as {@link profileKeys}: their messages count as `me`'s
+ * own and light no dot for them (SPEC §11.8). Empty when the relay did not answer.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-agents-profile-says-whose-it-is.md
+ */
+export async function ownAgents(me: string | undefined): Promise<ReadonlySet<string>> {
+  if (!me) return new Set()
+  await profileKeys()
+  return new Set([...owners].filter(([agent, owner]) => owner === me && agent !== me).map(([agent]) => agent))
+}
+
 /** Test seam. */
 export function resetProfileKeysForTests(): void {
   held = undefined
   asking = undefined
+  owners = new Map()
 }

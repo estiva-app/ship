@@ -7,6 +7,7 @@ import { nip44 } from './nip44'
 import { useMergedReadState } from './readStateSync'
 import { relay, signer } from './store'
 import { readFeedFacts } from './useFeedJudges'
+import { ownAgents } from './profileKeys'
 
 /**
  * How long a card's answer is trusted without asking again: the cadence the
@@ -51,6 +52,9 @@ function ask(address: string): Promise<Facts | undefined> {
   return next
 }
 
+const NONE: ReadonlySet<string> = new Set()
+const sameKeys = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((k) => b.has(k))
+
 /** Test seam. */
 export function resetCardConversationsForTests(): void {
   held.clear()
@@ -68,6 +72,16 @@ export function resetCardConversationsForTests(): void {
 export function useCardConversation(address: string | undefined): { count: number; unread: boolean } | undefined {
   const [facts, setFacts] = useState<Facts | undefined>(() => (address ? held.get(address) : undefined))
   const merged = useMergedReadState()
+  // The reader's own agents: what they wrote lights no dot for the reader (PEE-79). One shared read for every card.
+  const [mine, setMine] = useState<ReadonlySet<string>>(NONE)
+  useEffect(() => {
+    if (!address || !signedIn()) return
+    let live = true
+    void ownAgents(signer.pubkey).then((agents) => live && setMine((shown) => (sameKeys(shown, agents) ? shown : agents)))
+    return () => {
+      live = false
+    }
+  }, [address])
   const load = useCallback(() => {
     if (!address || !signedIn()) return
     const now = held.get(address)
@@ -90,7 +104,7 @@ export function useCardConversation(address: string | undefined): { count: numbe
     const floor = Math.floor(Date.now() / 1000) - HORIZON_SECONDS
     // The root is not in hand, so a creator's `since` is 0: the horizon bounds what counts for them.
     const since = Math.max(facts.membership.since ?? 0, floor)
-    const unread = unreadIn(judged, merged, { stream: address, me: signer.pubkey, member: facts.membership.member, since, muted: facts.muted, floor }).length > 0
+    const unread = unreadIn(judged, merged, { stream: address, me: signer.pubkey, mine, member: facts.membership.member, since, muted: facts.muted, floor }).length > 0
     return { count, unread }
-  }, [address, facts, merged])
+  }, [address, facts, merged, mine])
 }

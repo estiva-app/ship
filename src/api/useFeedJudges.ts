@@ -48,7 +48,7 @@ import { KIND } from '../nostr/kinds'
 import { signedIn } from '../auth/estivaId'
 import { nip44 } from './nip44'
 import { relay, signer } from './store'
-import { profileKeys } from './profileKeys'
+import { ownAgents, profileKeys } from './profileKeys'
 
 /** How often membership and mutes are re-read: the read state's cadence, since they move at the same speed. */
 const FEED_FACTS_REFRESH_MS = 30_000
@@ -221,7 +221,7 @@ export interface FeedJudges {
 export function useFeedJudges(file: FeedFile | undefined, channel: string | undefined): FeedJudges {
   const addr = file?.addr
   const createdAt = file?.createdAt
-  const [facts, setFacts] = useState<{ addr: string; membership: Membership; muted: ReadonlySet<string> }>()
+  const [facts, setFacts] = useState<{ addr: string; membership: Membership; muted: ReadonlySet<string>; mine: ReadonlySet<string> }>()
   const [roster, setRoster] = useState<{ addr: string; members: ReadonlyMap<string, Membership> }>()
   /* The file the page is about now: a read for the one it just left must not replace the new one's facts. */
   const current = useRef(addr)
@@ -234,6 +234,8 @@ export function useFeedJudges(file: FeedFile | undefined, channel: string | unde
     try {
       // Everyone with a profile (ALO-19): the changes naming them are all the fold reads. Unknown, every change.
       const people = await profileKeys()
+      // The viewer's own agents, from the same read: their messages light no dot for them (PEE-79).
+      const mine = await ownAgents(signer.pubkey)
       const read = await readFeedFacts((filters) => relay.queryAll(filters), (c) => nip44.decrypt(c), { addr, createdAt, people }, signer.pubkey, (members) => {
         rosters.set(addr, members)
         if (current.current === addr) setRoster({ addr, members })
@@ -244,7 +246,7 @@ export function useFeedJudges(file: FeedFile | undefined, channel: string | unde
       setFacts((held) => {
         const kept = held?.addr === addr ? held.muted : undefined
         const known = muted ?? kept
-        return known ? { addr, membership: read.membership, muted: known } : held
+        return known ? { addr, membership: read.membership, muted: known, mine } : held
       })
     } catch (error) {
       console.warn('[unread] could not read membership:', error)
@@ -261,9 +263,9 @@ export function useFeedJudges(file: FeedFile | undefined, channel: string | unde
     if (!facts || facts.addr !== addr) return { members, reload: load }
     const me = signer.pubkey
     return {
-      file: { stream: facts.addr, me, member: facts.membership.member, since: facts.membership.since, muted: facts.muted.has(facts.addr) },
+      file: { stream: facts.addr, me, mine: facts.mine, member: facts.membership.member, since: facts.membership.since, muted: facts.muted.has(facts.addr) },
       channel: channel
-        ? { stream: channel, me, member: false, muted: facts.muted.has(channel), floor: Number.MAX_SAFE_INTEGER }
+        ? { stream: channel, me, mine: facts.mine, member: false, muted: facts.muted.has(channel), floor: Number.MAX_SAFE_INTEGER }
         : undefined,
       members,
       reload: load,
