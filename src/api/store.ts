@@ -11,6 +11,7 @@ import { heldBearer, heldToken, renew } from '../auth/estivaId'
 import { heardRefusal } from '../lib/failureReports'
 import { heardFromRelay, hearingSigner } from '../lib/heardFailures'
 import { answerWithin } from './answerWithin'
+import { WRITE_WAIT } from './writeWait'
 
 /**
  * Who signs, decided once.
@@ -99,7 +100,8 @@ const fetchReportingQuota: FetchLike = async (url, init) => {
 // Every refused write is reported by its reason code, busy answers included (PROD-5).
 // A list read in one request, never paged (ISS-9).
 // Plain reads asked together go out as one request: an open spent 74–99 of a person's 300 a minute (SHI-61).
-export const relay = new ListReadRelay(RELAY_URL, hearingSigner(signer), { fetch: fetchReportingQuota, onRefused: heardRefusal, mergeReadsMs: MERGE_READS_MS })
+// A change refused for the per-minute limit waits for the minute to turn and goes through (SHI-69).
+export const relay = new ListReadRelay(RELAY_URL, hearingSigner(signer), { fetch: fetchReportingQuota, onRefused: heardRefusal, mergeReadsMs: MERGE_READS_MS, ...WRITE_WAIT })
 
 /** The relay's NIP-11, asked once, on the first read that needs it: which types it searches by their current words. */
 let fileReads: Promise<RelayFileReads> | undefined

@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRefresh } from '@/lib/useRefresh'
 import { relay, signer } from './store'
+import { quietly } from './writeWait'
 import { nip44, nip44UnlessRefused } from './nip44'
 import { signedIn } from '../auth/estivaId'
 import {
@@ -126,7 +127,8 @@ const queue = createReadStateQueue({
     },
   },
   sign: (event) => signer.sign(event),
-  publish: (event) => relay.publish(event),
+  // Waits out the per-minute limit like any write, but never holds the person on the page (SHI-69).
+  publish: (event) => relay.publish(quietly(event)),
   // On this screen at once, not after the publish and the next re-read.
   onMarked: (contexts) => {
     marked = laterOf(marked, contexts)

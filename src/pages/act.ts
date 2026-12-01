@@ -78,7 +78,9 @@ export async function act(
       declining to answer *right now* as though it had judged the message and
       said no. The relay tells us how long it wants; say that instead.
       A relay that stayed busy through protocol's quiet retries is the same
-      wait, with no hint of how long (APP-9).
+      wait, with no hint of how long (APP-9). A quota refusal reaches here only
+      after the write has waited a little over a minute for it (SHI-69,
+      `api/writeWait.ts`), so this is the rare case, not the first answer.
     */
     if (isRateLimited(result.reason) || isRelayBusy(result.reason)) {
       const wait = retryHintMs(result.reason)
