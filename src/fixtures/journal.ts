@@ -5,12 +5,13 @@ import { ANA, MARA, RAVI } from './issues'
 /** A project's Journal as the relay gives it back: hand-written entries and Claude's, waiting, held, ended. Times are relative to now. */
 const NOW = Math.floor(Date.now() / 1000)
 const H = 3600
-const KEYS = { claude: 'c'.repeat(64), ana: 'a'.repeat(64), ravi: 'b'.repeat(64), mara: 'd'.repeat(64) }
+const KEYS = { claude: 'c'.repeat(64), ana: 'a'.repeat(64), ravi: 'b'.repeat(64), mara: 'd'.repeat(64), alexandra: 'e'.repeat(64) }
 const PEOPLE: Record<string, { name: string; picture?: string; bot?: boolean }> = {
   [KEYS.claude]: { name: 'Claude', bot: true },
   [KEYS.ana]: ANA,
   [KEYS.ravi]: RAVI,
   [KEYS.mara]: MARA,
+  [KEYS.alexandra]: { name: 'Alexandra Konstantinidou' },
 }
 
 /** Who wrote what: names, faces, and Claude's robot. */
@@ -41,6 +42,17 @@ export const JOURNAL_ENTRIES: JournalEntry[] = [
   entry('e8', 21 * 24, { author: KEYS.mara, word: 'decision', decider: KEYS.mara, status: 'superseded', replacement: 'e3', statusBy: KEYS.ravi, statusAt: NOW - 23 * H, title: 'Any decision can replace another' }),
   entry('e9', 40 * 24, { author: KEYS.mara, word: 'update', title: 'Kick-off: scope and the first milestone agreed' }),
 ]
+
+/** Long names and a link in its why: nothing in the opened entry may widen its column. */
+export const LONG_JOURNAL_ENTRY: JournalEntry = entry('l1', 2, {
+  author: KEYS.alexandra,
+  word: 'decision',
+  decider: KEYS.ravi,
+  statusBy: KEYS.alexandra,
+  statusAt: NOW - 1 * H,
+  title: 'Every project keeps its Journal entries, newest first, under day headings',
+  why: 'Merged in https://github.com/estiva-app/ship/pull/457/files#diff-journal-list-and-checked-on-production and run as the agent on this project',
+})
 
 /** A first entry, just written by hand: the line has one dot and draws nothing. */
 export const ONE_JOURNAL_ENTRY: JournalEntry[] = [entry('k1', 0.15, { author: KEYS.ana, word: 'update', title: 'This is an update, and its first line is its title' })]

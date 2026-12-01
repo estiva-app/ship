@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { fn } from 'storybook/test'
-import { JOURNAL_ENTRIES, JOURNAL_HISTORY, JOURNAL_PEOPLE, JOURNAL_TEXT } from '@/fixtures/journal'
+import { JOURNAL_ENTRIES, JOURNAL_HISTORY, JOURNAL_PEOPLE, JOURNAL_TEXT, LONG_JOURNAL_ENTRY } from '@/fixtures/journal'
 import { THREADS } from '@/fixtures/issues'
 import type { ThreadData } from '@/components/ConversationThread'
 import { ThreadListView } from '@/components/conversations/ThreadList'
@@ -57,3 +57,6 @@ export const TextReading: Story = { render: () => <Column entry={DECIDED} entrie
 
 /** With its conversations: the entry and the comments scroll as one under the bar, and the box stays at the foot. */
 export const WithComments: Story = { render: () => <Column entry={DECIDED} entries={JOURNAL_ENTRIES} actions={actions} people={people} threads={THREADS} /> }
+
+/** Long names and a link in its why: the byline and the why wrap, and the column never scrolls sideways. */
+export const LongWords: Story = { render: () => <Column entry={LONG_JOURNAL_ENTRY} entries={[LONG_JOURNAL_ENTRY, ...JOURNAL_ENTRIES]} actions={actions} people={people} /> }
