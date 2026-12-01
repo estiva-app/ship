@@ -1,0 +1,53 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { useState } from 'react'
+import { fn } from 'storybook/test'
+import { JOURNAL_ENTRIES, JOURNAL_HISTORY, JOURNAL_PEOPLE, JOURNAL_TEXT } from '@/fixtures/journal'
+import { ThreadListView } from '@/components/conversations/ThreadList'
+import { JournalEntryPanel, type JournalEntryPanelProps } from './JournalEntryColumn'
+
+/** The panel as the page holds it: the column's full height, beside the page. */
+function Column({ reading = false, ...props }: Omit<JournalEntryPanelProps, 'history' | 'conversation' | 'onClose' | 'nameOf' | 'text'> & { reading?: boolean }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="flex h-screen justify-end bg-bg-base">
+      <JournalEntryPanel
+        {...props}
+        nameOf={JOURNAL_PEOPLE.nameOf}
+        text={reading ? undefined : JOURNAL_TEXT[props.entry.d] ? { value: JOURNAL_TEXT[props.entry.d]!, format: 'marker' } : null}
+        history={{ open, onOpenChange: setOpen, pending: false, entries: JOURNAL_HISTORY }}
+        conversation={<ThreadListView threads={[]} onStart={fn()} onReply={fn()} className="min-h-0 flex-1" />}
+        onClose={fn()}
+      />
+    </div>
+  )
+}
+
+const meta: Meta<typeof JournalEntryPanel> = {
+  title: 'Projects/JournalEntryPanel',
+  component: JournalEntryPanel,
+  parameters: { layout: 'fullscreen' },
+}
+
+export default meta
+type Story = StoryObj<typeof JournalEntryPanel>
+
+const DECIDED = JOURNAL_ENTRIES[4]!
+const WAITING = JOURNAL_ENTRIES[6]!
+const UPDATE = JOURNAL_ENTRIES[1]!
+const actions = { setStatus: fn(), setDecider: fn() }
+const people = [
+  { value: 'b'.repeat(64), name: 'Ravi Mehta' },
+  { value: 'c'.repeat(64), name: 'Claude', bot: true },
+]
+
+/** An accepted decision: who decided and wrote it on one line, its text, its why under Details, its History folded. */
+export const Decision: Story = { render: () => <Column entry={DECIDED} entries={JOURNAL_ENTRIES} actions={actions} people={people} /> }
+
+/** A decision that waits: the notice asks for your answer. */
+export const Waiting: Story = { render: () => <Column entry={WAITING} entries={JOURNAL_ENTRIES} actions={actions} people={people} /> }
+
+/** A hand-written update with no text and no why: the title, its byline, its status. */
+export const Update: Story = { render: () => <Column entry={UPDATE} entries={JOURNAL_ENTRIES} actions={actions} /> }
+
+/** Its text still reading. */
+export const TextReading: Story = { render: () => <Column entry={DECIDED} entries={JOURNAL_ENTRIES} reading /> }

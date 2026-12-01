@@ -26,7 +26,10 @@ const OWN_CALL = entry('2', 'decision', 'proposed', 'Keep 5 min in OPT-3', at(2)
 const DECIDED = entry('3', 'decision', 'accepted', 'One type, its word a field', at(1))
 const people = { nameOf: () => 'Claude (steered by Miky)' }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 const titles = () => within(screen.getByRole('list', { name: 'Journal' })).getAllByRole('listitem').map((li) => li.textContent ?? '')
 
@@ -48,6 +51,28 @@ describe('a project’s Journal tab', () => {
     expect(titles()).toEqual([expect.stringContaining('One type, its word a field')])
     fireEvent.click(screen.getByRole('tab', { name: /Updates/ }))
     expect(titles()).toEqual([expect.stringContaining('The Journal tab is built')])
+  })
+
+  it('heads its entries Today, Yesterday, the day this week, then the month, once per stretch, an old one dated in words', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 1, 12, 0))
+    const on = (month: number, date: number, hour: number) => Math.floor(new Date(2026, month, date, hour).getTime() / 1000)
+    const entries = [
+      entry('t1', 'update', 'accepted', 'Written this morning', on(11, 1, 9)),
+      entry('t2', 'decision', 'accepted', 'Written early today', on(11, 1, 7)),
+      entry('y', 'update', 'accepted', 'Written yesterday', on(10, 30, 9)),
+      entry('s', 'decision', 'accepted', 'Written on Sunday', on(10, 29, 9)),
+      entry('o', 'update', 'accepted', 'Written in October', on(9, 20, 9)),
+    ]
+    render(<ProjectJournal read={{ state: 'ready', entries }} isNew={() => false} onOpen={vi.fn()} {...people} />)
+    const rows = titles()
+    expect(rows[0]).toMatch(/^Today.*Written this morning/)
+    expect(rows[1]).not.toMatch(/Today/)
+    expect(rows[2]).toMatch(/^Yesterday.*Written yesterday/)
+    expect(rows[3]).toMatch(/^Sun, Nov 29.*Written on Sunday/)
+    expect(rows[4]).toMatch(/^October.*Written in October/)
+    // Past a week a row says its date in words, not the browser's 10/20/2026.
+    expect(rows[4]).toContain('Oct 20')
   })
 
   it('opening an entry hands it to the page', () => {

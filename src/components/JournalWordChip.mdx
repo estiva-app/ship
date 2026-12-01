@@ -1,0 +1,34 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Projects/JournalWordChip" />
+
+# JournalWordChip
+
+A Journal entry's word as a small chip: a newspaper for an Update, a gavel for
+a Decision, in the info colour.
+
+**Seen in** *Projects/ProjectJournal* (each row, after the time) and
+*Projects/JournalEntryPanel* (the panel's bar).
+
+## When
+
+- **The word of a Journal entry**, wherever the entry is drawn: its row in the
+  Journal or under an issue, and the bar of the panel it opens in.
+
+## When not
+
+- **Any other label or status**: the kit's `Chip`, at its own size.
+- **A status**: the kit's `StatusMark`, or the status in words.
+
+## How
+
+```tsx
+<JournalWordChip word={entry.word} />
+```
+
+## What it owns
+
+- The word and its icon.
+- Its size: 16px tall, the chip type, a 10px icon. The kit's `Chip` is 20px;
+  this smaller one is a fork until the kit has a small size or it goes back to
+  the kit's.

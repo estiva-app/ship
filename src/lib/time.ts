@@ -12,6 +12,16 @@ export function ago(seconds: number, now: number = Date.now()): string {
   return new Date(seconds * 1000).toLocaleDateString()
 }
 
+/**
+ * When, short, for a list read by day: `ago` within a week ("3h ago", "2d ago"), then the date in words, "Nov 10"
+ * ("Nov 10, 2025" in another year), never the browser's "11/10/2026". Seconds in.
+ */
+export function agoOrDate(seconds: number, now: number = Date.now()): string {
+  if (now / 1000 - seconds < 604800) return ago(seconds, now)
+  const at = new Date(seconds * 1000)
+  return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(at.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}) })
+}
+
 /** The day something happened, as the kit's notices draw it: "Today", or "Mon, Nov 2". Seconds in. */
 export function day(seconds: number, now: number = Date.now()): string {
   const at = new Date(seconds * 1000)
