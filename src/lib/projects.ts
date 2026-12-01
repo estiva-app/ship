@@ -12,6 +12,8 @@ export interface ProjectRowData {
   title: string
   /** The Folder it is in, on the whole workspace's list; absent on a Folder's own. */
   folder?: string
+  /** That Folder's id, for its chip's link to the team's page. */
+  folderId?: string
   status: { value: string; label: string }
   /** Who leads it; absent when nobody does. */
   lead?: Person
@@ -51,11 +53,12 @@ export function projectTabs(
   for (const project of byTitle) {
     const status = projectStatus(project.status)
     const archived = !!archives.ofProject(project.addr)
+    const team = folders ? placedIn({ addr: project.addr, folder: project.contentFolder }, folders)[0] : undefined
     const row: ProjectRowData = {
       addr: project.addr,
       href: href({ name: 'project', d: project.id, slug: project.title, view: 'table' }),
       title: project.title,
-      ...(folders ? { folder: placedIn({ addr: project.addr, folder: project.contentFolder }, folders)[0]?.name } : {}),
+      ...(folders ? { folder: team?.name, ...(team ? { folderId: team.id } : {}) } : {}),
       status: { value: status.value, label: status.label },
       ...(project.lead ? { lead: personOf(project.lead) } : {}),
       progress: progressOf(issuesOf.get(project.addr) ?? []),
