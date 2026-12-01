@@ -446,7 +446,7 @@ async function main() {
   await issueDialog.getByPlaceholder(/^New issue in /).fill('Billing entry + add payment method')
   await page.getByRole('button', { name: 'Create issue' }).click()
   await issueDialog.waitFor({ state: 'detached' })
-  // Add issue is on every tab; the list is on Issues, full width, in table view.
+  // Add issue is on Overview and Issues, not on the Journal; the list is on Issues, full width, in table view.
   await openTab('Issues')
   await page.waitForSelector('[data-surface="project"][data-view="table"]')
   await page.waitForSelector('table tbody tr')

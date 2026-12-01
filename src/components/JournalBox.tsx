@@ -1,14 +1,15 @@
 /**
  * The Journal's box (THE-27; the approved story JournalBox): the kit's CommentBox, every comment's box, with an
- * Update | Decision switch inside it once you are in it or it holds words. The first line is the entry's title, the
- * rest its text; sending writes it accepted (Decided 16 Nov) and the Journal reads it back at the top.
+ * Update | Decision switch at its top, inside it, once you are in it or it holds words (Katerina, 29 Nov: "keep it
+ * inside", at the top). The first line is the entry's title, drawn as one, and the rest its text; sending writes it
+ * accepted (Decided 16 Nov) and the Journal reads it back at the top.
  *
- * Changed from the story: the switch sits in the box's own row under the words, not moved to its top by a scoped
- * style; a top row needs a kit change (for Katerina to judge on production).
+ * Send says what it does, "Post update" or "Post decision", not the arrow: the entry lands under the box, so an arrow
+ * pointing up points away from it. Each empty line says what it is for: "Title", then the details (Katerina, 1 Dec: C).
  */
 import { useEffect, useState } from 'react'
 import { Tabs } from '@estiva-app/ui'
-import { CommentBox } from '@estiva-app/ui/editor'
+import { CommentBox, type BoxTitled } from '@estiva-app/ui/editor'
 import type { Editor } from '@tiptap/react'
 
 export type JournalWord = 'update' | 'decision'
@@ -16,6 +17,12 @@ const WORDS: { id: JournalWord; label: string }[] = [
   { id: 'update', label: 'Update' },
   { id: 'decision', label: 'Decision' },
 ]
+
+/** What each empty line says: the title is "Title" for both (Katerina, 1 Dec); the text under it is the word's own. */
+const LINES: Record<JournalWord, BoxTitled> = {
+  update: { title: 'Title', text: 'Add details (optional)' },
+  decision: { title: 'Title', text: 'Add why it was decided (optional)' },
+}
 
 type Node = { type?: string; text?: string; content?: Node[] }
 /** The lines a sent body holds, each paragraph's text. */
@@ -27,7 +34,7 @@ export interface JournalBoxProps {
   onWrite: (entry: { word: JournalWord; title: string; text: string }) => Promise<{ ok: true } | { ok: false; reason: string }>
 }
 
-/** Update or Decision inside the box, then the words; sending puts it at the top of the Journal. */
+/** Update or Decision at the top of the box, then the title and the text; sending puts it at the top of the Journal. */
 export default function JournalBox({ onWrite }: JournalBoxProps) {
   const [word, setWord] = useState<JournalWord>('update')
   const [focused, setFocused] = useState(false)
@@ -35,13 +42,14 @@ export default function JournalBox({ onWrite }: JournalBoxProps) {
   const [hasText, setHasText] = useState(false)
   useEffect(() => {
     if (!editor) return
-    const read = () => setHasText(!editor.isEmpty)
+    // Words, not lines: a titled box always holds a second, empty line.
+    const read = () => setHasText(editor.state.doc.textContent.trim().length > 0)
     editor.on('update', read)
     return () => {
       editor.off('update', read)
     }
   }, [editor])
-  // One line until you are in it, so the Journal shows more (Miky, 17 Nov); in it, or holding words, the switch shows.
+  // One line until you are in it, so the Journal shows more (Miky, 17 Nov); in it, or holding words, the switch and the two lines show.
   const open = focused || hasText
   const send = async (body: Node) => {
     const [title, ...rest] = linesOf(body)
@@ -60,10 +68,11 @@ export default function JournalBox({ onWrite }: JournalBoxProps) {
       }}
     >
       <CommentBox
-        {...(open ? { under: { read: () => ({ parts: [{ key: 'word', view: <Tabs tabs={WORDS} active={word} onChange={(id) => setWord(id as JournalWord)} size="small" /> }], names: [] }) } } : {})}
+        {...(open ? { top: <Tabs tabs={WORDS} active={word} onChange={(id) => setWord(id as JournalWord)} size="small" />, titled: LINES[word] } : {})}
         people={[]}
         label={word === 'update' ? 'Write an update' : 'Write a decision'}
-        placeholder={open ? (word === 'update' ? 'Write an update… the first line is its title' : 'Write a decision… the first line is its title') : 'Write an update or a decision…'}
+        placeholder="Write an update or a decision…"
+        sendLabel={word === 'update' ? 'Post update' : 'Post decision'}
         send={send}
         onEditor={setEditor}
       />
