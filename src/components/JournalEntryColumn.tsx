@@ -154,25 +154,32 @@ export function EntryStanding({
           )}
         </span>
       )}
-      {entry.status === 'proposed' && actions ? (
-        <JournalNotice icon={<IconHourglass size={16} stroke={1.5} />} title="Waiting for your answer" action={<AcceptReject busy={busy} onAnswer={(accept) => void actions.setStatus(entry, accept ? 'accepted' : 'rejected')} />} />
-      ) : null}
-      {entry.status === 'superseded' && (
-        <JournalNotice
-          icon={<IconReplace size={16} stroke={1.5} />}
-          title={<>Replaced by {replacedBy ? linkOf(replacedBy) : 'a newer decision, on the project’s Journal'}</>}
-          {...(actions
-            ? {
-                action: (
-                  <Button size="small" variant="muted" disabled={busy} onClick={() => void actions.setStatus(entry, 'accepted')}>
-                    Undo
-                  </Button>
-                ),
-              }
-            : {})}
-        >
-          {by && <span className="text-caption text-text-muted">{by}</span>}
-        </JournalNotice>
+      {/* The notice between two lines, under the pickers: what waits on you, or what replaced it. */}
+      {((entry.status === 'proposed' && actions) || entry.status === 'superseded') && (
+        <span className="flex flex-col gap-3 py-1">
+          <Divider />
+          {entry.status === 'proposed' && actions ? (
+            <JournalNotice icon={<IconHourglass size={16} stroke={1.5} />} title="Waiting for your answer" action={<AcceptReject busy={busy} onAnswer={(accept) => void actions.setStatus(entry, accept ? 'accepted' : 'rejected')} />} />
+          ) : null}
+          {entry.status === 'superseded' && (
+            <JournalNotice
+              icon={<IconReplace size={16} stroke={1.5} />}
+              title={<>Replaced by {replacedBy ? linkOf(replacedBy) : 'a newer decision, on the project’s Journal'}</>}
+              {...(actions
+                ? {
+                    action: (
+                      <Button size="small" variant="muted" disabled={busy} onClick={() => void actions.setStatus(entry, 'accepted')}>
+                        Undo
+                      </Button>
+                    ),
+                  }
+                : {})}
+            >
+              {by && <span className="text-caption text-text-muted">{by}</span>}
+            </JournalNotice>
+          )}
+          <Divider />
+        </span>
       )}
       {/* Sentences, so they wrap: MetaText keeps one line, and a long name or title pushed the column sideways. */}
       {by && entry.status !== 'superseded' && <span className="text-caption text-text-muted">{by}</span>}
