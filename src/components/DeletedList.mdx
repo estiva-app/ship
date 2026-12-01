@@ -1,0 +1,39 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Projects/DeletedList" />
+
+# DeletedList
+
+Deleted projects or issues in the Archived view's Deleted filter: each one's
+title, who deleted it and when, and Restore.
+
+**Seen in** *Pages*: Projects → Archived → Deleted (ALO-4), and Issues →
+Archived → Deleted (ISS-5).
+
+## When
+
+- **A deleted file listed for restoring**: a project or an issue whose
+  `deleted` field is set (SPEC §6.5), with `Deleted by QA-1 · Today` in the
+  app's words.
+
+## When not
+
+- **An archived file**: it keeps its own row (the kit's `ItemList` on Projects, `IssueList` on Issues),
+  since archiving hides it without deleting it.
+- **A deleted file's own page**: the page shows `DeletedNotice` with Restore.
+
+## How
+
+```tsx
+<DeletedList aria-label="Deleted projects" rows={deleted} />
+```
+
+- Each row is the kit's `ListTableRow`, in a `ListTable` with no columns and
+  room at the end.
+
+## What it owns
+
+- The trash for the kind's icon, the title opening the file, and who deleted
+  it and when in the line under it.
+- Restore at the row's end, where Explore's rows hold Join, which waits for
+  `onRestore` before it can be pressed again.

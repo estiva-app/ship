@@ -285,7 +285,7 @@ describe('Projects page — cards from the fold', () => {
     expect(main.getByRole('heading', { name: 'Projects' })).toBeInTheDocument()
     expect(main.getByText('No active projects.')).toBeInTheDocument()
     fireEvent.click(main.getByRole('tab', { name: /^Planned/ }))
-    expect(main.getByRole('link', { name: 'Live' }).closest('[data-project]')).toHaveTextContent('1 / 2')
+    expect(main.getByRole('link', { name: /^Live/ }).closest('[role="row"]')).toHaveTextContent('1/2')
     expect(main.queryByRole('link', { name: /Old/ })).not.toBeInTheDocument()
     expect(main.getByRole('button', { name: 'Add project' })).toBeEnabled()
   })
