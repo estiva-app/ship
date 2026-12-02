@@ -5,6 +5,7 @@ import { ISSUE_STATUSES, lookupStatus, type VocabEntry } from '@/nostr/kinds'
 import { ago } from '@/lib/time'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { historyOfFile, recordOf, type Issue, type Project } from '@/nostr/files'
+import { PLACEHOLDER_NOTE } from '@/lib/archive'
 
 /**
  * An issue's or a project's slice of the change stream, in words, newest
@@ -41,8 +42,13 @@ export function withChangesOf<S extends FolderState>(file: Project | Issue, stat
   return { ...state, activity: [...state.activity.filter((change) => change.target !== file.addr), ...own] }
 }
 
+/** The labels Ship and the agent wrote as a note before a note was a why: they say the line again ("Status → done"). */
+const ECHO = /^(?:(?:Status|Ref|Key) → .*|Move to .*|Rename|Summary|Description|Assign|Unassign)$/
+
 export function historyFor(addr: string, state: FolderState, directory: DirectoryView, statuses: VocabEntry[] = ISSUE_STATUSES): HistoryEntry[] {
   const before = new Map<string, string>()
+  // A change setting several fields is several lines with one note: it goes on the first, which reads last, under them all.
+  const noted = new Set<string>()
   return state.activity
     .filter((change) => change.target === addr)
     // Somebody else's "false" on your membership is not a leave (§11.8): the fold ignores it, and so does the history.
@@ -50,7 +56,16 @@ export function historyFor(addr: string, state: FolderState, directory: Director
     .map((change) => {
       const previous = before.get(change.field)
       before.set(change.field, change.value)
-      return { id: change.id, by: directory.personOf(change.author), at: change.createdAt, text: changeInWords(change.field, change.value, previous, state, directory, change.author, statuses) }
+      // Who asked and why, beside the change (record an-agents-change-says-why-in-its-note): "Miky asked to make it an issue: …".
+      // An agent's change must say why, and an archive's resolution is its why; a person's change from Ship carries
+      // only the action's label ("Rename", "Status → done"), which the line already says, so it is left out.
+      const by = directory.personOf(change.author)
+      const said = by.bot === true || change.field === 'archived' ? change.note?.trim() : undefined
+      const why = said && said !== PLACEHOLDER_NOTE && !ECHO.test(said) ? said : undefined
+      const note = why && !noted.has(change.id) ? why : undefined
+      if (why) noted.add(change.id)
+      const text = changeInWords(change.field, change.value, previous, state, directory, change.author, statuses)
+      return { id: change.id, by, at: change.createdAt, text, ...(note ? { note } : {}) }
     })
     .reverse()
 }
