@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
+import { fileReadMarkers } from '@estiva-app/conversation'
 import {
   deleteMessage,
   editMessage,
-  fileContext,
   reply,
   startConversation,
   threadContext,
@@ -33,20 +33,29 @@ import { useSideColumn } from './sideColumn'
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-reply-is-read-only-when-its-thread-is-opened.md
  */
 export function useTopicConversation(
-  topic: { address: string; folder: string; createdAt: number } | undefined,
+  /** `forms`: every address the file has had (§6.15, ATO-4), its own first, for one that converted. */
+  topic: { address: string; folder: string; createdAt: number; forms?: readonly string[] } | undefined,
   state: WorkspaceState,
   directory: DirectoryView,
   say: Say,
   refresh: (folders?: string[]) => Promise<void>,
 ) {
   // Its own conversation, not its team's whole chat (ALO-27), with the team kept live so replies still arrive.
-  const held = useThreads(state, [], [], [], topic ? { files: [topic.address], live: [topic.folder] } : undefined)
-  const conversations = useMemo(() => (topic ? ownConversations(state.conversations, { addr: topic.address, recordFolder: '' }, state.anchors) : []), [topic, state])
+  const held = useThreads(state, [], [], [], topic ? { files: [...(topic.forms ?? [topic.address])], live: [topic.folder] } : undefined)
+  // What was said on each form it had is its own: a To-do turned back keeps what was said on the issue (ATO-4).
+  const conversations = useMemo(() => {
+    if (!topic) return []
+    const seen = new Set<string>()
+    return (topic.forms ?? [topic.address])
+      .flatMap((addr) => ownConversations(state.conversations, { addr, recordFolder: '' }, state.anchors))
+      .filter((c) => !seen.has(c.id) && !!seen.add(c.id))
+  }, [topic, state])
   const side = useSideColumn()
   const shown = side.comments.shown
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
-  const streams = useMemo(() => (shown && held.all && topic ? [fileContext(topic.address)] : []), [topic, shown, held.all])
+  // Under its address and `file:<d>` (§11.6): every form's id, so reading it here reads it in every app.
+  const streams = useMemo(() => (shown && held.all && topic ? Object.keys(fileReadMarkers(topic.address, 0)) : []), [topic, shown, held.all])
   useMarkRead(streams, drawn.rootsAt)
   useMarkRead(shown ? shownThreads.map(threadContext) : [], drawn.repliesAt)
   const threads = useMemo(

@@ -78,7 +78,7 @@ import { go, href, type ProjectTab, type ProjectView as ProjectViewName } from '
 import { act, actInField, answerOf, deleteAnswer, sayOnceLeft, type Say } from './act'
 import { editedFor, historyFor, withChangesOf } from './history'
 import { useSideColumn } from './sideColumn'
-import { useJournal, useJournalNew } from '@/api/useJournal'
+import { useJournal, useJournalNew, useTodo } from '@/api/useJournal'
 import { ProjectJournal } from '@/components/JournalList'
 import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
@@ -726,7 +726,10 @@ export function ProjectPage({
   const journal = useJournal(journalAbouts)
   const isNewEntry = useJournalNew(project?.id, tab === 'journal' && journal.state === 'ready')
   // The open entry is the URL's (Miky, 29 Nov: an entry's link opens it here), so it can be copied, reloaded and linked.
-  const entry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
+  const listedEntry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
+  // A To-do's link opens it here too, beside its project, though no Journal lists it (ATO-4; Miky, at its kickoff).
+  const todo = useTodo(journal.state === 'ready' && entryId && !listedEntry ? entryId : undefined, journalAbouts)
+  const entry = listedEntry ?? (journal.state === 'ready' ? todo : undefined)
   const openEntry = (next: string | undefined) => project && go({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', ...(next ? { entry: next } : {}) })
   // Accept, ✕, a status, a replacement, an entry written by hand (THE-27): each read back by the Journal's next read.
   const journalActions = useJournalActions(say, journal.retry, journal)
@@ -957,7 +960,7 @@ export function ProjectPage({
               entry={entry}
               entries={journal.state === 'ready' ? journal.entries : []}
               hrefOf={(other) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', entry: other.d })}
-              {...(deleted || archive ? {} : { actions: journalActions })}
+              {...(deleted || archive || entry.word === 'todo' ? {} : { actions: journalActions })}
               state={state}
               directory={directory}
               say={say}

@@ -35,7 +35,7 @@ export { keyProblem, projectKeys, suggestKey, takenKeys } from '../nostr/keys'
   itself to be about the object with one that named it in passing, and the
   second attaches permanently and by accident.
 */
-export { commentsOn, commentsOnAny, attachmentOf, type Attachment, type AnchorIndex } from '../nostr/references'
+export { commentsOn, commentsOnForms, commentsOnAny, attachmentOf, type Attachment, type AnchorIndex } from '../nostr/references'
 /* Edits, attachments and reactions — SPEC §6.6, §6.8. The folds and the
    horizon are `@estiva-app/conversation`'s (CON-5); the hook that calls them
    is the app's. */
@@ -101,6 +101,7 @@ import { NotInCopy } from '../nostr/copyRelay'
 import { firstLoad, loadQuery } from './foreign'
 import { openFile } from '@estiva-app/interop'
 import { HIGHLIGHT_KIND } from './useJournal'
+import { KIND } from '../nostr/kinds'
 import { foldThreads, type EditFold, type Reaction, type Resolution, type RootState } from '@estiva-app/conversation'
 import type { Imeta, SignedEvent } from '@estiva-app/protocol'
 
@@ -248,15 +249,23 @@ export const me: string = signer.pubkey
 export async function resolveInbound(
   naddr: string,
 ): Promise<{ addr: string; kind: 'project' | 'issue' } | { addr: string; kind: 'entry'; about: string } | null> {
-  const addr = naddrToAddr(naddr)
-  const found = await store.resolveObject(addr)
+  const linked = naddrToAddr(naddr)
+  const found = await store.resolveObject(linked)
   if (!found) return null
-  // A Journal entry opens beside its project's Journal (THE-28; Miky, 29 Nov): what it is about names that project.
+  if (linked.startsWith('30850:')) return { addr: linked, kind: 'project' }
+  /*
+    A link names any form the file has had and opens what it is now (§6.15, ATO-4): a To-do's link, once it became
+    an issue, opens the issue; the issue's, once it was turned back, the To-do. One read of its id across the form
+    kinds, which is also how the To-do's Journal side panel learns its project.
+  */
+  const [kind, pubkey, ...d] = linked.split(':')
+  const file = await openFile(loadQuery(), { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }, { text: false })
+  const addr = file?.address ?? linked
+  // A highlight (a Journal entry, a To-do) opens beside its project's Journal (THE-28; Miky, 29 Nov): what it is about
+  // names that project.
   if (addr.startsWith(`${HIGHLIGHT_KIND}:`)) {
-    const [, pubkey, d] = addr.split(':')
-    const file = await openFile(loadQuery(), { kind: HIGHLIGHT_KIND, pubkey, d }, { text: false })
     const about = file?.fields.about?.value
     return about ? { addr, kind: 'entry', about } : null
   }
-  return { addr, kind: addr.startsWith('30850:') ? 'project' : 'issue' }
+  return addr.startsWith(`${KIND.ISSUE}:`) ? { addr, kind: 'issue' } : null
 }

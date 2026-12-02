@@ -7,6 +7,7 @@ import { useRefresh } from '../lib/useRefresh'
 import { loadQuery } from './foreign'
 import { markRead, useLandedReadState } from './readStateSync'
 import { relay } from './store'
+import { formsOf } from '../nostr/files'
 
 /**
  * A Journal entry (THE-28): a highlight (`osnova.highlight`, a `kind:30852` named file) whose word is a Decision or
@@ -23,7 +24,8 @@ export interface JournalEntry {
   author: string
   /** The team it is filed in, and read by (its `h`). */
   team: string
-  word: 'decision' | 'update'
+  /** A Journal's words, or a To-do opened by its link beside its project (ATO-4), which no Journal lists. */
+  word: 'decision' | 'update' | 'todo'
   title: string
   /** The status by its id: `proposed` when none was set (the record: a highlight with no status yet is proposed). */
   status: string
@@ -40,6 +42,8 @@ export interface JournalEntry {
   why: string
   /** When it was written, in seconds. */
   createdAt: number
+  /** Every address it has had, its own first, for a To-do turned back from an issue (§6.15, ATO-4). */
+  forms?: string[]
 }
 
 export const HIGHLIGHT_KIND = 30852
@@ -56,7 +60,7 @@ function setOnRoot(root: SignedEvent, field: string): string | undefined {
 }
 
 /** One file read by its fields, as a Journal entry about one of `abouts`; undefined for anything else. */
-export function entryOf(file: FileFields, abouts: ReadonlySet<string>): JournalEntry | undefined {
+export function entryOf(file: FileFields, abouts: ReadonlySet<string>, words: ReadonlySet<string> = WORDS): JournalEntry | undefined {
   const { root, fields } = file
   if (tagOf(root, 'k') !== HIGHLIGHT_TYPE) return undefined
   if (fields.deleted?.value === 'true' || fields.archived?.value === 'true') return undefined
@@ -64,7 +68,7 @@ export function entryOf(file: FileFields, abouts: ReadonlySet<string>): JournalE
   const about = fields.about?.value
   const d = tagOf(root, 'd')
   const team = tagOf(root, 'h')
-  if (!word || !WORDS.has(word) || !about || !abouts.has(about) || !d || !team) return undefined
+  if (!word || !words.has(word) || !about || !abouts.has(about) || !d || !team) return undefined
   const status = fields.status
   // "Replaced by" only while the status is at stage superseded (record a-replaced-decision-names-the-one-that-replaced-it).
   const replacement = status?.value === 'superseded' ? fields.replacement?.value : undefined
@@ -121,6 +125,23 @@ export async function readJournal(abouts: readonly string[]): Promise<JournalEnt
     .filter((entry): entry is JournalEntry => entry !== undefined)
     .sort((a, b) => b.createdAt - a.createdAt || a.address.localeCompare(b.address))
 }
+
+/**
+ * A To-do opened by its link (ATO-4; Miky, ATO-4 kickoff: beside its project, labelled To-do, with its conversation,
+ * and not in the Journal list), read by its id; undefined when it is not a To-do about one of `abouts`, or no longer a
+ * To-do: a file converted since opens as what it became (§6.15).
+ */
+export async function readTodo(d: string, abouts: readonly string[]): Promise<JournalEntry | undefined> {
+  if (!abouts.length) return undefined
+  const [file] = (await listFiles(loadQuery(), { kinds: [HIGHLIGHT_KIND], '#d': [d] })).filter((f) => f.address.startsWith(`${HIGHLIGHT_KIND}:`))
+  if (!file) return undefined
+  const form = file.fields.form?.value
+  if (form && form !== file.address) return undefined
+  const entry = entryOf(file, new Set(abouts), TODO_WORDS)
+  const forms = formsOf(file.address, file.events.map((event) => ({ event })))
+  return entry && forms ? { ...entry, forms } : entry
+}
+const TODO_WORDS: ReadonlySet<string> = new Set(['todo'])
 
 /** The words a Journal draws (TYPES.md): one first look is kept for each (§11.1; Miky, THE-28 kickoff). */
 export const JOURNAL_WORDS: readonly JournalEntry['word'][] = ['decision', 'update']
@@ -187,4 +208,24 @@ export function useJournal(abouts: readonly string[] | null): JournalRead & { re
     load()
   })
   return { ...(read?.key === key ? read.read : { state: 'loading' }), retry: load }
+}
+
+/** The To-do `d` names, read once it is not among the Journal's entries (ATO-4); undefined until read, or when none. */
+export function useTodo(d: string | undefined, abouts: readonly string[] | null): JournalEntry | undefined {
+  const key = d && abouts ? `${d}|${[...abouts].sort().join(',')}` : ''
+  const [read, setRead] = useState<{ key: string; entry: JournalEntry | undefined }>()
+  useEffect(() => {
+    if (!key || !d || !abouts || !signedIn()) return
+    let live = true
+    readTodo(d, abouts)
+      .then((entry) => {
+        if (live) setRead({ key, entry })
+      })
+      .catch((error: unknown) => console.warn('[journal] could not read the To-do', error))
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is `d` and `abouts`
+  }, [key])
+  return read?.key === key ? read.entry : undefined
 }

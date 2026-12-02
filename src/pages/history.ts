@@ -91,6 +91,15 @@ function changeInWords(field: string, value: string, previous: string | undefine
       return value ? 'archived it' : 'restored it'
     case 'ref':
       return value ? `gave it the reference ${value}` : 'removed its reference'
+    // What a highlight is about (THE-28), kept by the file it became (ATO-4): a project by its id or its address.
+    case 'about': {
+      if (!value) return 'removed what it is about'
+      const project = state.projects.find((candidate) => candidate.id === value || candidate.addr === value)
+      return project ? `put it under ${project.title}` : 'put it under a file you can’t see'
+    }
+    // A convert (§6.15, ATO-4): its value is the form the file became.
+    case 'form':
+      return value.startsWith('30851:') ? 'made it an issue' : value.startsWith('30852:') ? 'made it a To-do' : 'changed what kind of file it is'
     default:
       return value ? `set ${field} to ${person(value)}` : `cleared ${field}`
   }
