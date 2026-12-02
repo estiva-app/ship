@@ -121,6 +121,19 @@ describe('where the subscription starts (fadc320c)', () => {
     expect(options.since).toBe(READ_AT / 1000 - WINDOW)
   })
 
+  it('opens nothing while the screen is drawn from the copy on the device, then starts from the relay read that replaces it', () => {
+    // SPD-5: the copy names the Folders before any relay read has begun. A watch opened then has no `since`, and
+    // the relay answered it with 4.2 MB of stored history on each reopen as Miky (2 Dec).
+    const { rerender } = renderHook(
+      ({ readAt }: { readAt: number | null }) => useLiveWorkspace([FOLDER_A], () => {}, readAt),
+      { initialProps: { readAt: null as number | null } },
+    )
+    expect(watchFolders).not.toHaveBeenCalled()
+    rerender({ readAt: READ_AT })
+    expect(watchFolders).toHaveBeenCalledTimes(1)
+    expect(watchFolders.mock.calls[0][2].since).toBe(READ_AT / 1000 - WINDOW)
+  })
+
   it('keeps the open subscription through a newer read, and starts a new one from the newest read', () => {
     // A re-read lands every few seconds while people work; tearing the socket's
     // REQ down for each would spend the relay's frame budget for nothing.
