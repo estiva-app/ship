@@ -461,7 +461,7 @@ export function JournalEntryColumn({
   const { again } = historyFold
   const standing = `${entry.status}|${entry.decider ?? ''}|${entry.word ?? ''}|${entry.title}`
   useEffect(() => again(), [standing, again])
-  const conversation = useTopicConversation({ address: entry.address, folder: entry.team, createdAt: entry.createdAt }, state, directory, say, refresh)
+  const conversation = useTopicConversation({ address: entry.address, folder: entry.team, createdAt: entry.createdAt, ...(entry.forms ? { forms: entry.forms } : {}) }, state, directory, say, refresh)
   // A highlight is no base kind, so its file marker is its address key (§11.6; `fileIdFormOf` covers the four base kinds).
   useMarkRead([fileContext(entry.address)])
   return (

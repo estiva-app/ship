@@ -2,7 +2,6 @@ import { useMemo } from 'react'
 import {
   deleteMessage,
   editMessage,
-  fileContext,
   reply,
   startConversation,
   threadContext,
@@ -17,6 +16,7 @@ import type { ConversationsProps } from '@/components/ConversationThread'
 import { ownConversations } from '@/lib/ownConversation'
 import { newestDrawn, useMarkRead, useShownThreads } from '@/lib/useMarkRead'
 import { useNewSince } from '@/lib/useNewSince'
+import { topicReadMarkers } from '@/lib/readMarkers'
 import { answerOf, deleteAnswer, type Say } from './act'
 import { cardEditOf, folderOfMessage, reactTo, refreshAfter, resolveAnswer, threadFor } from './ProjectPage'
 import { useSideColumn } from './sideColumn'
@@ -33,20 +33,28 @@ import { useSideColumn } from './sideColumn'
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-reply-is-read-only-when-its-thread-is-opened.md
  */
 export function useTopicConversation(
-  topic: { address: string; folder: string; createdAt: number } | undefined,
+  /** `forms`: every address the file has had (§6.15, ATO-4), its own first, for one that converted. */
+  topic: { address: string; folder: string; createdAt: number; forms?: readonly string[] } | undefined,
   state: WorkspaceState,
   directory: DirectoryView,
   say: Say,
   refresh: (folders?: string[]) => Promise<void>,
 ) {
   // Its own conversation, not its team's whole chat (ALO-27), with the team kept live so replies still arrive.
-  const held = useThreads(state, [], [], [], topic ? { files: [topic.address], live: [topic.folder] } : undefined)
-  const conversations = useMemo(() => (topic ? ownConversations(state.conversations, { addr: topic.address, recordFolder: '' }, state.anchors) : []), [topic, state])
+  const held = useThreads(state, [], [], [], topic ? { files: [...(topic.forms ?? [topic.address])], live: [topic.folder] } : undefined)
+  // What was said on each form it had is its own: a To-do turned back keeps what was said on the issue (ATO-4).
+  const conversations = useMemo(() => {
+    if (!topic) return []
+    if (!topic.forms) return ownConversations(state.conversations, { addr: topic.address, recordFolder: '' }, state.anchors)
+    // One list in the workspace's order (most recently active first), not one block per form.
+    const own = new Set(topic.forms.flatMap((addr) => ownConversations(state.conversations, { addr, recordFolder: '' }, state.anchors).map((c) => c.id)))
+    return state.conversations.filter((c) => own.has(c.id))
+  }, [topic, state])
   const side = useSideColumn()
   const shown = side.comments.shown
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
-  const streams = useMemo(() => (shown && held.all && topic ? [fileContext(topic.address)] : []), [topic, shown, held.all])
+  const streams = useMemo(() => (shown && held.all && topic ? topicReadMarkers(topic) : []), [topic, shown, held.all])
   useMarkRead(streams, drawn.rootsAt)
   useMarkRead(shown ? shownThreads.map(threadContext) : [], drawn.repliesAt)
   const threads = useMemo(

@@ -8,16 +8,16 @@ import { readDeletedIssues, readIssueByLink } from './writes'
  * carries (SPEC §6.5). `reading` until the answer, so the page does not first
  * say it is not there; `reread` after a Restore.
  */
-export function useIssueByLink(d: string, missing: boolean): { issue: Issue | undefined; reading: boolean; reread: () => void } {
-  const [found, setFound] = useState<{ d: string; round: number; issue: Issue | undefined } | undefined>(undefined)
+export function useIssueByLink(d: string, missing: boolean): { issue: Issue | undefined; now: string | undefined; reading: boolean; reread: () => void } {
+  const [found, setFound] = useState<{ d: string; round: number; issue?: Issue; now?: string } | undefined>(undefined)
   const [round, setRound] = useState(0)
   useEffect(() => {
     if (!missing) return
     let live = true
     void (async () => {
       // A read that does not answer leaves the page saying it cannot find the issue, as before.
-      const issue = await readIssueByLink(d).catch(() => undefined)
-      if (live) setFound({ d, round, issue })
+      const answer = await readIssueByLink(d).catch(() => ({}))
+      if (live) setFound({ d, round, ...answer })
     })()
     return () => {
       live = false
@@ -25,7 +25,7 @@ export function useIssueByLink(d: string, missing: boolean): { issue: Issue | un
   }, [d, missing, round])
   const reread = useCallback(() => setRound((n) => n + 1), [])
   const answered = found?.d === d
-  return { issue: missing && answered ? found.issue : undefined, reading: missing && !answered, reread }
+  return { issue: missing && answered ? found.issue : undefined, now: missing && answered ? found.now : undefined, reading: missing && !answered, reread }
 }
 
 /**

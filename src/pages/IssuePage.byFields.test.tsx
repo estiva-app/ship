@@ -41,7 +41,7 @@ import App from '@/App'
 
 const queryAll = vi.spyOn(relay, 'queryAll').mockResolvedValue([])
 /** The History read: every change to the issue, and nothing narrower (the members read asks by `#a` too, with its own fields). */
-const askedForHistory = () => queryAll.mock.calls.some(([filters]) => JSON.stringify(filters) === JSON.stringify([{ kinds: [1851], '#a': [ISSUE_ADDR] }]))
+const askedForHistory = () => queryAll.mock.calls.some(([filters]) => JSON.stringify(filters) === JSON.stringify([{ kinds: [1851], '#a': [ISSUE_ADDR] }, { kinds: [1851], '#O': [D_ISSUE] }]))
 
 /** The issue as a load holds it: `issueTexts` set where issues are read by their fields, holding its text or not. */
 const state = (issueTexts: string[] | undefined) =>
@@ -82,7 +82,8 @@ describe('an issue read by its fields (ISS-4)', () => {
     expect(askedForHistory()).toBe(false)
 
     fireEvent.click(historyToggle())
-    await waitFor(() => expect(queryAll).toHaveBeenCalledWith([{ kinds: [1851], '#a': [ISSUE_ADDR] }]))
+    // By its id as well (§6.15, ATO-4): a convert, and every change before it, is on the form the file left.
+    await waitFor(() => expect(queryAll).toHaveBeenCalledWith([{ kinds: [1851], '#a': [ISSUE_ADDR] }, { kinds: [1851], '#O': [D_ISSUE] }]))
   })
 
   it('cannot be edited until its current text is read, and can once it is', async () => {

@@ -8,9 +8,9 @@ import type { DocumentAsks } from '@estiva-app/ui/editor'
 import { PageSkeleton } from '@/components/PageSkeleton'
 import { day } from '@/lib/time'
 import { ARCHIVE_WORDS, archivedLine, archivedNoticeOf, lockedReason, ownArchive, type Archives } from '@/lib/archive'
-import { ISSUE_STATUSES, lookupStatus, unlistedFirst, addMentioned, archiveIssue, commentsOn, deleteIssue, deleteMessage, editMessage, noteFileText, reply, setIssueDeleted, setIssueField, startConversation, type DirectoryView, type FolderState, type WorkspaceState, threadContext, fileContext, useMergedReadState, useFeedJudges, unreadByThread } from '@/api'
+import { ISSUE_STATUSES, lookupStatus, unlistedFirst, addMentioned, archiveIssue, commentsOn, commentsOnForms, deleteIssue, deleteMessage, editMessage, noteFileText, reply, setIssueDeleted, setIssueField, startConversation, type DirectoryView, type FolderState, type WorkspaceState, threadContext, useMergedReadState, useFeedJudges, unreadByThread } from '@/api'
 import { me, useMentionsElsewhere } from '@/api'
-import { MEMBER_FIELD_PREFIX, memberOfField } from '@estiva-app/conversation'
+import { MEMBER_FIELD_PREFIX, fileReadMarkers, memberOfField } from '@estiva-app/conversation'
 import { useRelated, withoutTopics } from '@/api/useRelated'
 import { useFileTopics } from '@/api/useFileTopics'
 import { useThreads } from '@/api/useThreads'
@@ -20,7 +20,8 @@ import { membershipActions } from './membership'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { IssueView } from '@/views/IssueView'
-import { go, href } from '../router'
+import { go, href, replace } from '../router'
+import { addrToNaddr } from '@estiva-app/protocol'
 import { placedIn } from '@/lib/placement'
 import { act, actInField, answerOf, deleteAnswer, sayOnceLeft, type Say } from './act'
 import { editedFor, historyFor, withChangesOf } from './history'
@@ -52,6 +53,14 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   const loaded = state.issues.find((candidate) => candidate.id === d) ?? state.deletedIssues?.find((candidate) => candidate.id === d)
   // No load carries a deleted issue's first record, so its link reads it by its `d`.
   const byLink = useIssueByLink(d, !loaded)
+  /*
+    A file turned into something else since (§6.15, ATO-4): its issue URL opens what it is now, as its link does,
+    never "not in this workspace". The lists leave it out; only a URL kept from before reaches here.
+  */
+  const nowElse = loaded ? undefined : byLink.now
+  useEffect(() => {
+    if (nowElse) replace({ name: 'inbound', naddr: addrToNaddr(nowElse) })
+  }, [nowElse])
   const issue = loaded ?? byLink.issue
   const project = issue?.projectAddr ? state.projects.find((candidate) => candidate.addr === issue.projectAddr) : undefined
   // A status, assignee or project picked while the page is drawn from the copy waits for the relay's read (SPD-5).
@@ -94,7 +103,9 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
     its project's for what `[` offers, and every Folder holding a comment on it
     or a mention of it, for its conversation and Activity.
   */
-  const held = useThreads(state, issue ? [issue.folder, ...(project ? [project.contentFolder] : [])] : [], issue ? [issue.addr] : [])
+  // Every form it had (§6.15, ATO-4): what was said on the To-do it was converted from is the issue's.
+  const forms = useMemo(() => (issue ? (issue.forms ?? [issue.addr]) : []), [issue])
+  const held = useThreads(state, issue ? [issue.folder, ...(project ? [project.contentFolder] : [])] : [], forms)
 
   /*
     The object's own discussion — CON-7. `conversationsAbout` returned the union
@@ -102,7 +113,10 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
     message sat in here indistinguishably from something written about it. §5.1
     calls that indefensible; the mentions are in Activity below.
   */
-  const conversations = useMemo(() => (issue ? commentsOn(state.conversations, issue.addr, state.anchors) : []), [issue, state])
+  const conversations = useMemo(
+    () => (forms.length > 1 ? commentsOnForms(state.conversations, forms, state.anchors) : issue ? commentsOn(state.conversations, issue.addr, state.anchors) : []),
+    [issue, forms, state],
+  )
   /* Activity is where else this issue was mentioned (PEE-26): the Overview's first section (ONE-6, step 4d). */
   const { events: elsewhere, reread: rereadElsewhere } = useMentionsElsewhere(issue?.addr, state)
   const linksAnswered = useMentionLinks(issue?.addr, state, elsewhere)
@@ -144,7 +158,9 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
   // Nor while its conversations are on the way (APP-5): with none drawn, the mark would be the clock's.
-  const fileContexts = useMemo(() => (commentsShown && held.all ? [fileContext(issue?.addr)] : []), [issue, commentsShown, held.all])
+  // Under its address and `file:<d>` (§11.6): the id is every form's, so reading the issue clears the To-do it was too.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-files-unread-state-is-keyed-file-and-its-id.md
+  const fileContexts = useMemo(() => (commentsShown && held.all && issue ? Object.keys(fileReadMarkers(issue.addr, 0)) : []), [issue, commentsShown, held.all])
   useMarkRead(fileContexts, drawn.rootsAt)
   useMarkRead(commentsShown ? shownThreads.map(threadContext) : [], drawn.repliesAt)
   const threads = useMemo(
@@ -204,7 +220,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   }, [issue])
 
   if (!issue) {
-    if (byLink.reading) return <PageSkeleton shape="issue" />
+    if (byLink.reading || nowElse) return <PageSkeleton shape="issue" />
     return (
       <EmptyState
         icon={<IconLinkOff size={16} stroke={1.5} />}
