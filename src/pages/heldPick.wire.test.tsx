@@ -102,6 +102,26 @@ async function pickOnCopy(user = userEvent.setup()) {
   return { main, rerender: () => view.rerender(<App />) }
 }
 
+describe('an issue’s title drawn from the copy', () => {
+  it('cannot be renamed until the relay’s read has landed, so no rename is written over one made meanwhile', async () => {
+    // The editors' code already here, as on a reopen that has it cached: the title would be editable at once.
+    await import('@/components/editing/HeaderEditing')
+    workspace(stateWith('todo'), true)
+    goTo(`/issue/invoice-totals-${D_ISSUE}`)
+    const view = render(<App />)
+    const main = within(screen.getByRole('main'))
+    await act(async () => {
+      await new Promise((resolve) => queueMicrotask(() => resolve(undefined)))
+    })
+    expect(main.getByRole('heading', { level: 1 })).toBeInTheDocument()
+    expect(main.queryByRole('textbox', { name: 'Title' })).toBeNull()
+
+    workspace(stateWith('todo'), false)
+    view.rerender(<App />)
+    expect(await main.findByRole('textbox', { name: 'Title' })).toBeInTheDocument()
+  })
+})
+
 describe('a status picked on an issue drawn from the copy', () => {
   it('shows at once, and goes on the wire only once the relay’s read has landed with the status the page showed', async () => {
     const { main, rerender } = await pickOnCopy()
