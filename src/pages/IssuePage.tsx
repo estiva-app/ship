@@ -73,6 +73,12 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
         field === 'status' ? `Status → ${value}` : field === 'assignee' ? (value ? 'Assign' : 'Unassign') : `Move to ${state.projects.find((p) => p.addr === value)?.title ?? 'No project'}`
       void act(note, () => setIssueField(issue, field as 'status' | 'assignee' | 'project', value, note, undefined), say, () => refresh([issue.folder]))
     },
+    () => {
+      if (!issue) return undefined
+      if (issue.deleted) return 'deleted meanwhile.'
+      const reason = lockedReason(archives.ofIssue(issue))
+      return reason ? `archived meanwhile. ${reason}.` : undefined
+    },
   )
   // ⌘K's Add issue on an issue (KIN-6): a new issue in this one's project, as the project page's Add issue makes it.
   const [addingIssue, setAddingIssue] = useState(false)

@@ -229,6 +229,22 @@ describe('the copy read while the page boots', () => {
     await wait(0)
     expect(await read).toBeNull()
   })
+
+  it('never hands one person’s boot read to another, even when another tab made them the device’s owner meanwhile', async () => {
+    Object.assign(globalThis, { __shipCopyEarly: await bootRead(ME) })
+    readCopyEarly()
+    page.set(OWNER_KEY, snapshotScope(RELAY, SOMEONE)) // another tab signed in as somebody else
+    openDeviceCopy(RELAY, SOMEONE)
+    const read = readFromCopy([filter])
+    await wait(0)
+    expect(await read).toBeNull()
+  })
+
+  it('leaves nothing of the boot read on the page for its console or scripts to reach', async () => {
+    Object.assign(globalThis, { __shipCopyEarly: await bootRead(ME) })
+    readCopyEarly()
+    expect((globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly).toBeUndefined()
+  })
 })
 
 describe('Ship’s relay keeps every answer', () => {

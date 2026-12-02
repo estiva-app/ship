@@ -95,7 +95,15 @@ export function readCopyEarly(): void {
   const page = (globalThis as { __shipCopyEarly?: { scope: string; read: Promise<RawStored> } }).__shipCopyEarly
   const read = page?.scope === owner ? page.read.then(storedFrom).catch(() => deviceStorage().load(owner)) : deviceStorage().load(owner)
   read.then(() => performance.mark('ship-copy-early-read'), () => undefined)
+  // Held here only, where `openDeviceCopy` and a wipe let go of it; never left on the page.
+  delete (globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly
   early = { scope: owner, read }
+}
+
+/** Let go of what the page read early (SPD-5): taken up by the copy opened, turned down, or wiped. */
+function forgetEarly(): void {
+  early = undefined
+  delete (globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly
 }
 
 /** What index.html's script read: the storage's rows as they are kept. */
@@ -148,7 +156,7 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   }
   // Read early for this same owner, nothing wiped since: that read is this load (`readCopyEarly`).
   const before = early?.scope === scope && ownerOnDevice() === scope ? early.read : undefined
-  early = undefined
+  forgetEarly()
   const held: SnapshotStorage = {
     load: (s) => (before && s === scope ? before : wiped.then(() => base.load(s))),
     save: (s, change) => base.save(s, change),
@@ -245,6 +253,8 @@ export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   current = undefined
   toKeep.length = 0
   toKeepWhole.length = 0
+  // What the page read early goes with it: never kept in the page past the wipe of the copy it came from.
+  forgetEarly()
   // If the clear below does not finish before the page leaves, the next copy opened wipes first.
   rememberOwner(SIGNED_OUT)
   await settled(

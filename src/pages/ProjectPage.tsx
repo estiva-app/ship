@@ -604,6 +604,12 @@ export function ProjectPage({
       const note = field === 'status' ? `Status → ${value}` : value ? 'Assign project' : 'Unassign project'
       void act(note, () => setProjectField(project, field as 'status' | 'lead', value, note), say, refresh)
     },
+    () => {
+      if (!project) return undefined
+      if (project.deleted) return 'deleted meanwhile.'
+      const reason = lockedReason(archives.ofProject(project.addr))
+      return reason ? `archived meanwhile. ${reason}.` : undefined
+    },
   )
   const [dialog, setDialog] = useState<'issue' | 'delete' | 'move' | 'archive' | null>(null)
   const unfinished = useUnfinished('Issue')

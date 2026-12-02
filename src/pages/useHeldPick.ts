@@ -31,7 +31,14 @@ interface Waiting {
  * field's value from what is on screen, `label` names a value in the person's words, and `send` writes it — called
  * on the render the relay's read landed on, so it writes from the file as the relay holds it, never from the copy's.
  */
-export function useHeldPick(fromCopy: boolean, current: (field: string) => string, label: (field: string, value: string) => string, send: (field: string, value: string) => void): HeldPick {
+export function useHeldPick(
+  fromCopy: boolean,
+  current: (field: string) => string,
+  label: (field: string, value: string) => string,
+  send: (field: string, value: string) => void,
+  /** Why the file cannot be changed now (archived or deleted while Ship was closed), read from the relay's file. */
+  locked: () => string | undefined = () => undefined,
+): HeldPick {
   const [waiting, setWaiting] = useState<Waiting[]>([])
   const [note, setNote] = useState<string>()
 
@@ -48,6 +55,13 @@ export function useHeldPick(fromCopy: boolean, current: (field: string) => strin
   // The relay has answered: each held pick is sent, already true, or dropped with a note.
   useEffect(() => {
     if (fromCopy || !waiting.length) return
+    // Archived or deleted meanwhile: the pickers are shut on the current page, so nothing held goes either.
+    const shut = locked()
+    if (shut) {
+      setWaiting([])
+      setNote(`Not sent: ${shut}`)
+      return
+    }
     const dropped: string[] = []
     for (const held of waiting) {
       const now = current(held.field)
@@ -60,7 +74,7 @@ export function useHeldPick(fromCopy: boolean, current: (field: string) => strin
     }
     setWaiting([])
     if (dropped.length) setNote(`Not sent: changed meanwhile to ${dropped.join(', ')}.`)
-  }, [fromCopy, waiting, current, label, send])
+  }, [fromCopy, waiting, current, label, send, locked])
 
   const pick = useCallback(
     (field: string, value: string, shown: string) => {

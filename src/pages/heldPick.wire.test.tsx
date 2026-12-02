@@ -148,6 +148,17 @@ describe('a status picked on an issue drawn from the copy', () => {
     expect(statusChanges()).toHaveLength(0)
   })
 
+  it('is not sent when the issue was deleted while Ship was closed, though its status is the one the page showed', async () => {
+    const { main, rerender } = await pickOnCopy()
+    const deleted = stateWith('todo')
+    Object.assign(deleted.issues[0], { deleted: true })
+
+    workspace(deleted, false)
+    rerender()
+    expect(await main.findByText('Not sent: deleted meanwhile.')).toBeInTheDocument()
+    expect(statusChanges()).toHaveLength(0)
+  })
+
   it('is not sent, and says so, when the relay has not answered within the wait', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const { main } = await pickOnCopy(userEvent.setup({ advanceTimers: vi.advanceTimersByTime }))
