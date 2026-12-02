@@ -31,6 +31,18 @@ export function isWholeListRead(filter: Record<string, unknown>): boolean {
 }
 
 export class ListReadRelay extends Relay {
+  /**
+   * Hears every answer to a `POST /query`, with the filters sent in it: the copy on the device keeps them (SPD-4).
+   * Every read reaches the relay through here: one alone, a merged batch, and each page of a `queryAll`.
+   */
+  onAnswer?: (filters: Record<string, unknown>[], events: SignedEvent[]) => void
+
+  override async queryWithMatches(filters: Record<string, unknown>[]): ReturnType<Relay['queryWithMatches']> {
+    const answer = await super.queryWithMatches(filters)
+    this.onAnswer?.(filters, answer.events)
+    return answer
+  }
+
   override async queryAll(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
     const lists = filters.filter(isWholeListRead)
     if (!lists.length) return super.queryAll(filters, options)

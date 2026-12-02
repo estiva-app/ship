@@ -132,6 +132,65 @@ describe('a cold load with an expired token and a refresh token (AUT-4)', () => 
   })
 })
 
+describe('the copy on the device at a cold load (SPD-4)', () => {
+  const PERSON = 'b3'.repeat(32)
+  const kept = {
+    id: '1'.repeat(64),
+    kind: 30851,
+    pubkey: PERSON,
+    created_at: 1_800_000_000,
+    tags: [['d', 'private-issue']],
+    content: '',
+    sig: '0'.repeat(128),
+  }
+  /** A fresh page whose device holds what the last page kept for PERSON. */
+  const pageWithCopy = async () => {
+    const boot = await freshBootWithNav()
+    const copy = await import('../nostr/deviceCopy')
+    const { createEventSnapshot, memorySnapshotStorage, snapshotScope } = await import('@estiva-app/platform')
+    const storage = memorySnapshotStorage()
+    const scope = snapshotScope('https://estiva.estiva.app', PERSON)
+    const last = createEventSnapshot({ storage, scope, version: copy.DEVICE_COPY_VERSION })
+    await last.ready
+    last.absorb([{ kinds: [30851], authors: [PERSON] }], [kept])
+    await last.flush()
+    last.close()
+    localStorage.setItem(copy.OWNER_KEY, scope)
+    copy.resetDeviceCopyForTest(storage)
+    return { boot, storage }
+  }
+
+  it('keeps the copy when the page enters signed in as its owner', async () => {
+    validSession()
+    const { boot, storage } = await pageWithCopy()
+    expect(await boot.bootAuth()).toEqual({ kind: 'app' })
+    expect(storage.records.size).toBe(1)
+  })
+
+  it('wipes it before anything draws when the sign-in has ended (a refused renewal)', async () => {
+    validSession({ expiresAt: Date.now() - 1_000, refreshToken: 'rt-1' })
+    vi.spyOn(globalThis, 'fetch').mockImplementation((async () =>
+      ({ ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) }) as Response) as typeof fetch)
+    const { boot, storage } = await pageWithCopy()
+    expect((await boot.bootAuth()).kind).toBe('shell')
+    expect(storage.records.size).toBe(0)
+  })
+
+  it('wipes it when the page does not enter though an ended token is still held (no refresh token to renew it)', async () => {
+    validSession({ expiresAt: Date.now() + 30_000 })
+    const { boot, storage } = await pageWithCopy()
+    expect((await boot.bootAuth()).kind).not.toBe('app')
+    expect(storage.records.size).toBe(0)
+  })
+
+  it('wipes it when Ship opens with no sign-in at all, even as the page leaves to probe for one', async () => {
+    const { boot, storage } = await pageWithCopy()
+    expect(await boot.bootAuth()).toEqual({ kind: 'leaving' })
+    expect(storage.records.size).toBe(0)
+    expect(localStorage.getItem('ship-device-copy-owner')).toBe('signed-out')
+  })
+})
+
 describe('a cold load with nothing', () => {
   it('probes silently and reports that the page is leaving', async () => {
     const { bootAuth } = await freshBootWithNav()

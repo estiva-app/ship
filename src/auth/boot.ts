@@ -40,6 +40,7 @@ import {
   currentToken,
   renewInPlace,
   guardAttemptedAt,
+  heldToken,
   restoreRoute,
   startRenewal,
   signInAvailable,
@@ -47,6 +48,7 @@ import {
   takeReturnTo,
   takeShellReason,
 } from './estivaId'
+import { clearDeviceCopy } from '../nostr/deviceCopy'
 
 export type BootResult =
   /** Render the app. Signed in, or anonymous in a build with no sign-in. */
@@ -63,6 +65,18 @@ export type BootResult =
  * outcome worse than an honest shell.
  */
 export async function bootAuth(): Promise<BootResult> {
+  const result = await decideEntry()
+  /*
+    Opened without a valid sign-in: the copy of what the last sign-in read goes before anything draws (SPD-4). A page
+    leaving for Estiva ID marks it gone at once, so the page that comes back wipes it before reading, if the clear
+    here did not finish.
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/until-the-shared-copy-ship-keeps-its-own-for-as-long-as-its-sign-in.md
+  */
+  if (result.kind !== 'app' || !heldToken()) await clearDeviceCopy()
+  return result
+}
+
+async function decideEntry(): Promise<BootResult> {
   // A build with no sign-in runs anonymous-only, and that is a supported mode
   // rather than a degraded one. Nothing to decide.
   if (!signInAvailable) return { kind: 'app' }
