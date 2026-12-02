@@ -1,13 +1,14 @@
 import { IconLinkOff } from '@tabler/icons-react'
 import { newestDrawn, useMarkRead, useShownThreads } from '@/lib/useMarkRead'
 import { useNewSince } from '@/lib/useNewSince'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { DrawnFromCopy, useHeldPick } from './useHeldPick'
 import { ArchiveDialog, ArchivedNotice, DeletedNotice } from '@estiva-app/ui'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
 import { PageSkeleton } from '@/components/PageSkeleton'
 import { day } from '@/lib/time'
 import { ARCHIVE_WORDS, archivedLine, archivedNoticeOf, lockedReason, ownArchive, type Archives } from '@/lib/archive'
-import { ISSUE_STATUSES, unlistedFirst, addMentioned, archiveIssue, commentsOn, deleteIssue, deleteMessage, editMessage, noteFileText, reply, setIssueDeleted, setIssueField, startConversation, type DirectoryView, type FolderState, type WorkspaceState, threadContext, fileContext, useMergedReadState, useFeedJudges, unreadByThread } from '@/api'
+import { ISSUE_STATUSES, lookupStatus, unlistedFirst, addMentioned, archiveIssue, commentsOn, deleteIssue, deleteMessage, editMessage, noteFileText, reply, setIssueDeleted, setIssueField, startConversation, type DirectoryView, type FolderState, type WorkspaceState, threadContext, fileContext, useMergedReadState, useFeedJudges, unreadByThread } from '@/api'
 import { me, useMentionsElsewhere } from '@/api'
 import { MEMBER_FIELD_PREFIX, memberOfField } from '@estiva-app/conversation'
 import { useRelated, withoutTopics } from '@/api/useRelated'
@@ -53,6 +54,26 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   const byLink = useIssueByLink(d, !loaded)
   const issue = loaded ?? byLink.issue
   const project = issue?.projectAddr ? state.projects.find((candidate) => candidate.addr === issue.projectAddr) : undefined
+  // A status, assignee or project picked while the page is drawn from the copy waits for the relay's read (SPD-5).
+  const fromCopy = useContext(DrawnFromCopy)
+  const picks = useHeldPick(
+    fromCopy,
+    (field) => (field === 'status' ? issue?.status : field === 'assignee' ? issue?.assignee : issue?.projectAddr) ?? '',
+    (field, value) =>
+      field === 'status'
+        ? lookupStatus(ISSUE_STATUSES, value).label
+        : field === 'assignee'
+          ? value
+            ? directory.nameOf(value)
+            : 'Unassigned'
+          : (state.projects.find((p) => p.addr === value)?.title ?? 'No project'),
+    (field, value) => {
+      if (!issue) return
+      const note =
+        field === 'status' ? `Status → ${value}` : field === 'assignee' ? (value ? 'Assign' : 'Unassign') : `Move to ${state.projects.find((p) => p.addr === value)?.title ?? 'No project'}`
+      void act(note, () => setIssueField(issue, field as 'status' | 'assignee' | 'project', value, note), say, () => refresh([issue.folder]))
+    },
+  )
   // ⌘K's Add issue on an issue (KIN-6): a new issue in this one's project, as the project page's Add issue makes it.
   const [addingIssue, setAddingIssue] = useState(false)
   const newIssue = useUnfinished('Issue')
@@ -208,7 +229,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
         // Folded and read on opening where the load holds only current changes; where it holds every change, open and read already.
         historyFold={byFields ? { open: historyRead.open, onOpenChange: historyRead.setOpen, pending: historyRead.open && everyChange === undefined } : undefined}
         // The list read carries no text: the first record's would show, and a save would overwrite the current one from it.
-        textPending={byFields && !state.issueTexts!.includes(issue.addr)}
+        // Drawn from the copy, the copy's text shows and waits for the relay's before it can be edited (SPD-5).
+        textPending={fromCopy || (byFields && !state.issueTexts!.includes(issue.addr))}
         comments={side.comments}
         overview={side.overview}
         journal={
@@ -409,19 +431,17 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
         }}
         history={history}
         fields={{
-          status: issue.status,
+          status: picks.valueOf('status', issue.status),
           // Each with its colour, so the picker draws the status's shape (ONE-6, step 4b).
-          statuses: unlistedFirst(issue.status, ISSUE_STATUSES),
-          onStatusChange: (value) => void set('status', value, `Status → ${value}`),
-          assignee: issue.assignee ?? '',
+          statuses: unlistedFirst(picks.valueOf('status', issue.status), ISSUE_STATUSES),
+          onStatusChange: (value) => picks.pick('status', value, issue.status),
+          assignee: picks.valueOf('assignee', issue.assignee ?? ''),
           people,
-          onAssigneeChange: (value) => void set('assignee', value, value ? 'Assign' : 'Unassign'),
-          project: issue.projectAddr ?? '',
+          onAssigneeChange: (value) => picks.pick('assignee', value, issue.assignee ?? ''),
+          project: picks.valueOf('project', issue.projectAddr ?? ''),
           projects,
-          onProjectChange: (value) => {
-            const target = state.projects.find((p) => p.addr === value)
-            void set('project', value, `Move to ${target?.title ?? 'No project'}`)
-          },
+          onProjectChange: (value) => picks.pick('project', value, issue.projectAddr ?? ''),
+          note: picks.note,
           archived: !!own,
         }}
         menu={{

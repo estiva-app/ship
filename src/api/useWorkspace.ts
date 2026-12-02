@@ -13,6 +13,9 @@ const ROUNDED_DOWN_MS = 1_000
 /** How long the opened page's read goes alone before the whole read starts anyway: a stalled read must not hold the rest back. */
 const OPENED_ALONE_MS = 2_000
 
+/** How long the relay's first read waits for the copy on the device to draw (SPD-5): a copy that slow is no help. */
+const COPY_FIRST_MS = 1_500
+
 /** The project or issue the tab was opened on, read first so its page draws before the workspace — APP-4. */
 export interface Opened {
   kind: 'project' | 'issue'
@@ -365,34 +368,52 @@ export function useWorkspace(opened?: Opened): Workspace {
     /* The copy on the device first (SPD-5): the screen as the person left it, whole, while the relay is asked as
        before. Only when the copy answers every read the screen needs; otherwise it waits for the relay, never
        drawn half-filled. The relay's first whole read replaces it. */
-    void loadFromCopy(opened, () => false).then(
+    const fromDevice = loadFromCopy(opened, () => false).then(
       (own) => {
-        if (!own || !mounted.current || events.current) return
+        if (!own || !mounted.current || events.current) return false
         copied.current = own
         drawn.current = true
         setState(foldWorkspace(own))
         setPartial(false)
         setFromCopy(true)
         performance.mark('ship-copy-drawn')
+        return true
       },
-      () => undefined,
+      () => false,
     )
     let alone: ReturnType<typeof setTimeout> | undefined
-    if (opened) {
-      const asked = loadOpened(opened)
-      void openedRead(asked)
-      let started = false
-      const startWhole = (): void => {
-        clearTimeout(alone)
-        if (started) return
-        started = true
-        void firstRead()
-      }
-      alone = setTimeout(startWhole, OPENED_ALONE_MS)
-      void asked.then(startWhole, startWhole)
-    } else void firstRead()
+    let waited: ReturnType<typeof setTimeout> | undefined
+    const askRelay = (drewFromCopy: boolean): void => {
+      if (!mounted.current) return
+      // Drawn whole from the copy, the opened page needs no read of its own before the whole one.
+      if (opened && !drewFromCopy) {
+        const asked = loadOpened(opened)
+        void openedRead(asked)
+        let started = false
+        const startWhole = (): void => {
+          clearTimeout(alone)
+          if (started) return
+          started = true
+          void firstRead()
+        }
+        alone = setTimeout(startWhole, OPENED_ALONE_MS)
+        void asked.then(startWhole, startWhole)
+      } else void firstRead()
+    }
+    /* The relay is asked once the copy has drawn or could not, and at most COPY_FIRST_MS after: its first answers,
+       megabytes parsed on this thread, held the copy's own draw back. */
+    let asked = false
+    const askOnce = (drewFromCopy: boolean): void => {
+      clearTimeout(waited)
+      if (asked) return
+      asked = true
+      askRelay(drewFromCopy)
+    }
+    waited = setTimeout(() => askOnce(false), COPY_FIRST_MS)
+    void fromDevice.then(askOnce)
     return () => {
       mounted.current = false
+      clearTimeout(waited)
       clearTimeout(alone)
     }
   }, [poll])

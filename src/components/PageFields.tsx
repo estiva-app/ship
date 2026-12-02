@@ -1,4 +1,4 @@
-import { LinkPickers, LinkedIcon, ProgressRing, type PickerOption } from '@estiva-app/ui'
+import { FieldLine, LinkPickers, LinkedIcon, ProgressRing, type PickerOption } from '@estiva-app/ui'
 import { Select, type SelectOption } from '@/components/ui/Select'
 
 /**
@@ -46,10 +46,22 @@ export interface IssueFieldsProps {
   readOnlyReason?: string
   /** Why its fields are shut while it is archived (SHI-36): unarchiving is the way back. */
   lockedReason?: string
+  /** A pick made on the page drawn from the copy that was not sent (SPD-5), said under the row. */
+  note?: string
+}
+
+/** A pick that was not sent, under the fields' row, on a line of its own (SPD-5; Peek's held card says it the same way). */
+function NotSent({ note }: { note?: string }) {
+  if (!note) return null
+  return (
+    <div className="w-full">
+      <FieldLine tone="error">{note}</FieldLine>
+    </div>
+  )
 }
 
 /** An issue's status, assignee and project, as one row under its summary. */
-export function IssueFields({ status, statuses, onStatusChange, assignee, people, onAssigneeChange, project, projects, onProjectChange, archived = false, readOnlyReason, lockedReason }: IssueFieldsProps) {
+export function IssueFields({ status, statuses, onStatusChange, assignee, people, onAssigneeChange, project, projects, onProjectChange, archived = false, readOnlyReason, lockedReason, note }: IssueFieldsProps) {
   const fieldsShut = readOnlyReason ?? lockedReason
   return (
     <div className="flex min-h-6 flex-wrap items-center gap-2" data-page-fields>
@@ -71,6 +83,7 @@ export function IssueFields({ status, statuses, onStatusChange, assignee, people
         // A project's own icon before its name; "No project" names none, so it has none.
         options={projects.map((option) => (option.value ? { ...option, leading: <LinkedIcon kind="project" size={14} /> } : option))}
       />
+      <NotSent note={note} />
     </div>
   )
 }
@@ -87,10 +100,12 @@ export interface ProjectFieldsProps {
   total: number
   readOnlyReason?: string
   lockedReason?: string
+  /** As an issue's. */
+  note?: string
 }
 
 /** A project's status, assignee and progress, as one row under its summary. */
-export function ProjectFields({ status, statuses, onStatusChange, lead, people, onLeadChange, done, total, readOnlyReason, lockedReason }: ProjectFieldsProps) {
+export function ProjectFields({ status, statuses, onStatusChange, lead, people, onLeadChange, done, total, readOnlyReason, lockedReason, note }: ProjectFieldsProps) {
   return (
     <div className="flex min-h-6 flex-wrap items-center gap-2" data-page-fields>
       <LinkPickers
@@ -103,6 +118,7 @@ export function ProjectFields({ status, statuses, onStatusChange, lead, people, 
       <span className="inline-flex h-6 items-center px-1">
         <ProgressRing done={done} total={total} />
       </span>
+      <NotSent note={note} />
     </div>
   )
 }
