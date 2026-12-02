@@ -9,7 +9,7 @@
  *
  * It lasts exactly as long as the Ship sign-in. Signing out of Ship wipes it,
  * every tab following; a sign-in that ends on the page wipes it; Ship opened
- * without a valid sign-in wipes it before it draws anything (`main.tsx`); a
+ * without a valid sign-in wipes it before it draws anything (`auth/boot.ts`); a
  * different person signing in wipes it before theirs is read. Signing out of
  * Peek alone leaves it. The anonymous key a page runs on without a sign-in is
  * somebody else, and keeps nothing.
