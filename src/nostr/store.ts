@@ -561,7 +561,7 @@ export class Store {
       listedAlready ??
         (scope === 'these'
           ? Promise.all(chunk(ds, ISSUES_PER_FILTER).map((part) => listFiles(read, { kinds: [kind], '#d': part }))).then((parts) => parts.flat())
-          : this.listWhole(read, kind)),
+          : listFiles(read, { kinds: [kind] })),
       Promise.all(asked.map(open)),
     ])
     const held = new Set([...listed, ...opens.flatMap((file) => (file ? [file] : []))].map((file) => file.address))
@@ -615,13 +615,6 @@ export class Store {
    * them, so this pages on the first records' times, not on the answer's
    * length, which the changes make longer than any page.
    */
-  private async listWhole(read: QueryFn, kind: number): Promise<FileFields[]> {
-    const files = await listFiles(read, { kinds: [kind] })
-    // Short of a page, the one answer is the whole list, and the copy keeps it so (SPD-5); a full page waits for the relay.
-    if (!this.lists.inOne && files.length < RELAY_PAGE_CEILING) this.lists.whole?.({ kinds: [kind], fields: 'newest' }, files.flatMap((file) => file.events))
-    return files
-  }
-
   private async listEvery(kind: number): Promise<FileFields[]> {
     const query: QueryFn = this.read
     if (this.lists.inOne) return listFiles(query, { kinds: [kind] })

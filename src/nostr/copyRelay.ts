@@ -31,10 +31,10 @@ async function answer(filters: Record<string, unknown>[]): Promise<SignedEvent[]
 /**
  * `queryAll` asks the relay a page of `RELAY_PAGE_CEILING` at a time, and the copy keeps each answer under the filter
  * as asked: asked again the same way, a whole first page is the whole answer. A page the relay filled was followed by
- * an older one, which the copy cannot answer, so the pass waits for the relay. A list read (`fields`) is kept whole
- * by the reader that read it to its end (`keepWholeList`), and asked of the copy as that, with no `limit`.
+ * an older one, which the copy cannot answer, so the pass waits for the relay. A list read (`fields`) longer than one
+ * page is kept whole by the reader that paged it to its end (`keepWholeList`), and asked of the copy with no `limit`.
  */
-const asPaged = (filters: Record<string, unknown>[]) => filters.map((filter) => ('limit' in filter || 'fields' in filter ? filter : { ...filter, limit: RELAY_PAGE_CEILING }))
+const asPaged = (filters: Record<string, unknown>[]) => filters.map((filter) => ('limit' in filter ? filter : { ...filter, limit: RELAY_PAGE_CEILING }))
 
 /** The copy as a `Relay`: reads only, no writes. */
 export function copyRelay(): Relay {

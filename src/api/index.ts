@@ -221,6 +221,17 @@ export function profiles(pubkeys: string[]): Promise<Directory> {
   return store.profiles(pubkeys)
 }
 
+/** The names and pictures the copy on the device holds for `pubkeys`, or `null` when it cannot say (SPD-5). */
+export async function profilesFromCopy(pubkeys: string[]): Promise<Directory | null> {
+  if (!copyStore) return null
+  try {
+    return await copyStore.profiles(pubkeys)
+  } catch (reason) {
+    if (reason instanceof NotInCopy) return null
+    throw reason
+  }
+}
+
 /** The viewer's own key — what "assigned to me" and "you" mean. */
 export const me: string = signer.pubkey
 

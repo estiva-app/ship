@@ -18,6 +18,7 @@
  */
 import {
   answerFromCopy,
+  byRelayOrder,
   createEventSnapshot,
   indexedDbSnapshotStorage,
   memorySnapshotStorage,
@@ -127,7 +128,27 @@ export async function readFromCopy(filters: Record<string, unknown>[]): Promise<
   const snapshot = current?.snapshot
   if (!snapshot || leaving) return null
   await settled(snapshot.ready, READY_WAIT_MS)
-  return current?.snapshot === snapshot && !leaving ? answerFromCopy(snapshot, filters) : null
+  return current?.snapshot === snapshot && !leaving ? answerWithOpens(snapshot, filters) : null
+}
+
+/**
+ * `answerFromCopy`, and an open read (a list read with `text`, §6.13) answered by its last answer as a list read is.
+ * The shared copy never answers one: Peek writes on the text it opens. Ship draws a project or an issue opened from
+ * the copy with its text read-only until the relay has answered (SPD-5), so its last answer is what it draws.
+ */
+function answerWithOpens(snapshot: EventSnapshot, filters: Record<string, unknown>[]): SignedEvent[] | null {
+  const opens = filters.filter((filter) => filter.fields !== undefined && filter.text === true)
+  if (!opens.length) return answerFromCopy(snapshot, filters)
+  const rest = filters.filter((filter) => !opens.includes(filter))
+  const answered = rest.length ? answerFromCopy(snapshot, rest) : []
+  if (!answered) return null
+  const events = new Map(answered.map((event) => [event.id, event]))
+  for (const open of opens) {
+    const held = snapshot.held(open)
+    if (!held) return null
+    for (const event of held) events.set(event.id, event)
+  }
+  return [...events.values()].sort(byRelayOrder)
 }
 
 /** Relay answers waiting to be kept: taken in when the tab is idle, never in front of a click. */
