@@ -1,7 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./index', () => ({ profiles: vi.fn() }))
+vi.mock('./index', () => ({ profiles: vi.fn(), profilesFromCopy: vi.fn(async () => null) }))
 
 import { profiles } from './index'
 import { useDirectory } from './useDirectory'

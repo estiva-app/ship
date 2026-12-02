@@ -23,6 +23,7 @@ import { NewFolderDialog } from '@/components/NewFolderDialog'
 import { FolderPage } from '@/pages/FolderPage'
 import { HandoffPage } from '@/pages/HandoffPage'
 import { IssuePage } from '@/pages/IssuePage'
+import { DrawnFromCopy } from '@/pages/useHeldPick'
 import { IssuesPage } from '@/pages/IssuesPage'
 import { ProjectPage } from '@/pages/ProjectPage'
 import { act, type Say } from '@/pages/act'
@@ -77,7 +78,7 @@ export default function App() {
 
 function Shell() {
   const route = useRoute()
-  const { state, partial, error, clock, loading, busy, refresh, wantThreads } = useWorkspace(openedBy(route))
+  const { state, partial, error, clock, loading, busy, refresh, wantThreads, fromCopy } = useWorkspace(openedBy(route))
   // The two banners drawn here rather than said: the workspace could not be read (PROD-5).
   useReportFailure(clock || error ? 'not-loaded' : undefined)
   const folders = useFolders()
@@ -271,7 +272,9 @@ function Shell() {
             <ErrorBoundary key={pageKey(route)}>
               <CrashOnPurpose />
               {/* Waiting out the person's minute (busy) is still loading: the page's shape, not a blank page (SHI-61). */}
-              <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />
+              <DrawnFromCopy.Provider value={!!fromCopy}>
+                <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />
+              </DrawnFromCopy.Provider>
             </ErrorBoundary>
           </ThreadsContext.Provider>
         </WorkspacePeopleProvider>

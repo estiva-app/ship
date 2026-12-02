@@ -52,7 +52,9 @@ import {
   type FolderSummary,
   type ForeignObject,
   type QueryFn,
+  type TimesFn,
 } from '@estiva-app/interop'
+import { copyRelay } from '../nostr/copyRelay'
 
 /** Chain-walking, from the runtime — one implementation, not one per consumer. */
 export { pickWidget } from '@estiva-app/interop'
@@ -556,9 +558,18 @@ export async function readFileTopics(file: string): Promise<TopicOfFile[]> {
  * lists and the parents walked for an archive are read by the list read: each
  * field's current change, never every move or look someone set (TOPI-5, ALL-6).
  */
-export async function readAllTopics(): Promise<TopicsRead> {
+export async function readAllTopics(from: 'relay' | 'copy' = 'relay'): Promise<TopicsRead> {
+  if (from === 'copy') return readTopics(withTimes(fromCopy.queryAll, fromCopy.times), signer.pubkey, { cache: manifests })
   // The parents walked for an archive include a deleted one, read by the times read (aa0ddf0c).
   return readTopics(withTimes((filters) => relay.queryAll(filters as never), (filters) => times(filters)), signer.pubkey, { cache: manifests })
+}
+
+/** The same reads, answered only from the copy on the device (SPD-5): `NotInCopy` where it cannot. */
+const copy = copyRelay()
+export const fromCopy = {
+  query: ((filters) => copy.query(filters as never)) as QueryFn,
+  queryAll: ((filters) => copy.queryAll(filters as never)) as QueryFn,
+  times: ((filters) => copy.queryTimes(filters as never)) as TimesFn,
 }
 
 /**
@@ -569,7 +580,8 @@ export async function readAllTopics(): Promise<TopicsRead> {
  * `decrypt` opens your mute list. Your spaces come with it, marked, so a link
  * to one goes to Peek on every page; the sidebar leaves them out itself.
  */
-export async function readSidebarTopics(decrypt: (ciphertext: string) => Promise<string | undefined>): Promise<YourTopicsRead> {
+export async function readSidebarTopics(decrypt: (ciphertext: string) => Promise<string | undefined>, from: 'relay' | 'copy' = 'relay'): Promise<YourTopicsRead> {
+  if (from === 'copy') return readYourTopics(fromCopy.query, signer.pubkey, { cache: manifests, decrypt, spaces: true, times: fromCopy.times })
   return readYourTopics(query, signer.pubkey, { cache: manifests, decrypt, spaces: true, times })
 }
 

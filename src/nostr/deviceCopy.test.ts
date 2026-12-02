@@ -3,7 +3,7 @@
  * kept for the person signed in, and nothing outlives their Ship sign-in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { memorySnapshotStorage } from '@estiva-app/platform'
+import { memorySnapshotStorage, snapshotScope } from '@estiva-app/platform'
 import { secretKeySigner, type SignedEvent } from '@estiva-app/protocol'
 import {
   OWNER_KEY,
@@ -11,7 +11,9 @@ import {
   clearDeviceCopy,
   followWipeElsewhere,
   keepRelayAnswer,
+  keepWholeList,
   openDeviceCopy,
+  readCopyEarly,
   readFromCopy,
   resetDeviceCopyForTest,
 } from './deviceCopy'
@@ -181,6 +183,70 @@ describe('the copy on the device', () => {
   })
 })
 
+/**
+ * SPD-5: index.html's script starts reading the stored copy before the app's code has loaded, for the person the
+ * device last kept one for (`__shipCopyEarly`). The page takes that read up only when the copy it opens is theirs.
+ */
+describe('the copy read while the page boots', () => {
+  /** What index.html's script reads for `pubkey`: the storage's meta row and rows, from a page that kept `issue`. */
+  async function bootRead(pubkey: string) {
+    const kept = memorySnapshotStorage()
+    resetDeviceCopyForTest(kept)
+    openDeviceCopy(RELAY, ME)
+    keepRelayAnswer([filter], [issue])
+    await saved()
+    const { events, ...meta } = kept.records.get(snapshotScope(RELAY, ME))!
+    resetDeviceCopyForTest(memorySnapshotStorage()) // a reload, its own storage empty: only the boot read holds the copy
+    return { scope: snapshotScope(RELAY, pubkey), read: Promise.resolve({ meta, rows: events }) }
+  }
+  afterEach(() => {
+    delete (globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly
+  })
+
+  it('answers the reopen from what the boot read for the person signing in again', async () => {
+    Object.assign(globalThis, { __shipCopyEarly: await bootRead(ME) })
+    readCopyEarly()
+    openDeviceCopy(RELAY, ME)
+    const read = readFromCopy([filter])
+    await wait(0)
+    expect(await read).toEqual([issue])
+  })
+
+  it('negative control: a boot read for someone other than the device’s owner is not taken up', async () => {
+    Object.assign(globalThis, { __shipCopyEarly: await bootRead(SOMEONE) })
+    readCopyEarly()
+    openDeviceCopy(RELAY, ME)
+    const read = readFromCopy([filter])
+    await wait(0)
+    expect(await read).toBeNull()
+  })
+
+  it('never hands the device owner’s copy to somebody else who signs in on this page', async () => {
+    Object.assign(globalThis, { __shipCopyEarly: await bootRead(ME) })
+    readCopyEarly()
+    openDeviceCopy(RELAY, SOMEONE)
+    const read = readFromCopy([filter])
+    await wait(0)
+    expect(await read).toBeNull()
+  })
+
+  it('never hands one person’s boot read to another, even when another tab made them the device’s owner meanwhile', async () => {
+    Object.assign(globalThis, { __shipCopyEarly: await bootRead(ME) })
+    readCopyEarly()
+    page.set(OWNER_KEY, snapshotScope(RELAY, SOMEONE)) // another tab signed in as somebody else
+    openDeviceCopy(RELAY, SOMEONE)
+    const read = readFromCopy([filter])
+    await wait(0)
+    expect(await read).toBeNull()
+  })
+
+  it('leaves nothing of the boot read on the page for its console or scripts to reach', async () => {
+    Object.assign(globalThis, { __shipCopyEarly: await bootRead(ME) })
+    readCopyEarly()
+    expect((globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly).toBeUndefined()
+  })
+})
+
 describe('Ship’s relay keeps every answer', () => {
   it('an answer to a POST /query is in the copy afterwards, under the filters that were sent', async () => {
     resetDeviceCopyForTest(memorySnapshotStorage())
@@ -194,5 +260,36 @@ describe('Ship’s relay keeps every answer', () => {
     const read = readFromCopy([filter])
     await wait(0)
     expect(await read).toEqual([issue])
+  })
+
+  /** Ship's relay keeping answers and whole lists in the copy, as `store.ts` wires it. */
+  function keepingRelay() {
+    resetDeviceCopyForTest(memorySnapshotStorage())
+    openDeviceCopy(RELAY, ME)
+    const relay = new ListReadRelay(RELAY, secretKeySigner('11'.repeat(32), 'local'), {
+      fetch: async () => ({ status: 200, text: async () => JSON.stringify([issue]) }),
+    })
+    relay.onAnswer = keepRelayAnswer
+    relay.onWhole = keepWholeList
+    return relay
+  }
+  const list = { kinds: [30851], authors: [ME], fields: 'newest' }
+
+  it('a list read paged to its end answers the same list read from the copy on the next open', async () => {
+    const relay = keepingRelay()
+    expect(await relay.queryAll([list])).toEqual([issue])
+    await saved()
+    const read = readFromCopy([list])
+    await wait(0)
+    expect(await read).toEqual([issue])
+  })
+
+  it('a list paged to its end from an `until` is only its older part, and leaves the whole list to the relay', async () => {
+    const relay = keepingRelay()
+    expect(await relay.queryAll([{ ...list, until: issue.created_at + 60 }])).toEqual([issue])
+    await saved()
+    const read = readFromCopy([list])
+    await wait(0)
+    expect(await read).toBeNull()
   })
 })

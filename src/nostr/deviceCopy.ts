@@ -18,6 +18,7 @@
  */
 import {
   answerFromCopy,
+  byRelayOrder,
   createEventSnapshot,
   indexedDbSnapshotStorage,
   memorySnapshotStorage,
@@ -79,6 +80,55 @@ function rememberOwner(scope: string): void {
   }
 }
 
+/** The stored copy of the person this device last kept one for, read while the page is still booting (SPD-5). */
+let early: { scope: string; read: ReturnType<SnapshotStorage['load']> } | undefined
+
+/**
+ * Start reading the stored copy at once, before sign-in has settled and the app's code has loaded: the person this
+ * device last kept a copy for is very likely the one opening Ship again. Their copy is used only when the copy then
+ * opened is theirs ({@link openDeviceCopy}); anyone else's is never handed to the page.
+ */
+export function readCopyEarly(): void {
+  const owner = ownerOnDevice()
+  if (!owner || owner === CLEARING || early) return
+  // What index.html's script started reading, before any of the app's code had loaded.
+  const page = (globalThis as { __shipCopyEarly?: { scope: string; read: Promise<RawStored> } }).__shipCopyEarly
+  const read = page?.scope === owner ? page.read.then(storedFrom).catch(() => deviceStorage().load(owner)) : deviceStorage().load(owner)
+  read.then(() => performance.mark('ship-copy-early-read'), () => undefined)
+  // Held here only, where `openDeviceCopy` and a wipe let go of it; never left on the page.
+  delete (globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly
+  early = { scope: owner, read }
+}
+
+/** Let go of what the page read early (SPD-5): taken up by the copy opened, turned down, or wiped. */
+function forgetEarly(): void {
+  early = undefined
+  delete (globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly
+}
+
+/** What index.html's script read: the storage's rows as they are kept. */
+interface RawStored {
+  signOuts?: { epoch: number }
+  meta?: { version: number; filters: string[]; whole?: string[]; lists?: Record<string, string[]> }
+  rows?: { event: SignedEvent; seenAt: number; plaintext?: string }[]
+}
+
+/** As the storage's own `load` answers it. */
+function storedFrom(raw: RawStored): Awaited<ReturnType<SnapshotStorage['load']>> {
+  const epoch = raw.signOuts?.epoch ?? 0
+  if (!raw.meta || !raw.rows) return { epoch, record: null }
+  return {
+    epoch,
+    record: {
+      version: raw.meta.version,
+      filters: raw.meta.filters,
+      whole: raw.meta.whole ?? [],
+      lists: raw.meta.lists ?? {},
+      events: raw.rows.map(({ event, plaintext, seenAt }) => ({ event, seenAt, ...(plaintext !== undefined ? { plaintext } : {}) })),
+    },
+  }
+}
+
 /**
  * Keep a copy for this person on this relay, from now on. Another person's
  * copy on this device — they signed out somewhere other than Ship's menu, or
@@ -104,12 +154,18 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
       () => undefined,
     )
   }
+  // Read early for this same owner, nothing wiped since: that read is this load (`readCopyEarly`).
+  const before = early?.scope === scope && ownerOnDevice() === scope ? early.read : undefined
+  forgetEarly()
   const held: SnapshotStorage = {
-    load: (s) => wiped.then(() => base.load(s)),
+    load: (s) => (before && s === scope ? before : wiped.then(() => base.load(s))),
     save: (s, change) => base.save(s, change),
     clear: () => base.clear(),
   }
   current = { scope, snapshot: createEventSnapshot({ storage: held, scope, version: DEVICE_COPY_VERSION }) }
+  // For the speed kit: when the stored copy has been read into the page (SPD-5).
+  performance.mark('ship-copy-open')
+  void current.snapshot.ready.then(() => performance.mark('ship-copy-loaded'))
 }
 
 function settled<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -124,11 +180,33 @@ export async function readFromCopy(filters: Record<string, unknown>[]): Promise<
   const snapshot = current?.snapshot
   if (!snapshot || leaving) return null
   await settled(snapshot.ready, READY_WAIT_MS)
-  return current?.snapshot === snapshot && !leaving ? answerFromCopy(snapshot, filters) : null
+  return current?.snapshot === snapshot && !leaving ? answerWithOpens(snapshot, filters) : null
+}
+
+/**
+ * `answerFromCopy`, and an open read (a list read with `text`, §6.13) answered by its last answer as a list read is.
+ * The shared copy never answers one: Peek writes on the text it opens. Ship draws a project or an issue opened from
+ * the copy with its text read-only until the relay has answered (SPD-5), so its last answer is what it draws.
+ */
+function answerWithOpens(snapshot: EventSnapshot, filters: Record<string, unknown>[]): SignedEvent[] | null {
+  const opens = filters.filter((filter) => filter.fields !== undefined && filter.text === true)
+  if (!opens.length) return answerFromCopy(snapshot, filters)
+  const rest = filters.filter((filter) => !opens.includes(filter))
+  const answered = rest.length ? answerFromCopy(snapshot, rest) : []
+  if (!answered) return null
+  const events = new Map(answered.map((event) => [event.id, event]))
+  for (const open of opens) {
+    const held = snapshot.held(open)
+    if (!held) return null
+    for (const event of held) events.set(event.id, event)
+  }
+  return [...events.values()].sort(byRelayOrder)
 }
 
 /** Relay answers waiting to be kept: taken in when the tab is idle, never in front of a click. */
 const toKeep: { snapshot: EventSnapshot; filters: Record<string, unknown>[]; events: SignedEvent[] }[] = []
+/** Whole lists waiting to be kept (`keepWholeList`), each after the pages it is made of. */
+const toKeepWhole: { snapshot: EventSnapshot; filter: Record<string, unknown>; events: SignedEvent[] }[] = []
 let keeping = false
 
 function keepWhenIdle(): void {
@@ -142,7 +220,11 @@ function keepWhenIdle(): void {
       const { snapshot, filters, events } = toKeep.shift()!
       if (snapshot === current?.snapshot && !leaving) snapshot.absorb(filters, events)
     }
-    if (toKeep.length) keepWhenIdle()
+    while (!toKeep.length && toKeepWhole.length && performance.now() - started < 12) {
+      const { snapshot, filter, events } = toKeepWhole.shift()!
+      if (snapshot === current?.snapshot && !leaving) snapshot.keepWholeList(filter, events)
+    }
+    if (toKeep.length || toKeepWhole.length) keepWhenIdle()
   }
   if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 2_000 })
   else setTimeout(run, 50)
@@ -155,12 +237,24 @@ export function keepRelayAnswer(filters: Record<string, unknown>[], events: Sign
   keepWhenIdle()
 }
 
+/** A list read paged to its end (`Store.listEvery`): the copy then answers it whole, as the copy pass asks it (SPD-5). */
+export function keepWholeList(filter: Record<string, unknown>, events: SignedEvent[]): void {
+  const snapshot = current?.snapshot
+  if (!snapshot || leaving) return
+  // After the pages it is made of, which wait for an idle moment too.
+  toKeepWhole.push({ snapshot, filter, events })
+  keepWhenIdle()
+}
+
 /** The sign-in ended (signed out here or in another tab, refused, or never there): every copy on this device goes. Never throws; waits at most `ms`. */
 export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   leaving = true
   current?.snapshot.discard()
   current = undefined
   toKeep.length = 0
+  toKeepWhole.length = 0
+  // What the page read early goes with it: never kept in the page past the wipe of the copy it came from.
+  forgetEarly()
   // If the clear below does not finish before the page leaves, the next copy opened wipes first.
   rememberOwner(SIGNED_OUT)
   await settled(
@@ -187,6 +281,8 @@ export function resetDeviceCopyForTest(next?: SnapshotStorage): void {
   current?.snapshot.close()
   current = undefined
   toKeep.length = 0
+  toKeepWhole.length = 0
+  early = undefined
   leaving = false
   storage = next
 }

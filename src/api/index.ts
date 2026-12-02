@@ -96,7 +96,8 @@ export {
   type WriteResult,
 } from './writes'
 export { clockProblem } from './clock'
-import { signer, store } from './store'
+import { copyStore, signer, store } from './store'
+import { NotInCopy } from '../nostr/copyRelay'
 import { firstLoad, loadQuery } from './foreign'
 import { openFile } from '@estiva-app/interop'
 import { HIGHLIGHT_KIND } from './useJournal'
@@ -111,6 +112,39 @@ import type { Imeta, SignedEvent } from '@estiva-app/protocol'
  */
 export function loadAllEvents(threads: (folder: string) => boolean): Promise<WorkspaceEvents> {
   return store.loadAllEvents(firstLoad('workspace'), threads)
+}
+
+/** Whether this tab keeps a copy on the device (SPD-5): signed in with Estiva ID. Without one, the relay is asked at once. */
+export const keepsCopy: boolean = signer.kind === 'estiva-id'
+
+/**
+ * The workspace as the copy on the device last saw it, with the opened project or issue's own reads (SPD-5), or
+ * `null` when the copy cannot answer every read the screen needs: then nothing is drawn from it.
+ */
+export async function loadFromCopy(opened: { kind: 'project' | 'issue'; d: string } | undefined, threads: (folder: string) => boolean): Promise<WorkspaceEvents | null> {
+  if (!copyStore) return null
+  performance.mark('ship-copy-read')
+  try {
+    if (opened) await copyStore.loadOpened(opened)
+    performance.mark('ship-copy-opened')
+    const whole = await copyStore.loadAllEvents(undefined, threads)
+    performance.mark('ship-copy-ready')
+    return whole
+  } catch (reason) {
+    if (reason instanceof NotInCopy) return null
+    throw reason
+  }
+}
+
+/** `previous` with the conversations a screen draws, from the copy on the device, or `null` when it does not hold them (SPD-5). */
+export async function readThreadsFromCopy(previous: WorkspaceEvents, wanted: ThreadsWanted): Promise<WorkspaceEvents | null> {
+  if (!copyStore) return null
+  try {
+    return await copyStore.readThreads(previous, wanted)
+  } catch (reason) {
+    if (reason instanceof NotInCopy) return null
+    throw reason
+  }
 }
 
 /** `previous` with the conversations a screen draws — APP-5, see `Store.readThreads`. */
@@ -189,6 +223,17 @@ export async function threadsOn(threads: readonly ThreadToRead[]): Promise<{
 /** kind:0 profiles for a set of pubkeys — names and faces, never keys. */
 export function profiles(pubkeys: string[]): Promise<Directory> {
   return store.profiles(pubkeys)
+}
+
+/** The names and pictures the copy on the device holds for `pubkeys`, or `null` when it cannot say (SPD-5). */
+export async function profilesFromCopy(pubkeys: string[]): Promise<Directory | null> {
+  if (!copyStore) return null
+  try {
+    return await copyStore.profiles(pubkeys)
+  } catch (reason) {
+    if (reason instanceof NotInCopy) return null
+    throw reason
+  }
 }
 
 /** The viewer's own key — what "assigned to me" and "you" mean. */

@@ -22,7 +22,7 @@ import type { LiveHeaderProps } from './LiveHeader'
 */
 
 /** The title and the summary under it, 4px apart (the short-summary prototype's ShipFilePage). */
-export function TitleEditing({ title, titlePlaceholder, onRename, summary, onSummarize, readOnly = false, body }: LiveHeaderProps & { body: Editor | null }) {
+export function TitleEditing({ title, titlePlaceholder, onRename, summary, onSummarize, readOnly = false, textPending = false, body }: LiveHeaderProps & { body: Editor | null }) {
   const summaryEditor = useRef<InlineTextHandle>(null)
   const toDescription = () => {
     if (!body) return
@@ -34,7 +34,8 @@ export function TitleEditing({ title, titlePlaceholder, onRename, summary, onSum
     const caret = TextSelection.findFrom(body.state.doc.resolve(0), 1, true)
     if (caret) body.view.dispatch(body.state.tr.setSelection(caret))
   }
-  if (readOnly) {
+  // Its text not current yet (the page drawn from the copy, SPD-5): a rename would be written over one made meanwhile.
+  if (readOnly || textPending) {
     return (
       <div className="flex flex-col gap-1">
         <ReadingTitle title={title} placeholder={titlePlaceholder} />

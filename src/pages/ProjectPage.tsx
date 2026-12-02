@@ -9,7 +9,8 @@ import { MAX_LINKS_PER_MESSAGE } from '@/lib/linksNamingCards'
 import type { AttachmentIndex, EditIndex } from '@/api'
 import { signedIn } from '@/auth/estivaId'
 import { useReopenHeld } from '@/auth/heldTyping'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { DrawnFromCopy, useHeldPick } from './useHeldPick'
 import { useUnfinished } from './creating'
 import { useFormHere } from '@/launcher/forms'
 import {
@@ -592,6 +593,24 @@ export function ProjectPage({
   refresh: (folders?: string[]) => Promise<void>
 }) {
   const project = state.projects.find((candidate) => candidate.id === d)
+  // A status or assignee picked while the page is drawn from the copy waits for the relay's read (SPD-5).
+  const fromCopy = useContext(DrawnFromCopy)
+  const picks = useHeldPick(
+    fromCopy,
+    (field) => (field === 'status' ? projectStatus(project?.status ?? '').value : (project?.lead ?? '')),
+    (field, value) => (field === 'status' ? projectStatus(value).label : value ? directory.nameOf(value) : 'Unassigned'),
+    (field, value) => {
+      if (!project) return
+      const note = field === 'status' ? `Status → ${value}` : value ? 'Assign project' : 'Unassign project'
+      void act(note, () => setProjectField(project, field as 'status' | 'lead', value, note), say, refresh)
+    },
+    () => {
+      if (!project) return undefined
+      if (project.deleted) return 'deleted meanwhile.'
+      const reason = lockedReason(archives.ofProject(project.addr))
+      return reason ? `archived meanwhile. ${reason}.` : undefined
+    },
+  )
   const [dialog, setDialog] = useState<'issue' | 'delete' | 'move' | 'archive' | null>(null)
   const unfinished = useUnfinished('Issue')
   const newIssueHold = project && `new-issue:${project.addr}`
@@ -814,7 +833,8 @@ export function ProjectPage({
     })
   // Where projects are read by their fields (ALO-5): saves merge, and the text waits until it is read.
   const byFields = state.texts !== undefined
-  const textPending = byFields && !state.texts!.includes(project.addr)
+  // Drawn from the copy, the copy's text shows and waits for the relay's before it can be edited (SPD-5).
+  const textPending = fromCopy || (byFields && !state.texts!.includes(project.addr))
   const deleted = project.deleted
   // Where the load already holds every change (no fields read), History needs no read of its own and stays open.
   const historyFold = byFields
@@ -1049,14 +1069,15 @@ export function ProjectPage({
         }}
         fields={{
           // An older writer's `active` or `done` reads as the status it meant, as on Projects (SHIPS-7).
-          status: projectStatus(project.status).value,
+          status: picks.valueOf('status', projectStatus(project.status).value),
           // Each with its colour, so the picker draws the status's shape (ONE-6, step 4b).
-          statuses: unlistedFirst(projectStatus(project.status).value, PROJECT_STATUSES),
-          onStatusChange: (value) => void set('status', value, `Status → ${value}`),
-          lead: project.lead ?? '',
+          statuses: unlistedFirst(picks.valueOf('status', projectStatus(project.status).value), PROJECT_STATUSES),
+          onStatusChange: (value) => picks.pick('status', value, projectStatus(project.status).value),
+          lead: picks.valueOf('lead', project.lead ?? ''),
           people,
           // PEEK-22 calls this "assignee"; the spec's tag is `lead`. Same field.
-          onLeadChange: (value) => void set('lead', value, value ? 'Assign project' : 'Unassign project'),
+          onLeadChange: (value) => picks.pick('lead', value, project.lead ?? ''),
+          note: picks.note,
           done: progress.done,
           total: progress.total,
         }}

@@ -8,6 +8,49 @@
     <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ship</title>
+    <script>
+      /* SPD-5: the copy on the device is read from here, while the app's code is still loading; it is most of a
+         reopen's wait. Taken up by readCopyEarly (src/nostr/deviceCopy.ts) only for the person it belongs to. */
+      ;(function () {
+        try {
+          var owner = localStorage.getItem('ship-device-copy-owner')
+          if (!owner || owner === 'clearing' || !window.indexedDB) return
+          performance.mark('ship-copy-early')
+          var read = new Promise(function (resolve, reject) {
+            var open = indexedDB.open('ship-device-copy', 1)
+            open.onupgradeneeded = function () {
+              open.transaction.abort()
+            }
+            open.onerror = function () {
+              reject(open.error)
+            }
+            open.onsuccess = function () {
+              var db = open.result
+              var out = {}
+              var tx = db.transaction(['events', 'meta'], 'readonly')
+              var take = function (key) {
+                return function (event) {
+                  out[key] = event.target.result
+                }
+              }
+              tx.objectStore('meta').get('\u0000sign-outs').onsuccess = take('signOuts')
+              tx.objectStore('meta').get(owner).onsuccess = take('meta')
+              tx.objectStore('events').index('scope').getAll(owner).onsuccess = take('rows')
+              tx.oncomplete = function () {
+                db.close()
+                resolve(out)
+              }
+              tx.onerror = tx.onabort = function () {
+                db.close()
+                reject(tx.error)
+              }
+            }
+          })
+          read.catch(function () {})
+          window.__shipCopyEarly = { scope: owner, read: read }
+        } catch (e) {}
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Directory, Profile } from '../nostr/profiles'
-import { profiles } from './index'
+import { profiles, profilesFromCopy } from './index'
 import { short } from './people'
 
 /** What a component needs to draw a person: a name and a face, never a key. */
@@ -55,8 +55,23 @@ export function useDirectory(pubkeys: string[], navKey: string): DirectoryView {
     const ask = refresh ? keys : keys.filter((pubkey) => !known.current.has(pubkey))
     if (!ask.length) return
     let cancelled = false
+    let answered = false
+    const learn = (learnt: Directory) => {
+      const next = new Map(known.current)
+      for (const [pubkey, profile] of learnt) next.set(pubkey, profile)
+      known.current = next
+      setDirectory(next)
+    }
+    // The names the copy on the device holds, until the relay's answer lands (SPD-5).
+    void profilesFromCopy(ask).then(
+      (learnt) => {
+        if (learnt && !answered && !cancelled && mounted.current) learn(learnt)
+      },
+      () => undefined,
+    )
     profiles(ask)
       .then((learnt) => {
+        answered = true
         if (cancelled || !mounted.current) return
         const next = new Map(known.current)
         for (const [pubkey, profile] of learnt) next.set(pubkey, profile)
