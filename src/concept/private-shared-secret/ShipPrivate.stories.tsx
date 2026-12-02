@@ -18,14 +18,15 @@ import { AudienceChip, PublishDialog, type Audience } from './privacy'
 /*
   Private, Shared, Secret in Ship, drawn on Ship as it ships (origin/main 3ee8eb5): the frame is the app's AppShell
   and ShipSidebar, the pages its own ProjectView and TeamView, fed fixtures. What the brainstorm changes:
-  - the sidebar's Mine section (Only me, and a group shared with Ravi) above Teams, and each team's lock or eye;
+  - the sidebar's Mine section (your projects, and a group shared with Ravi) above Teams, and each team's lock or eye;
   - a project's chip says who reads it, in the team chip's place;
   - Publish on a private project, the one way it reaches a team;
   - a private team seen from outside: its name and its front, and Ask to join;
   - a secret team, seen from inside only.
 */
 
-const ONLY_ME: SidebarFolder = { id: 'only-me', name: 'Only me', access: 'only-me' }
+// Mine is Only me (Miky, 2 December): its first row is your projects (Ship already has a Projects row), and the word Only me goes.
+const ONLY_ME: SidebarFolder = { id: 'only-me', name: 'Your projects', access: 'only-me' }
 const WITH_RAVI: SidebarFolder = { id: 'with-ravi', name: 'You, Ravi', access: 'shared' }
 const PRODUCT: SidebarFolder = { id: 'product', name: 'Product' }
 const LEADERSHIP: SidebarFolder = { id: 'leadership', name: 'Leadership', access: 'secret' }
@@ -75,7 +76,7 @@ const PLAN = ISSUES.slice(0, 4).map((issue, i) => ({
   conversations: 0,
 }))
 
-/** A private project, Only me, with Publish; publishing moves it into the team, keeping its link and history. */
+/** A private project, Only me, with Publish; publishing moves it into the team, keeping its link; the team reads its history from there on. */
 function PrivateProject({ start }: { start: Audience }) {
   const [audience, setAudience] = useState<Audience>(start)
   const [publishing, setPublishing] = useState(false)
