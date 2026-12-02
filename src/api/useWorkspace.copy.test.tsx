@@ -17,6 +17,8 @@ vi.mock('./index', () => ({
   readThreads: vi.fn(),
   holdsThreads: () => true,
   foldWorkspace: (read: unknown) => read,
+  rememberScreen: () => undefined,
+  screenAt: () => undefined,
 }))
 vi.mock('./liveWorkspace', () => ({ useLiveWorkspace: () => ({ relayState: 'live', live: true }) }))
 
