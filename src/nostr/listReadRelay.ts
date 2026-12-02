@@ -43,13 +43,28 @@ export class ListReadRelay extends Relay {
     return answer
   }
 
+  /**
+   * A list read (`fields`) this tab read to its end through `queryAll`, every page's answer together (SPD-5). Only a
+   * reader that paged to the end knows the list is whole: the relay leaves deleted files out of a page, so a page
+   * short of its limit may still have more after it. `queryAll` pages until a page comes back empty, and throws
+   * rather than return part of a list.
+   */
+  onWhole?: (filter: Record<string, unknown>, events: SignedEvent[]) => void
+
+  /** `super.queryAll`, and each list read in it said to be whole once every page has come. */
+  private async pagedToTheEnd(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
+    const events = await super.queryAll(filters, options)
+    for (const filter of filters) if (filter.fields === 'newest' && filter.until === undefined) this.onWhole?.(filter, events)
+    return events
+  }
+
   override async queryAll(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
     const lists = filters.filter(isWholeListRead)
-    if (!lists.length) return super.queryAll(filters, options)
+    if (!lists.length) return this.pagedToTheEnd(filters, options)
     const rest = filters.filter((filter) => !isWholeListRead(filter))
     const reads: Promise<SignedEvent[]>[] = []
     for (let at = 0; at < lists.length; at += MAX_FILTERS_PER_QUERY) reads.push(this.query(lists.slice(at, at + MAX_FILTERS_PER_QUERY)))
-    if (rest.length) reads.push(super.queryAll(rest, options))
+    if (rest.length) reads.push(this.pagedToTheEnd(rest, options))
     const seen = new Set<string>()
     return (await Promise.all(reads)).flat().filter((event) => !seen.has(event.id) && !!seen.add(event.id))
   }

@@ -113,6 +113,8 @@ export const relay = answering(new ListReadRelay(RELAY_URL, hearingSigner(signer
 if (signer.kind === 'estiva-id') {
   openDeviceCopy(RELAY_URL, signer.pubkey)
   relay.onAnswer = keepRelayAnswer
+  // A list read to its end is kept whole, so the copy can draw it on the next open (SPD-5).
+  relay.onWhole = keepWholeList
 }
 const wipeIfEnded = () => {
   if (sessionEnded()) void clearDeviceCopy()

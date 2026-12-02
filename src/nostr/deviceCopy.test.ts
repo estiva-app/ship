@@ -11,6 +11,7 @@ import {
   clearDeviceCopy,
   followWipeElsewhere,
   keepRelayAnswer,
+  keepWholeList,
   openDeviceCopy,
   readCopyEarly,
   readFromCopy,
@@ -243,5 +244,36 @@ describe('Ship’s relay keeps every answer', () => {
     const read = readFromCopy([filter])
     await wait(0)
     expect(await read).toEqual([issue])
+  })
+
+  /** Ship's relay keeping answers and whole lists in the copy, as `store.ts` wires it. */
+  function keepingRelay() {
+    resetDeviceCopyForTest(memorySnapshotStorage())
+    openDeviceCopy(RELAY, ME)
+    const relay = new ListReadRelay(RELAY, secretKeySigner('11'.repeat(32), 'local'), {
+      fetch: async () => ({ status: 200, text: async () => JSON.stringify([issue]) }),
+    })
+    relay.onAnswer = keepRelayAnswer
+    relay.onWhole = keepWholeList
+    return relay
+  }
+  const list = { kinds: [30851], authors: [ME], fields: 'newest' }
+
+  it('a list read paged to its end answers the same list read from the copy on the next open', async () => {
+    const relay = keepingRelay()
+    expect(await relay.queryAll([list])).toEqual([issue])
+    await saved()
+    const read = readFromCopy([list])
+    await wait(0)
+    expect(await read).toEqual([issue])
+  })
+
+  it('a list paged to its end from an `until` is only its older part, and leaves the whole list to the relay', async () => {
+    const relay = keepingRelay()
+    expect(await relay.queryAll([{ ...list, until: issue.created_at + 60 }])).toEqual([issue])
+    await saved()
+    const read = readFromCopy([list])
+    await wait(0)
+    expect(await read).toBeNull()
   })
 })
