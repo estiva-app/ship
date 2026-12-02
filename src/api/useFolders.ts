@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { createRetryingRead } from '@estiva-app/platform'
-import { firstLoad, readFolders } from './foreign'
+import { firstLoad, fromCopy, readFolders } from './foreign'
+import { copyFirst, useCopyFirst } from './copyFirst'
 import type { FolderSummary } from './foreign'
 import type { QueryFn } from '@estiva-app/interop'
 
@@ -78,12 +79,17 @@ export async function foldersNow(): Promise<FolderSummary[]> {
   throw error ?? new Error('The teams could not be read.')
 }
 
+/** The teams as the copy on the device last saw them, drawn until the relay's listing lands (SPD-5). */
+const listedFromCopy = copyFirst(() => readFolders(fromCopy.queryAll))
+
 export function useFolders(): FolderSummary[] | undefined {
   const snapshot = useSyncExternalStore(listing.subscribe, listing.snapshot)
+  const copied = useCopyFirst(listedFromCopy)
   useEffect(() => {
     // The first attempt shares the page's first load with the workspace read; a retry reads afresh.
     void listing.ensure(() => readFolders(firstLoad('listing')))
   }, [])
   if (snapshot.value) return snapshot.value
+  if (copied) return copied
   return snapshot.error !== undefined && !snapshot.retrying ? [] : undefined
 }

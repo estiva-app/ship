@@ -507,6 +507,11 @@ export class Store {
      * unknown — see `RELAY_DRIFT_SECS`.
      */
     private readonly clockSkewMs: () => Promise<number | null> = () => Promise.resolve(null),
+    /**
+     * Where a whole list of files goes (SPD-5). `whole` is told each list `listEvery` paged to its end, so the copy on
+     * the device holds it as one; `inOne` reads each list as one answer, never paged — the copy, which holds it so.
+     */
+    private readonly lists: { whole?: (filter: Record<string, unknown>, events: SignedEvent[]) => void; inOne?: boolean } = {},
   ) {}
 
   /** Projects opened on this page: each whole load reads its current text too, which a list never carries (§6.13). */
@@ -556,7 +561,7 @@ export class Store {
       listedAlready ??
         (scope === 'these'
           ? Promise.all(chunk(ds, ISSUES_PER_FILTER).map((part) => listFiles(read, { kinds: [kind], '#d': part }))).then((parts) => parts.flat())
-          : listFiles(read, { kinds: [kind] })),
+          : this.listWhole(read, kind)),
       Promise.all(asked.map(open)),
     ])
     const held = new Set([...listed, ...opens.flatMap((file) => (file ? [file] : []))].map((file) => file.address))
@@ -610,8 +615,16 @@ export class Store {
    * them, so this pages on the first records' times, not on the answer's
    * length, which the changes make longer than any page.
    */
+  private async listWhole(read: QueryFn, kind: number): Promise<FileFields[]> {
+    const files = await listFiles(read, { kinds: [kind] })
+    // Short of a page, the one answer is the whole list, and the copy keeps it so (SPD-5); a full page waits for the relay.
+    if (!this.lists.inOne && files.length < RELAY_PAGE_CEILING) this.lists.whole?.({ kinds: [kind], fields: 'newest' }, files.flatMap((file) => file.events))
+    return files
+  }
+
   private async listEvery(kind: number): Promise<FileFields[]> {
     const query: QueryFn = this.read
+    if (this.lists.inOne) return listFiles(query, { kinds: [kind] })
     const files: FileFields[] = []
     const seen = new Set<string>()
     let until: number | undefined
@@ -637,6 +650,8 @@ export class Store {
       }
       until = oldest
     }
+    // Walked to its end: the pages together are the whole list, which one page of them may never say (SPD-5).
+    this.lists.whole?.({ kinds: [kind], fields: 'newest' }, files.flatMap((file) => file.events))
     return files
   }
 

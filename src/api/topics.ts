@@ -7,6 +7,7 @@ import { foldersNow, heldFolders } from './useFolders'
 import { useLandedReadState } from './readStateSync'
 import { readMuted } from './useFeedJudges'
 import { nip44 } from './nip44'
+import { copyFirst, useCopyFirst } from './copyFirst'
 import { relay, signer, times } from './store'
 import { isRateLimited } from '@/lib/relayBudget'
 import { readPastLimit } from './waitedRead'
@@ -108,10 +109,11 @@ export function useTopics(on = true): TopicsState {
       live = false
     }
   }, [on])
+  const copied = useCopyFirst(topicsFromCopy, on)
   // Off, it reads nothing but still hands over what the tab holds.
   if (!on) return snapshot.value
-  // A read waiting out the relay is still on its way, not failed.
-  return snapshot.value ?? (settled && snapshot.error !== undefined && !snapshot.retrying ? 'failed' : undefined)
+  // A read waiting out the relay is still on its way, not failed; the copy's answer is drawn meanwhile (SPD-5).
+  return snapshot.value ?? copied ?? (settled && snapshot.error !== undefined && !snapshot.retrying ? 'failed' : undefined)
 }
 
 /**
@@ -136,6 +138,14 @@ const readYours = async () => {
   return read
 }
 
+/** Every topic, and only yours, as the copy on the device last saw them: drawn until the relay's read lands (SPD-5). */
+const topicsFromCopy = copyFirst(() => readAllTopics('copy'))
+const yoursFromCopy = copyFirst(async () => {
+  const read = await readSidebarTopics((ciphertext) => nip44.decrypt(ciphertext), 'copy')
+  knowSpacesAmong(read.topics)
+  return read
+})
+
 /** The lean read of your topics, while `on`: `undefined` while the first one is out, `failed` when it did not land. Off, what the tab holds, read nothing. */
 export function useYourTopics(on: boolean): { read: YourTopicsRead | 'failed' | undefined; retry: () => void } {
   const snapshot = useSyncExternalStore(yourRead.subscribe, yourRead.snapshot)
@@ -159,9 +169,10 @@ export function useYourTopics(on: boolean): { read: YourTopicsRead | 'failed' | 
       document.removeEventListener('visibilitychange', onReturn)
     }
   }, [on])
+  const copied = useCopyFirst(yoursFromCopy, on)
   // Off, it reads nothing but still hands over what the tab holds.
-  // A read waiting out the relay is still on its way, not failed.
-  const read = !on ? snapshot.value : (snapshot.value ?? (settled && snapshot.error !== undefined && !snapshot.retrying ? ('failed' as const) : undefined))
+  // A read waiting out the relay is still on its way, not failed; the copy's answer is drawn meanwhile (SPD-5).
+  const read = !on ? snapshot.value : (snapshot.value ?? copied ?? (settled && snapshot.error !== undefined && !snapshot.retrying ? ('failed' as const) : undefined))
   return { read, retry: () => void yourRead.reload(readYours) }
 }
 

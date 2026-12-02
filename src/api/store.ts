@@ -4,11 +4,12 @@ import { isRateLimited, noteRateLimited } from '@/lib/relayBudget'
 import { estivaIdSigner, localSigner, type Signer } from '../nostr/signer'
 import { Store } from '../nostr/store'
 import { ListReadRelay } from '../nostr/listReadRelay'
+import { copyRelay } from '../nostr/copyRelay'
 import { readFileReads } from './fileReads'
 import { ID_CONFIG, RELAY_URL } from '../config'
 import { relayClockSkew } from './clock'
 import { heldBearer, heldToken, renew, sessionEnded, subscribeSessionEnded } from '../auth/estivaId'
-import { clearDeviceCopy, keepRelayAnswer, openDeviceCopy } from '../nostr/deviceCopy'
+import { clearDeviceCopy, keepRelayAnswer, keepWholeList, openDeviceCopy } from '../nostr/deviceCopy'
 import { heardRefusal } from '../lib/failureReports'
 import { heardFromRelay, hearingSigner } from '../lib/heardFailures'
 import { answerWithin } from './answerWithin'
@@ -134,4 +135,11 @@ export const searchedTypes = async (): Promise<readonly string[]> => (await file
  */
 export const times: TimesFn = (filters) => relay.queryTimes(filters as never)
 
-export const store = new Store(relay, signer, relayClockSkew)
+// Each list walked to its end is kept whole in the copy, as the copy pass below asks it (SPD-5).
+export const store = new Store(relay, signer, relayClockSkew, { whole: signer.kind === 'estiva-id' ? keepWholeList : undefined })
+
+/**
+ * The same reads, answered only from the copy on the device (SPD-5): what a screen draws before the relay has
+ * answered. `null` for the anonymous key, which keeps nothing.
+ */
+export const copyStore = signer.kind === 'estiva-id' ? new Store(copyRelay(), signer, relayClockSkew, { inOne: true }) : null

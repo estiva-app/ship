@@ -110,6 +110,9 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
     clear: () => base.clear(),
   }
   current = { scope, snapshot: createEventSnapshot({ storage: held, scope, version: DEVICE_COPY_VERSION }) }
+  // For the speed kit: when the stored copy has been read into the page (SPD-5).
+  performance.mark('ship-copy-open')
+  void current.snapshot.ready.then(() => performance.mark('ship-copy-loaded'))
 }
 
 function settled<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -129,6 +132,8 @@ export async function readFromCopy(filters: Record<string, unknown>[]): Promise<
 
 /** Relay answers waiting to be kept: taken in when the tab is idle, never in front of a click. */
 const toKeep: { snapshot: EventSnapshot; filters: Record<string, unknown>[]; events: SignedEvent[] }[] = []
+/** Whole lists waiting to be kept (`keepWholeList`), each after the pages it is made of. */
+const toKeepWhole: { snapshot: EventSnapshot; filter: Record<string, unknown>; events: SignedEvent[] }[] = []
 let keeping = false
 
 function keepWhenIdle(): void {
@@ -142,7 +147,11 @@ function keepWhenIdle(): void {
       const { snapshot, filters, events } = toKeep.shift()!
       if (snapshot === current?.snapshot && !leaving) snapshot.absorb(filters, events)
     }
-    if (toKeep.length) keepWhenIdle()
+    while (!toKeep.length && toKeepWhole.length && performance.now() - started < 12) {
+      const { snapshot, filter, events } = toKeepWhole.shift()!
+      if (snapshot === current?.snapshot && !leaving) snapshot.keepWholeList(filter, events)
+    }
+    if (toKeep.length || toKeepWhole.length) keepWhenIdle()
   }
   if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 2_000 })
   else setTimeout(run, 50)
@@ -155,12 +164,22 @@ export function keepRelayAnswer(filters: Record<string, unknown>[], events: Sign
   keepWhenIdle()
 }
 
+/** A list read paged to its end (`Store.listEvery`): the copy then answers it whole, as the copy pass asks it (SPD-5). */
+export function keepWholeList(filter: Record<string, unknown>, events: SignedEvent[]): void {
+  const snapshot = current?.snapshot
+  if (!snapshot || leaving) return
+  // After the pages it is made of, which wait for an idle moment too.
+  toKeepWhole.push({ snapshot, filter, events })
+  keepWhenIdle()
+}
+
 /** The sign-in ended (signed out here or in another tab, refused, or never there): every copy on this device goes. Never throws; waits at most `ms`. */
 export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   leaving = true
   current?.snapshot.discard()
   current = undefined
   toKeep.length = 0
+  toKeepWhole.length = 0
   // If the clear below does not finish before the page leaves, the next copy opened wipes first.
   rememberOwner(SIGNED_OUT)
   await settled(
@@ -187,6 +206,7 @@ export function resetDeviceCopyForTest(next?: SnapshotStorage): void {
   current?.snapshot.close()
   current = undefined
   toKeep.length = 0
+  toKeepWhole.length = 0
   leaving = false
   storage = next
 }

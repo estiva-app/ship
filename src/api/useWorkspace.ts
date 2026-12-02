@@ -5,7 +5,7 @@ import { useRefresh } from '../lib/useRefresh'
 import { isRateLimited, isRelayBusy, pausedForMs, relayBudget } from '../lib/relayBudget'
 import { forgetClockSkew, readClockProblem } from './clock'
 import { useLiveWorkspace } from './liveWorkspace'
-import { foldWorkspace, holdsThreads, loadAllEvents, loadOpened, readThreads, reloadFolders, type ThreadsWanted } from './index'
+import { foldWorkspace, holdsThreads, loadAllEvents, loadFromCopy, loadOpened, readThreads, readThreadsFromCopy, reloadFolders, type ThreadsWanted } from './index'
 
 /** What the relay's "retry in Ns" can fall short of its window by: it rounds down to whole seconds. */
 const ROUNDED_DOWN_MS = 1_000
@@ -29,6 +29,12 @@ export interface Workspace {
    * nothing that judges the whole workspace (a ref claim) reads it.
    */
   partial: boolean
+  /**
+   * `state` is the whole workspace as the copy on the device last saw it (SPD-5), drawn on a new tab or a reload
+   * before the relay has answered. Unlike `partial` it is drawn whole, sidebar and lists included, with no mark;
+   * a change picked meanwhile waits until the relay's read has landed (`useHeldPick`).
+   */
+  fromCopy?: boolean
   /** The last read's failure, or `null`. A stale `state` is kept alongside it. */
   error: string | null
   /**
@@ -117,6 +123,9 @@ export function useWorkspace(opened?: Opened): Workspace {
   const first = useRef(opened)
   const [state, setState] = useState<WorkspaceState | null>(null)
   const [partial, setPartial] = useState(false)
+  const [fromCopy, setFromCopy] = useState(false)
+  /** What the copy drew, unfolded, until the relay's first whole read replaces it: the conversations a screen asks for meanwhile are added to it from the copy. */
+  const copied = useRef<WorkspaceEvents | null>(null)
   /** When the read on screen began (ms): the live watch needs nothing older (fadc320c). */
   const [readAt, setReadAt] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -154,10 +163,12 @@ export function useWorkspace(opened?: Opened): Workspace {
       .then((next) => {
         if (!mounted.current || ticket !== latest.current) return
         events.current = next
+        copied.current = null
         drawn.current = true
         setState(foldWorkspace(next))
         setReadAt(startedAt)
         setPartial(false)
+        setFromCopy(false)
         setError(null)
         setBehind(false)
         // Set right: the skew a write would reuse is the wrong one now.
@@ -236,6 +247,15 @@ export function useWorkspace(opened?: Opened): Workspace {
   const wantThreads = useCallback(
     (next: ThreadsWanted): void => {
       wanted.current = next
+      // Drawn from the copy: the screen's conversations come from the copy too, when it holds them (SPD-5).
+      const fromDevice = copied.current
+      if (fromDevice && !events.current && !holdsThreads(fromDevice, next)) {
+        void readThreadsFromCopy(fromDevice, next).then((more) => {
+          if (!more || !mounted.current || events.current || copied.current !== fromDevice) return
+          copied.current = more
+          setState(foldWorkspace(more))
+        })
+      }
       // Before the first whole read there is nothing to add to, and while one runs it brings them: a read
       // started here would throw that one away, and with it a Folder this reader has lost since.
       if (!events.current || inFlight.current || holdsThreads(events.current, next) || asking.current === next) return
@@ -323,7 +343,8 @@ export function useWorkspace(opened?: Opened): Workspace {
     const openedRead = (asked: Promise<WorkspaceEvents>): Promise<void> =>
       asked.then(
         (own) => {
-          if (!mounted.current || events.current) return
+          // Drawn whole from the copy already: one project's Folder would take the sidebar and lists back to placeholders.
+          if (!mounted.current || events.current || copied.current) return
           drawn.current = true
           setState(foldWorkspace(own))
           setPartial(true)
@@ -341,6 +362,21 @@ export function useWorkspace(opened?: Opened): Workspace {
        read then goes as before. So does a read that has not answered in
        OPENED_ALONE_MS: the relay's queries carry no timeout, and a stalled
        one would otherwise leave the sidebar and every list unread. */
+    /* The copy on the device first (SPD-5): the screen as the person left it, whole, while the relay is asked as
+       before. Only when the copy answers every read the screen needs; otherwise it waits for the relay, never
+       drawn half-filled. The relay's first whole read replaces it. */
+    void loadFromCopy(opened, () => false).then(
+      (own) => {
+        if (!own || !mounted.current || events.current) return
+        copied.current = own
+        drawn.current = true
+        setState(foldWorkspace(own))
+        setPartial(false)
+        setFromCopy(true)
+        performance.mark('ship-copy-drawn')
+      },
+      () => undefined,
+    )
     let alone: ReturnType<typeof setTimeout> | undefined
     if (opened) {
       const asked = loadOpened(opened)
@@ -399,6 +435,7 @@ export function useWorkspace(opened?: Opened): Workspace {
   return {
     state,
     partial,
+    fromCopy,
     error,
     clock,
     loading: state === null && !busy,
