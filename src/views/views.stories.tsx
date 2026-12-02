@@ -112,7 +112,7 @@ function ProjectsStory({ lists, firstLayout = 'table', folder, firstTab = 'activ
   const [layout, setLayout] = useState<ProjectsLayout>(firstLayout)
   return (
     <Shell current="projects">
-      <ProjectsView title={folder ? `${folder} · Projects` : 'Projects'} lists={lists} tab={tab} onTab={setTab} layout={layout} onLayout={setLayout} showFolder={!folder} onAddProject={fn()} {...(deleted ? { deleted } : {})} />
+      <ProjectsView title={folder ? `${folder} · Projects` : 'Projects'} {...(folder ? { team: { name: folder, href: '#/app/teams/hq' } } : {})} lists={lists} tab={tab} onTab={setTab} layout={layout} onLayout={setLayout} showFolder={!folder} onAddProject={fn()} {...(deleted ? { deleted } : {})} />
     </Shell>
   )
 }
@@ -122,7 +122,7 @@ export const Projects: Story = { render: () => <ProjectsStory lists={PROJECT_TAB
 /** The same list as cards. */
 export const ProjectsCards: Story = { render: () => <ProjectsStory lists={PROJECT_TABS} firstLayout="cards" /> }
 
-/** A Folder's Projects: its name before the title, no Folder column. */
+/** A team's Projects: "Projects" with the team's chip after it, no team column (Katerina, 2 December: B). */
 export const ProjectsInAFolder: Story = { render: () => <ProjectsStory lists={PROJECT_TABS} folder="Estiva HQ" /> }
 
 /** All: every status mixed, each project's team under its name. */
@@ -181,14 +181,27 @@ const TOPICS: Record<TopicsTab, TopicRowData[]> = {
   archived: [topicRow('launch', 'Launch week', 'Company', 9, 400, false, undefined, true)],
 }
 
-/** Explore initiatives, which the sidebar's Explore initiatives opens (TOPI-9): a search, All / Your initiatives / Other initiatives / Archived opening on yours, newest first; the kit's list table with team, members' faces, last active, and Join on one you are not in. */
+/** Explore initiatives, which the sidebar's Explore initiatives opens (TOPI-9): a search, All / Your initiatives / Other initiatives / Archived opening on All, as in every app (Miky, 10 November); the kit's list table with team, members' faces, last active, and Join on one you are not in. */
 export const Topics: Story = {
   name: 'Explore initiatives',
   render: () => {
-    const [tab, setTab] = useState<TopicsTab>('yours')
+    const [tab, setTab] = useState<TopicsTab>('all')
     return (
       <Shell current="topics">
         <TopicsView title="Explore initiatives" lists={TOPICS} tab={tab} onTab={setTab} onRetry={fn()} onJoin={fn()} faceOf={faceOf} />
+      </Shell>
+    )
+  },
+}
+
+/** A team's Initiatives: "Initiatives" with the team's chip after it (Katerina, 2 December: B). */
+export const TopicsInATeam: Story = {
+  name: 'A team’s initiatives',
+  render: () => {
+    const [tab, setTab] = useState<TopicsTab>('all')
+    return (
+      <Shell current="topics">
+        <TopicsView title="Estiva HQ · Initiatives" team={{ name: 'Estiva HQ', href: '#/app/teams/hq' }} lists={TOPICS} tab={tab} onTab={setTab} onRetry={fn()} onJoin={fn()} faceOf={faceOf} />
       </Shell>
     )
   },
@@ -214,12 +227,12 @@ export const TopicsNoMatch: Story = {
   ),
 }
 
-/** Explore initiatives while the read is out: skeleton rows in the list's place. */
+/** Explore initiatives while the read is out: its tabs and search already there, skeleton rows in the list's place. */
 export const TopicsLoading: Story = {
   name: 'Explore initiatives: loading',
   render: () => (
     <Shell current="topics">
-      <TopicsView title="Explore initiatives" lists="loading" tab="yours" onTab={fn()} onRetry={fn()} onJoin={fn()} />
+      <TopicsView title="Explore initiatives" lists="loading" tab="all" onTab={fn()} onRetry={fn()} onJoin={fn()} />
     </Shell>
   ),
 }
@@ -339,6 +352,19 @@ export const Issues: Story = {
     return (
       <Shell current="issues">
         <IssuesView issues={[...ISSUES, ...makeIssues(40)]} statuses={ISSUE_STATUSES} mine={new Set(['30851:a:1', '30851:a:4', '30851:a:7'])} scope={scope} onScope={setScope} hrefFor={hrefFor} onAddIssue={fn()} />
+      </Shell>
+    )
+  },
+}
+
+/** A team's Issues: "Issues" with the team's chip after it (Katerina, 2 December: B). */
+export const IssuesInATeam: Story = {
+  name: 'A team’s issues',
+  render: () => {
+    const [scope, setScope] = useState<IssuesScope>('mine')
+    return (
+      <Shell current="issues">
+        <IssuesView title="Estiva HQ · Issues" team={{ name: 'Estiva HQ', href: '#/app/teams/hq' }} issues={[...ISSUES, ...makeIssues(40)]} statuses={ISSUE_STATUSES} mine={new Set(['30851:a:1', '30851:a:4', '30851:a:7'])} scope={scope} onScope={setScope} hrefFor={hrefFor} onAddIssue={fn()} />
       </Shell>
     )
   },

@@ -9,11 +9,14 @@ import { topicAsDrawn } from '@/api/foreign'
 import { useTabTitle } from '@/lib/tabTitle'
 import { joinedToYours, topicsByTab, yourTopics, type TopicRowData, type TopicsTab } from '@/lib/topics'
 import { TopicsView } from '@/views/TopicsView'
+import { href } from '@/router'
 
 /**
  * Ship's Topics, which the sidebar's Explore topics opens (TOPI-9): every
  * topic you can open, from the one topics read Add to topic draws from,
- * opening on Your topics, newest first as the sidebar orders them. `folder`
+ * opening on All, as Peek's does: Miky decided All in every app (10 Nov, Peek
+ * #637; Katerina, 2 December: "if yes, we will do it"). Your topics are newest
+ * first, as the sidebar orders them. `folder`
  * keeps only the topics filed in that Folder (record
  * a-topic-lives-in-exactly-one-team).
  *
@@ -25,7 +28,7 @@ import { TopicsView } from '@/views/TopicsView'
  * (Miky, 10 Nov; it was "on the next open", 6 Nov).
  */
 export function TopicsPage({ folders, folder, say, directory }: { folders: FolderSummary[] | undefined; folder?: string; say: Say; directory?: Pick<DirectoryView, 'profileOf'> }) {
-  const [tab, setTab] = useState<TopicsTab>('yours')
+  const [tab, setTab] = useState<TopicsTab>('all')
   const [joining, setJoining] = useState<ReadonlySet<string>>(new Set())
   const [joined, setJoined] = useState<ReadonlySet<string>>(new Set())
   const read = useTopics()
@@ -93,6 +96,7 @@ export function TopicsPage({ folders, folder, say, directory }: { folders: Folde
   return (
     <TopicsView
       title={title}
+      {...(folder && folders && folderName ? { team: { name: folderName, href: href({ name: 'folder', id: folder }) } } : {})}
       lists={lists ?? (read === 'failed' ? 'failed' : 'loading')}
       tab={tab}
       onTab={setTab}

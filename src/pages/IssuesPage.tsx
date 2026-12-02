@@ -10,6 +10,7 @@ import { NewIssueDialog } from '@/components/NewIssueDialog'
 import { IssuesView, type IssuesScope } from '@/views/IssuesView'
 import type { Archives } from '@/lib/archive'
 import { href } from '../router'
+import { useTabTitle } from '@/lib/tabTitle'
 import { type Say } from './act'
 import { useReopenHeld } from '@/auth/heldTyping'
 import { useThreads } from '@/api/useThreads'
@@ -108,9 +109,14 @@ export function IssuesPage({ state, directory, teams, archives, folder, say, ref
     [projects, archives],
   )
 
+  // A team's Issues names the team, in the bar as its chip and in the browser's tab (Katerina, 2 December).
+  const team = folder ? { name: folderName(teams, folder), href: href({ name: 'folder', id: folder }) } : undefined
+  const title = team ? `${team.name} · Issues` : 'Issues'
+  useTabTitle(folder ? title : null)
+
   return (
     <>
-      <IssuesView title={folder ? `${folderName(teams, folder)} · Issues` : 'Issues'} issues={rows} statuses={ISSUE_STATUSES} mine={mine} scope={scope} onScope={setScope} hrefFor={hrefForIssue} onAddIssue={() => setAdding(true)} archived={archivedRows} deleted={deleted} deletedLoading={scope === 'archived' && !gone.deleted} />
+      <IssuesView title={title} {...(team ? { team } : {})} issues={rows} statuses={ISSUE_STATUSES} mine={mine} scope={scope} onScope={setScope} hrefFor={hrefForIssue} onAddIssue={() => setAdding(true)} archived={archivedRows} deleted={deleted} deletedLoading={scope === 'archived' && !gone.deleted} />
       {adding && (
         <NewIssueDialog
           projects={projectOptions}

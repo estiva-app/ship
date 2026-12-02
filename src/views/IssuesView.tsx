@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PageHeader, Panel } from '@estiva-app/ui'
+import { PageHeader, Panel, TabRow, TeamChip, type TabDef } from '@estiva-app/ui'
 import { Button } from '@/components/ui/Button'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import { Tabs } from '@/components/ui/Tabs'
@@ -8,6 +8,7 @@ import type { StatusEntry } from '@/lib/issues'
 import { issueStage } from '@/api'
 import { IssueList } from '@/components/IssueList'
 import type { IssueRowData } from '@/components/IssueRow'
+import { linkTo } from '@/router'
 
 /**
  * Every issue in the workspace, as production: the heading with "Add issue",
@@ -21,8 +22,10 @@ import type { IssueRowData } from '@/components/IssueRow'
 export type IssuesScope = 'all' | 'mine' | 'archived'
 
 export interface IssuesViewProps {
-  /** "Issues", or a Folder's ("Estiva HQ · Issues", SHIPS-5). */
+  /** The page's name for assistive technology: "Issues", or a team's ("Estiva HQ · Issues", SHIPS-5). */
   title?: string
+  /** A team's Issues: the team, its chip after "Issues" in the bar, opening its page (Katerina, 2 December: B). */
+  team?: { name: string; href: string }
   issues: IssueRowData[]
   statuses: StatusEntry[]
   /** Which issues are the viewer's — by address. */
@@ -54,7 +57,14 @@ const EMPTY: Record<IssuesScope, string> = {
   archived: 'No archived issues.',
 }
 
-export function IssuesView({ title = 'Issues', issues, statuses, mine, scope, onScope, hrefFor, onAddIssue, addDisabledReason, archived = [], deleted = [], deletedLoading = false }: IssuesViewProps) {
+/** The page's tabs, each with its count when the issues are read. The archived ones alone: the deleted are read only
+ * when the tab opens, so counting them here would make the number jump. */
+export function issuesTabs(counts?: Record<IssuesScope, number>): TabDef<IssuesScope>[] {
+  const words: Record<IssuesScope, string> = { all: 'All', mine: 'Assigned to me', archived: 'Archived' }
+  return (['all', 'mine', 'archived'] as const).map((id) => ({ id, label: words[id], ...(counts ? { count: counts[id] } : {}) }))
+}
+
+export function IssuesView({ title = 'Issues', team, issues, statuses, mine, scope, onScope, hrefFor, onAddIssue, addDisabledReason, archived = [], deleted = [], deletedLoading = false }: IssuesViewProps) {
   const [filter, setFilter] = useState<'archived' | 'deleted'>('archived')
   const assigned = issues.filter((issue) => mine.has(issue.addr) && isOpen(issue))
   const shown = scope === 'mine' ? assigned : scope === 'archived' ? archived : issues
@@ -66,16 +76,18 @@ export function IssuesView({ title = 'Issues', issues, statuses, mine, scope, on
     // for "the issue list is on screen" without coupling to a Tailwind class —
     // which is a styling decision and free to change.
     // The list's name in the page's bar, as Peek's and Leaf's Explore (Katerina, 18 November: "the title of the page sits
-    // in a header … We should unify that"), "Add issue" in the bar's button place. A page that scrolls inside itself, as
-    // an issue's: `flex-1 min-h-0 [contain:size]` takes exactly the frame's height, so the panel's body scrolls and its
-    // bar stays.
+    // in a header … We should unify that"), a team's chip after it, "Add issue" in the bar's button place; then the kit's
+    // tab row, which stays while the list scrolls under it, the list 24px under it as on every page (Katerina, 2
+    // December). A page that scrolls inside itself, as an issue's: `flex-1 min-h-0 [contain:size]` takes exactly the
+    // frame's height, so the panel's body scrolls and its bar stays.
     <div data-surface="issues" className="flex min-h-0 flex-1 [contain:size]">
       <div className="flex min-w-0 flex-1 flex-col">
       <Panel
         title={title}
         header={
           <PageHeader
-            title={title}
+            title={team ? 'Issues' : title}
+            {...(team ? { after: <TeamChip name={team.name} {...linkTo(team.href)} /> } : {})}
             button={
               <Button variant="primary" size="small" onClick={onAddIssue} disabledReason={addDisabledReason}>
                 Add issue
@@ -83,20 +95,11 @@ export function IssuesView({ title = 'Issues', issues, statuses, mine, scope, on
             }
           />
         }
-        bodyClassName="flex flex-col gap-4 px-6 py-5"
+        above={<TabRow<IssuesScope> aria-label="Issues to show" tabs={issuesTabs({ all: issues.length, mine: assigned.length, archived: archived.length })} active={scope} onChange={onScope} />}
+        bodyClassName="flex flex-col gap-6 px-6 pb-5"
       >
       {/* The bar's title is words, not a heading: the page's heading, for assistive technology. */}
       <h1 className="sr-only">{title}</h1>
-      <Tabs<IssuesScope>
-        tabs={[
-          { id: 'all', label: 'All', count: issues.length },
-          { id: 'mine', label: 'Assigned to me', count: assigned.length },
-          // The archived ones alone: the deleted are read only when the tab opens, so counting them here would make the number jump.
-          { id: 'archived', label: 'Archived', count: archived.length },
-        ]}
-        active={scope}
-        onChange={onScope}
-      />
       {/* Archived, and Deleted: every deleted issue, with who deleted it and Restore (SPEC §6.5; Miky, 19 Nov). */}
       {scope === 'archived' && deleted.length > 0 && (
         <Tabs

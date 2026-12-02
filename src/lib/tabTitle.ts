@@ -18,10 +18,12 @@ export function tabTitle(page: string | undefined): string {
  */
 export function pageTitleOf(route: Route, state: WorkspaceState | null): string | undefined | null {
   switch (route.name) {
+    // A team's names the team, which only the page reads: two open tabs, a team's Projects and every project, are
+    // told apart (Katerina, 2 December).
     case 'issues':
-      return 'Issues'
+      return route.folder ? null : 'Issues'
     case 'projects':
-      return 'Projects'
+      return route.folder ? null : 'Projects'
     case 'project':
       return state?.projects.find((project) => project.id === route.d)?.title || undefined
     case 'issue': {

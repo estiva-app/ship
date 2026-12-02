@@ -186,7 +186,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe("Ship's Topics (Explore initiatives)", () => {
-  it('opens on Your initiatives newest activity first, every topic you can open counted, each row with its team, members and last active', async () => {
+  it('opens on All, as Peek’s does; Your initiatives newest activity first, every topic you can open counted, each row with its team, members and last active', async () => {
     held.push(shipManifest(), issueRoot('i-1'))
     // Zebra is made first, Alpha later; then Katerina writes in Zebra, so Zebra is the newest.
     held.push(topic('t-z', 'Zebra launch', { summary: 'Ship the zebra' }), joined('t-z'), lists('t-z', 'i-1'))
@@ -196,8 +196,11 @@ describe("Ship's Topics (Explore initiatives)", () => {
     render(page())
 
     await waitFor(() => expect(tabs()).toEqual(['All3', 'Your initiatives2', 'Other initiatives1', 'Archived0']))
-    expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Your initiatives2')
-    // Newest first, not A to Z.
+    // All first, in every app (Miky, 10 November), A to Z, and a topic listing no project or issue is on it.
+    expect(screen.getByRole('tab', { selected: true }).textContent).toBe('All3')
+    expect(titles()).toEqual(['Alpha', 'Others’ topic', 'Zebra launch'])
+    // Yours: newest first, not A to Z.
+    fireEvent.click(screen.getByRole('tab', { name: /Your initiatives/ }))
     expect(titles()).toEqual(['Zebra launch', 'Alpha'])
     const zebra = rowOf('Zebra launch')
     expect(within(zebra).getByText('Ship the zebra')).toBeTruthy()
@@ -214,9 +217,7 @@ describe("Ship's Topics (Explore initiatives)", () => {
     // A topic you are in has no Join.
     expect(within(zebra).queryByRole('button', { name: 'Join' })).toBeNull()
 
-    // The other tabs are A to Z, and a topic listing no project or issue is on them.
-    fireEvent.click(screen.getByRole('tab', { name: /^All/ }))
-    expect(titles()).toEqual(['Alpha', 'Others’ topic', 'Zebra launch'])
+    // The others are A to Z too.
     fireEvent.click(screen.getByRole('tab', { name: /Other initiatives/ }))
     expect(titles()).toEqual(['Others’ topic'])
     await waitFor(() => expect(within(rowOf('Others’ topic')).getByText('1')).toBeTruthy())
@@ -257,6 +258,7 @@ describe("Ship's Topics (Explore initiatives)", () => {
     render(page())
 
     await waitFor(() => expect(tabs()).toEqual(['All2', 'Your initiatives1', 'Other initiatives1', 'Archived0']))
+    fireEvent.click(screen.getByRole('tab', { name: /Your initiatives/ }))
     expect(titles()).toEqual(['Joined'])
     fireEvent.click(screen.getByRole('tab', { name: /Other initiatives/ }))
     expect(titles()).toEqual(['Commented'])
@@ -269,6 +271,7 @@ describe("Ship's Topics (Explore initiatives)", () => {
     render(page())
 
     await waitFor(() => expect(tabs()).toEqual(['All2', 'Your initiatives1', 'Other initiatives1', 'Archived0']))
+    fireEvent.click(screen.getByRole('tab', { name: /Your initiatives/ }))
     expect(titles()).toEqual(['Joined'])
     fireEvent.click(screen.getByRole('tab', { name: /Other initiatives/ }))
     expect(titles()).toEqual(['Muted'])
@@ -372,6 +375,8 @@ describe("Ship's Topics (Explore initiatives)", () => {
 
     await waitFor(() => expect(titles()).toEqual(['Design topic']))
     expect(screen.getByRole('heading', { name: 'Design · Initiatives' })).toBeTruthy()
+    // “Initiatives” with the team's chip after it, opening the team (Katerina, 2 December: B).
+    expect(screen.getByRole('link', { name: 'Design' }).getAttribute('href')).toBe(`/app/teams/${DESIGN}`)
   })
 
   it("says Topics didn't load when the read fails, and Try again reads them", async () => {
@@ -408,8 +413,9 @@ describe("Ship's Topics (Explore initiatives)", () => {
     expect(topicReads()).toBe(1)
   })
 
-  it('reads who is in a topic only for the tab shown: a cold open on Your initiatives reads none of the others', async () => {
-    held.push(shipManifest(), topic('t-in', 'Mine'), joined('t-in'), topic('t-o', 'Theirs'))
+  it('reads who is in a topic only for the tab shown: a cold open on All reads none of the archived', async () => {
+    held.push(shipManifest(), issueRoot('i-live'), topic('t-in', 'Mine'), joined('t-in'), topic('t-o', 'Theirs'))
+    held.push(topic('t-old', 'Old'), lists('t-old', 'i-live'), archiving('t-old'))
     // The members read is the only one asking a team's roster commands, and a topic's own Folder commands.
     const rosterReads = () => asked.filter((f) => (f.kinds as number[] | undefined)?.includes(9000)).flatMap((f) => (f['#h'] as string[]) ?? [])
     const membersOf = () => asked.filter((f) => (f.kinds as number[] | undefined)?.includes(1852)).flatMap((f) => (f['#a'] as string[]) ?? [])
@@ -417,11 +423,12 @@ describe("Ship's Topics (Explore initiatives)", () => {
     await waitFor(() => expect(rosterReads().length).toBeGreaterThan(0))
     const before = membersOf()
     expect(before).toContain(address('t-in'))
-    expect(before).not.toContain(address('t-o'))
+    expect(before).toContain(address('t-o'))
+    expect(before).not.toContain(address('t-old'))
 
-    fireEvent.click(screen.getByRole('tab', { name: /Other initiatives/ }))
+    fireEvent.click(screen.getByRole('tab', { name: /Archived/ }))
     await waitFor(() => expect(membersOf().length).toBeGreaterThan(before.length))
-    expect(membersOf().slice(before.length)).toContain(address('t-o'))
+    expect(membersOf().slice(before.length)).toContain(address('t-old'))
   })
 })
 
@@ -554,6 +561,7 @@ describe("Ship's sidebar: where your five are read from (ALO-17)", () => {
     rerender(<Sidebar state={ship([], [])} route={{ name: 'topics' }} />)
     await waitFor(() => expect(titles()).toContain('Topic 3'))
     await settle()
+    fireEvent.click(screen.getByRole('tab', { name: /Your initiatives/ }))
     expect(titles()).not.toContain('T muted')
     expect(linksIn(container)).toEqual(['Topic 3', 'Topic 2', 'Topic 1'])
     expect(muteReads()).toBe(1)
