@@ -13,6 +13,7 @@ import { createErrorReporter, type Failure } from '@estiva-app/platform'
 import { reportCrashesTo, reportFailuresTo } from '@estiva-app/ui'
 import { reportDrawnFailuresTo, reportRefusalsTo } from '@/lib/failureReports'
 import { pageIsLeaving, watchPageLeaving } from '@/lib/pageLeaving'
+import { reloadingForNewVersion } from '@/lib/reloadForNewVersion'
 import { heardFailures } from '@/lib/heardFailures'
 import { ID_CONFIG, RELEASE } from '@/config'
 import { currentToken } from '@/auth/estivaId'
@@ -60,7 +61,8 @@ export const errorReporter = createErrorReporter({
 /** Starts reporting: the window's unhandled errors, and every ErrorBoundary's crash. */
 export function startErrorReports(): void {
   errorReporter.listen(window)
-  reportCrashesTo((error) => errorReporter.report(error, 'boundary'))
+  // Not a crash on a page Ship is reloading for a new version (SHIP-T): nobody sees it, the page is being replaced.
+  reportCrashesTo((error) => reloadingForNewVersion() || errorReporter.report(error, 'boundary'))
   // A failure Ship shows (its error banner says its own, below; the kit's error toasts here), and a write the relay
   // refuses, by its reason code (PROD-5).
   // Not from a page that is leaving: its own cancelled requests are not a failure anyone saw (SHI-68).
