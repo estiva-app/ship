@@ -22,11 +22,14 @@ import { followOtherTabs } from './auth/estivaId'
 import { ErrorBoundary } from '@estiva-app/ui'
 import { startErrorReports } from './lib/errorReports'
 import { startPageTimings } from './lib/pageTimings'
+import { reloadForNewVersion } from './lib/reloadForNewVersion'
 
 // A crash anywhere in Ship is reported to Estiva ID, built from a fixed list (PROD-4).
 startErrorReports()
 // So is how long each page took to open: from here for this load, then each open in place.
 startPageTimings()
+// A tab on an old version reloads once when a part it needs was replaced by a deploy (SHIP-T).
+reloadForNewVersion()
 
 /*
   An async IIFE rather than top-level await. TLA works in a `type="module"`
@@ -56,7 +59,10 @@ void (async () => {
   }
 
   // Imported here, not at the top: see the note above on boot order.
-  const { default: App } = await import('./App.tsx')
+  // Nothing comes back when the app's own file was replaced by a deploy: the page is already reloading (SHIP-T).
+  const app = await import('./App.tsx')
+  if (!app) return
+  const App = app.default
   followOtherTabs()
   root.render(
     <StrictMode>
