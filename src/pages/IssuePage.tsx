@@ -20,7 +20,8 @@ import { membershipActions } from './membership'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { IssueView } from '@/views/IssueView'
-import { go, href } from '../router'
+import { go, href, replace } from '../router'
+import { addrToNaddr } from '@estiva-app/protocol'
 import { placedIn } from '@/lib/placement'
 import { act, actInField, answerOf, deleteAnswer, sayOnceLeft, type Say } from './act'
 import { editedFor, historyFor, withChangesOf } from './history'
@@ -52,6 +53,14 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   const loaded = state.issues.find((candidate) => candidate.id === d) ?? state.deletedIssues?.find((candidate) => candidate.id === d)
   // No load carries a deleted issue's first record, so its link reads it by its `d`.
   const byLink = useIssueByLink(d, !loaded)
+  /*
+    A file turned into something else since (§6.15, ATO-4): its issue URL opens what it is now, as its link does,
+    never "not in this workspace". The lists leave it out; only a URL kept from before reaches here.
+  */
+  const nowElse = loaded ? undefined : byLink.now
+  useEffect(() => {
+    if (nowElse) replace({ name: 'inbound', naddr: addrToNaddr(nowElse) })
+  }, [nowElse])
   const issue = loaded ?? byLink.issue
   const project = issue?.projectAddr ? state.projects.find((candidate) => candidate.addr === issue.projectAddr) : undefined
   // A status, assignee or project picked while the page is drawn from the copy waits for the relay's read (SPD-5).
@@ -211,7 +220,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   }, [issue])
 
   if (!issue) {
-    if (byLink.reading) return <PageSkeleton shape="issue" />
+    if (byLink.reading || nowElse) return <PageSkeleton shape="issue" />
     return (
       <EmptyState
         icon={<IconLinkOff size={16} stroke={1.5} />}

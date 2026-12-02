@@ -1,12 +1,13 @@
 import type { Embed, Imeta, NostrTag, PublishResult } from '@estiva-app/protocol'
 import { BLOCK_DOCUMENT_FORMAT, serializeBlockDocument, textAsksOf, toRenderTree } from '@estiva-app/protocol'
 import { MAX_MENTIONED_PEOPLE, boxLinksOf, embedsToEdit, embedsToSend, namedBefore, withoutCard } from '@estiva-app/conversation'
-import { linksIn, listedBeneath, MAX_LINKS_ASKED, textOf, within, type OwnPlace } from '@estiva-app/interop'
+import { linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
 import type { FileText } from '@estiva-app/conversation'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
 import { readState } from '../nostr/read'
 import { type Conversation } from '../nostr/conversations'
 import { type Issue, type Project } from '../nostr/files'
+import { KIND } from '../nostr/kinds'
 import type { CreateFileResult } from '@estiva-app/interop'
 import { clashes, explicitKey, keyOfRef, nextRef, projectKeys, suggestKey, takenKeys } from '../nostr/keys'
 import { clockProblem } from './clock'
@@ -644,8 +645,18 @@ export function readDeletedIssues(fresh = false): Promise<Issue[]> {
 }
 
 /** An issue by the `d` of its link, folded with every change, a deleted one with who deleted it (SPEC §6.5); undefined when there is none this reader can read. */
-export async function readIssueByLink(d: string): Promise<Issue | undefined> {
-  return readState(await store.issueByLink(d)).issues.find((issue) => issue.id === d)
+export async function readIssueByLink(d: string): Promise<{ issue?: Issue; now?: string }> {
+  const events = await store.issueByLink(d)
+  const issue = readState(events).issues.find((found) => found.id === d)
+  if (issue) return { issue }
+  /*
+    The fold leaves out an issue whose file was turned into something else since (§6.15, ATO-4). Its URL opens what
+    the file is now, as its link does: the file is opened by its id across the form kinds.
+  */
+  const root = events.find((event) => event.kind === KIND.ISSUE)
+  if (!root) return {}
+  const file = await openFile(loadQuery(), { kind: KIND.ISSUE, pubkey: root.pubkey, d }, { text: false })
+  return file && !file.address.startsWith(`${KIND.ISSUE}:`) ? { now: file.address } : {}
 }
 
 /**

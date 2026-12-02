@@ -94,8 +94,9 @@ function changeInWords(field: string, value: string, previous: string | undefine
     // What a highlight is about (THE-28), kept by the file it became (ATO-4): a project by its id or its address.
     case 'about': {
       if (!value) return 'removed what it is about'
-      const project = state.projects.find((candidate) => candidate.id === value || candidate.addr === value)
-      return project ? `put it under ${project.title}` : 'put it under a file you can’t see'
+      // An entry is about a project or an issue (THE-28).
+      const under = [...state.projects, ...state.issues].find((candidate) => candidate.id === value || candidate.addr === value)
+      return under ? `put it under ${under.title}` : 'put it under a file you can’t see'
     }
     // A convert (§6.15, ATO-4): its value is the form the file became.
     case 'form':

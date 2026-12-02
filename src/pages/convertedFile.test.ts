@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { SignedEvent } from '@estiva-app/protocol'
 import type { DirectoryView } from '@/api'
 import { historyFor, withChangesOf } from '@/pages/history'
+import { topicReadMarkers } from '@/lib/readMarkers'
 import { readState } from '@/nostr/read'
 import { anchorIndex, commentsOn, commentsOnForms } from '@/nostr/references'
 
@@ -64,6 +65,21 @@ describe('an issue converted from a To-do (ATO-4)', () => {
     const lines = historyFor(ISSUE, own, directory).map((entry) => entry.text)
     expect(lines).toContain('made it an issue')
     expect(lines).toContain('put it under Issues page')
+  })
+
+  it('a To-do turned back from an issue is marked read under its id too, as the issue was, and a To-do that never converted under its address alone', () => {
+    expect(topicReadMarkers({ address: TODO, forms: [TODO, ISSUE] }).sort()).toEqual([TODO, `file:${X}`].sort())
+    expect(topicReadMarkers({ address: TODO })).toEqual([TODO])
+  })
+
+  it('names the issue a To-do was about in its History, not "a file you can’t see"', () => {
+    const directory = { nameOf: () => 'QA-1', personOf: () => ({ name: 'QA-1' }) } as unknown as DirectoryView
+    const PARENT = '5b7c9d1e-2f3a-4b5c-8d6e-7f8091a2b3c4'
+    const parent = event(30851, [['d', PARENT], ['title', 'Sign-in page'], ['project', PROJECT]])
+    const withParent = readState([...events, parent])
+    const about = event(1851, [['a', ISSUE], ['O', X], ['K', 'osnova.issue'], ['set', 'about', PARENT, convert.id]])
+    const own = withChangesOf(withParent.issues.find((i) => i.id === X)!, withParent, [convert, about])
+    expect(historyFor(ISSUE, own, directory).map((entry) => entry.text)).toContain('put it under Sign-in page')
   })
 
   it('a file that never converted has no other form', () => {

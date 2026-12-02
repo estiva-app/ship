@@ -299,7 +299,7 @@ describe('deleting an issue', () => {
 
     expect((await readDeletedIssues(true)).map((issue) => issue.ref)).toEqual(['PAY-7'])
     // Its link still opens it, with who deleted it: no list read carries it.
-    expect((await readIssueByLink('i'))?.deleted?.by).toBe(PK)
+    expect((await readIssueByLink('i')).issue?.deleted?.by).toBe(PK)
 
     expect(await setIssueDeleted(issueNow('i'), false)).toEqual({ ok: true })
     const back = foldWorkspace({ events: held, folders: [FOLDER], readAt: {}, threadsAt: {}, mentionsOf: [] } as never)
