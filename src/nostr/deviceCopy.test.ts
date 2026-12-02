@@ -84,6 +84,25 @@ describe('the copy on the device', () => {
     expect(storage.records.size).toBe(0)
   })
 
+  it('a wipe for a different person that fails is tried again by the next page, never marked done', async () => {
+    const storage = memorySnapshotStorage()
+    resetDeviceCopyForTest(storage)
+    openDeviceCopy(RELAY, ME)
+    keepRelayAnswer([filter], [issue])
+    await saved()
+
+    // A new page signed in as somebody else, whose clear fails (storage error, quota, the tab closed).
+    resetDeviceCopyForTest({ ...storage, clear: () => Promise.reject(new Error('quota')) })
+    openDeviceCopy(RELAY, SOMEONE)
+    await wait(0)
+    expect(storage.records.size).toBe(1)
+
+    resetDeviceCopyForTest(storage) // the next page, signed in as the same somebody else
+    openDeviceCopy(RELAY, SOMEONE)
+    await wait(0)
+    expect(storage.records.size).toBe(0)
+  })
+
   it('a page with nobody signed in (the anonymous key) keeps nothing', async () => {
     const storage = memorySnapshotStorage()
     resetDeviceCopyForTest(storage)

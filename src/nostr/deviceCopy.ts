@@ -43,6 +43,9 @@ export const OWNER_KEY = 'ship-device-copy-owner'
 /** Kept as the owner while a sign-out's clear may not have finished: the next copy opened wipes first. */
 export const SIGNED_OUT = 'signed-out'
 
+/** Kept as the owner while a different person's sign-in clears the last copy: other tabs ignore it, the next copy opened wipes. */
+const CLEARING = 'clearing'
+
 /** How long a read from the copy waits for it to load: the relay's read runs beside it and wins if it lands first. */
 const READY_WAIT_MS = 3_000
 
@@ -87,9 +90,20 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   if (current?.scope === scope) return
   current?.snapshot.discard()
   const base = deviceStorage()
-  const previous = ownerOnDevice()
-  const wiped = previous && previous !== scope ? base.clear().catch(() => undefined) : Promise.resolve()
-  rememberOwner(scope)
+  /*
+    The new owner is written only once the clear has landed: a clear that fails, or a page closed before it commits,
+    leaves CLEARING as the owner, so the next copy opened wipes again. An owner this device does not know (none, or
+    storage cleared by hand) is wiped too.
+  */
+  let wiped: Promise<unknown> = Promise.resolve()
+  if (ownerOnDevice() === scope) rememberOwner(scope)
+  else {
+    rememberOwner(CLEARING)
+    wiped = base.clear().then(
+      () => current?.scope === scope && !leaving && rememberOwner(scope),
+      () => undefined,
+    )
+  }
   const held: SnapshotStorage = {
     load: (s) => wiped.then(() => base.load(s)),
     save: (s, change) => base.save(s, change),

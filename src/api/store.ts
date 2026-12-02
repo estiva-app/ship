@@ -113,9 +113,12 @@ if (signer.kind === 'estiva-id') {
   openDeviceCopy(RELAY_URL, signer.pubkey)
   relay.onAnswer = keepRelayAnswer
 }
-subscribeSessionEnded(() => {
+const wipeIfEnded = () => {
   if (sessionEnded()) void clearDeviceCopy()
-})
+}
+subscribeSessionEnded(wipeIfEnded)
+// A renewal refused after the boot entered and before this module loaded has already ended the sign-in.
+wipeIfEnded()
 
 /** The relay's NIP-11, asked once, on the first read that needs it: which types it searches by their current words. */
 let fileReads: Promise<RelayFileReads> | undefined
