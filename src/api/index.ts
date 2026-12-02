@@ -126,6 +126,7 @@ export async function loadFromCopy(opened: { kind: 'project' | 'issue'; d: strin
   performance.mark('ship-copy-read')
   try {
     if (opened) await copyStore.loadOpened(opened)
+    performance.mark('ship-copy-opened')
     const whole = await copyStore.loadAllEvents(undefined, threads)
     performance.mark('ship-copy-ready')
     return whole
