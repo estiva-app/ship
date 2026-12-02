@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ItemList, PageHeader, Panel, TeamChip, Toolbar, ToolbarButton } from '@estiva-app/ui'
+import { ItemList, PageHeader, Panel, TabRow, TeamChip, Toolbar, ToolbarButton, type TabDef } from '@estiva-app/ui'
 import { IconLayoutGrid, IconList } from '@tabler/icons-react'
 import type { DeletedProjectRowProps } from '@/components/DeletedProjectRow'
 import { Button } from '@/components/ui/Button'
@@ -15,12 +15,15 @@ import { href, linkTo, PROJECTS_TABS, type ProjectsTab } from '@/router'
 /**
  * Ship's Projects, as the approved story draws it (estiva-ui `concept/cross-app-navigation`, `ShipTopics.tsx`;
  * Miky, 2 Nov): tabs All, Planned, Active, Completed and Archived, each with its count, over a table or cards, which
- * a switch beside "Add project" chooses. A Folder's Projects is the same view with its name before the title and no
- * Folder column. "Add project" is always there (ruling B9); `addDisabledReason` disables it with that reason.
+ * a switch beside "Add project" chooses. A team's Projects is the same view, its bar saying "Projects" with the team's
+ * chip after it, as a project's page names its team (Katerina, 2 December: B), and no team column. "Add project" is
+ * always there (ruling B9); `addDisabledReason` disables it with that reason.
  */
 export interface ProjectsViewProps {
-  /** "Projects", or a Folder's ("Estiva HQ · Projects", SHIPS-5). */
+  /** The page's name for assistive technology and its list: "Projects", or a team's ("Estiva HQ · Projects", SHIPS-5). */
   title?: string
+  /** A team's Projects: the team, its chip after "Projects" in the bar, opening its page. */
+  team?: { name: string; href: string }
   lists: Record<ProjectsTab, ProjectRowData[]>
   tab: ProjectsTab
   onTab: (tab: ProjectsTab) => void
@@ -50,7 +53,12 @@ const EMPTY: Record<ProjectsTab, string> = {
   archived: 'No archived projects.',
 }
 
-export function ProjectsView({ title = 'Projects', lists, tab, onTab, layout, onLayout, showFolder, onAddProject, addDisabledReason, deleted = [], deletedLoading = false, now: givenNow }: ProjectsViewProps) {
+/** The page's tabs, each with its count when the lists are read; the deleted ones count on Archived. */
+export function projectsTabs(lists?: Record<ProjectsTab, readonly unknown[]>, deleted = 0): TabDef<ProjectsTab>[] {
+  return PROJECTS_TABS.map((id) => ({ id, label: TABS[id], ...(lists ? { count: lists[id].length + (id === 'archived' ? deleted : 0) } : {}) }))
+}
+
+export function ProjectsView({ title = 'Projects', team, lists, tab, onTab, layout, onLayout, showFolder, onAddProject, addDisabledReason, deleted = [], deletedLoading = false, now: givenNow }: ProjectsViewProps) {
   const [filter, setFilter] = useState<'archived' | 'deleted'>('archived')
   const [opened] = useState(() => Date.now())
   const now = givenNow ?? opened
@@ -62,16 +70,19 @@ export function ProjectsView({ title = 'Projects', lists, tab, onTab, layout, on
   const showStatus = tab === 'all' || tab === 'archived'
   return (
     // `data-surface` is the smoke test's waypoint — see IssuesView. The list's name in the page's bar, as Peek's and Leaf's
-    // Explore (Katerina, 18 November: "the title of the page sits in a header … We should unify that"), "Add project" in the bar's button place and the view switch as its actions. A page that
-    // scrolls inside itself, as an issue's: `flex-1 min-h-0 [contain:size]` takes exactly the frame's height, so the
-    // panel's body scrolls and its bar stays. `data-view` is a waypoint too.
+    // Explore (Katerina, 18 November: "the title of the page sits in a header … We should unify that"), a team's chip
+    // after it, "Add project" in the bar's button place and the view switch as its actions; then the kit's tab row,
+    // which stays while the list scrolls under it (Katerina, 2 December: one tab row on every page). A page that scrolls
+    // inside itself, as an issue's: `flex-1 min-h-0 [contain:size]` takes exactly the frame's height, so the panel's
+    // body scrolls and its bar stays. `data-view` is a waypoint too.
     <div data-surface="projects" data-view={layout} className="flex min-h-0 flex-1 [contain:size]">
       <div className="flex min-w-0 flex-1 flex-col">
       <Panel
         title={title}
         header={
           <PageHeader
-            title={title}
+            title={team ? 'Projects' : title}
+            {...(team ? { after: <TeamChip name={team.name} {...linkTo(team.href)} /> } : {})}
             button={
               <Button variant="primary" size="small" onClick={onAddProject} disabledReason={addDisabledReason}>
                 Add project
@@ -89,16 +100,11 @@ export function ProjectsView({ title = 'Projects', lists, tab, onTab, layout, on
             }
           />
         }
-        bodyClassName="flex flex-col gap-6 px-6 py-5"
+        above={<TabRow<ProjectsTab> aria-label="Projects by status" tabs={projectsTabs(lists, deleted.length)} active={tab} onChange={onTab} />}
+        bodyClassName="flex flex-col gap-6 px-6 pb-5"
       >
       {/* The bar's title is words, not a heading: the page's heading, for assistive technology. */}
       <h1 className="sr-only">{title}</h1>
-      <Tabs<ProjectsTab>
-        aria-label="Projects by status"
-        tabs={PROJECTS_TABS.map((id) => ({ id, label: TABS[id], count: lists[id].length + (id === 'archived' ? deleted.length : 0) }))}
-        active={tab}
-        onChange={onTab}
-      />
       {/* Archived as before, and Deleted: every deleted project, with who deleted it and Restore (SPEC §6.5). */}
       {tab === 'archived' && deleted.length > 0 && (
         <Tabs

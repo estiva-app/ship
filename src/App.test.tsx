@@ -342,6 +342,16 @@ describe('Projects page — cards from the fold', () => {
     await waitFor(() => expect(createProject).toHaveBeenCalledWith(expect.objectContaining({ title: 'Mobile app', team: { folder: '3167adea-877f-43c4-96fb-517a2b2d5d24', hasState: true } }), undefined))
   })
 
+  it("says a team's Projects as “Projects” with the team's chip, which opens the team, and names the team in the browser's tab", async () => {
+    goTo('/app/teams/3167adea-877f-43c4-96fb-517a2b2d5d24/projects')
+    render(<App />)
+    const main = within(screen.getByRole('main'))
+    expect(await main.findByRole('heading', { name: 'Ship · Projects' })).toBeInTheDocument()
+    expect(main.getByText('Projects', { selector: 'span' })).toBeInTheDocument()
+    expect(main.getByRole('link', { name: 'Ship' })).toHaveAttribute('href', '/app/teams/3167adea-877f-43c4-96fb-517a2b2d5d24')
+    await waitFor(() => expect(document.title).toBe('Ship · Projects – Ship'))
+  })
+
   it('shows the archived list when the route asks for it', () => {
     goTo('/projects?archived')
     render(<App />)
@@ -381,6 +391,9 @@ describe('Issues page — rows from the fold', () => {
     render(<App />)
     const main = within(screen.getByRole('main'))
     expect(await main.findByRole('heading', { name: 'Ship · Issues' })).toBeInTheDocument()
+    // “Issues” with the team's chip after it, opening the team, and the team in the browser's tab (Katerina, 2 December: B).
+    expect(main.getByRole('link', { name: 'Ship' })).toHaveAttribute('href', '/app/teams/3167adea-877f-43c4-96fb-517a2b2d5d24')
+    await waitFor(() => expect(document.title).toBe('Ship · Issues – Ship'))
     expect(main.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['All2', 'Assigned to me0', 'Archived0'])
     fireEvent.click(main.getByRole('tab', { name: /^All/ }))
     const hrefs = main.getAllByRole('link').map((a) => a.getAttribute('href') ?? '').filter((h) => h.startsWith('/issue/') && !h.includes('thread'))
@@ -759,6 +772,26 @@ describe('before the first read lands', () => {
     expect(loading!.children).toHaveLength(2)
     expect(loading!.firstElementChild!.children).toHaveLength(rows)
     expect(within(loading!.lastElementChild as HTMLElement).getByText('Comments')).toBeInTheDocument()
+  })
+
+  /*
+    A list page waits as it will draw (Katerina, 2 December: one loading picture for every list page): its bar with its
+    title, the kit's tab row with its real tabs and the one that opens, then rows, or cards only where this device
+    chose them. Initiatives drew rows alone; Projects drew cards and opened as a table.
+  */
+  it.each([
+    ['Explore initiatives', '/topics', 'list', ['All', 'Your initiatives', 'Other initiatives', 'Archived'], 'All'],
+    ['Projects', '/projects', 'list', ['All', 'Planned', 'Active', 'Completed', 'Archived'], 'Active'],
+    ['Issues', '/issues', 'list', ['All', 'Assigned to me', 'Archived'], 'Assigned to me'],
+  ])('waits for %s as it will draw: its title, its tabs and the one that opens', (title, path, shape, tabs, open) => {
+    goTo(path)
+    vi.mocked(useWorkspace).mockReturnValue({ state: null, partial: false, error: null, clock: null, loading: true, busy: false, refresh, wantThreads: () => {}, live: false })
+    const { container } = render(<App />)
+    const loading = container.querySelector(`[data-loading="workspace"][data-shape="${shape}"]`) as HTMLElement | null
+    expect(loading).not.toBeNull()
+    expect(within(loading!).getByText(title)).toBeInTheDocument()
+    expect(within(loading!).getAllByRole('tab', { hidden: true }).map((tab) => tab.textContent)).toEqual(tabs)
+    expect(within(loading!).getByRole('tab', { hidden: true, selected: true }).textContent).toBe(open)
   })
 
   /*

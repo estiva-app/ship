@@ -12,6 +12,7 @@ import { ProjectsView, type ProjectsLayout } from '@/views/ProjectsView'
 import type { Archives } from '@/lib/archive'
 import { projectTabs, type ProjectRowData } from '@/lib/projects'
 import { go, href, type ProjectsTab } from '../router'
+import { useTabTitle } from '@/lib/tabTitle'
 import { act, type Say } from './act'
 import { useReopenHeld } from '@/auth/heldTyping'
 import { folderName, projectsIn } from '@/lib/placement'
@@ -22,7 +23,7 @@ const NEW_PROJECT_HOLD = 'new-project'
 /** The table or the cards, as this device last chose (SHIPS-7). */
 const LAYOUT_KEY = 'ship.projects-layout'
 
-function storedLayout(): ProjectsLayout {
+export function storedLayout(): ProjectsLayout {
   try {
     return localStorage.getItem(LAYOUT_KEY) === 'cards' ? 'cards' : 'table'
   } catch {
@@ -99,11 +100,16 @@ export function ProjectsPage({ state, directory, teams, archives, tab, folder, s
   // The load holds a deleted project's newest change only (ALO-5): the Archived tab reads all of them, for its current
   // title, and draws its rows as loading until then rather than by a title it has since lost.
   const deletedHeld = useThreads(state, [], [], tab === 'archived' ? state.projects.filter((p) => p.deleted).map((p) => p.addr) : []).all
+  // A team's Projects names the team, in the bar as its chip and in the browser's tab (Katerina, 2 December).
+  const team = folder ? { name: folderName(teams, folder), href: href({ name: 'folder', id: folder }) } : undefined
+  const title = team ? `${team.name} · Projects` : 'Projects'
+  useTabTitle(folder ? title : null)
 
   return (
     <>
       <ProjectsView
-        title={folder ? `${folderName(teams, folder)} · Projects` : 'Projects'}
+        title={title}
+        {...(team ? { team } : {})}
         lists={lists}
         deleted={deleted}
         deletedLoading={!deletedHeld}

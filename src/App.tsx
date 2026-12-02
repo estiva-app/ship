@@ -12,7 +12,7 @@ import { AppShell } from '@/components/AppShell'
 import { Banner } from '@/components/Banner'
 import { ToastProvider, useToast, type ToastOptions } from '@/components/ui/Toast'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { PageSkeleton, type PageSkeletonShape } from '@/components/PageSkeleton'
+import { PageSkeleton, skeletonFor } from '@/components/PageSkeleton'
 import { IdentityMenu } from '@/components/IdentityMenu'
 import { ShipSidebar, type SidebarEntry, type SidebarFolder, type SidebarPlace } from '@/components/ShipSidebar'
 import { placedIn } from '@/lib/placement'
@@ -26,7 +26,7 @@ import { IssuePage } from '@/pages/IssuePage'
 import { IssuesPage } from '@/pages/IssuesPage'
 import { ProjectPage } from '@/pages/ProjectPage'
 import { act, type Say } from '@/pages/act'
-import { ProjectsPage } from '@/pages/ProjectsPage'
+import { ProjectsPage, storedLayout } from '@/pages/ProjectsPage'
 import { TopicPage } from '@/pages/TopicPage'
 import { TopicsPage } from '@/pages/TopicsPage'
 import { ensureTopics, prefetchTopics } from '@/api/topics'
@@ -282,13 +282,6 @@ function Shell() {
   )
 }
 
-/** The shape each route arrives in; rows for anything else. A Folder has none here: it does not wait for the workspace. */
-const SKELETON: Partial<Record<Route['name'], PageSkeletonShape>> = {
-  projects: 'cards',
-  issues: 'list',
-  project: 'project',
-  issue: 'issue',
-}
 
 /**
  * The project or issue the route opens, read before the whole workspace (APP-4):
@@ -350,10 +343,10 @@ function Page({ route, state, loading, directory, teams, folders, archives, say,
   if (route.name === 'folder') return <FolderPage id={route.id} folders={folders} directory={directory} state={state} archives={archives} say={say} />
   // Another app's file is not Ship's fold either: it resolves on its own (PRO-22).
   if (route.name === 'elsewhere') return <HandoffPage word={route.word} fileRef={route.ref} query={route.query} />
-  if (!state && loading) return <PageSkeleton shape={SKELETON[route.name] ?? 'rows'} />
+  if (!state && loading) return <PageSkeleton {...skeletonFor(route, storedLayout() === 'cards')} />
   if (!state || !archives) return null
   // A Folder's Projects and Issues are placed by the Folders' listing: until it lands, what is in the Folder is unknown, not nothing (SHIPS-5).
-  if ((route.name === 'projects' || route.name === 'issues') && route.folder && !teams) return <PageSkeleton shape={SKELETON[route.name] ?? 'rows'} />
+  if ((route.name === 'projects' || route.name === 'issues') && route.folder && !teams) return <PageSkeleton {...skeletonFor(route, storedLayout() === 'cards')} />
   switch (route.name) {
     case 'topics':
       return <TopicsPage folders={folders} folder={route.folder} say={say} directory={directory} />

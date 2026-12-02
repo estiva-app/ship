@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { ExploreList, exploreWords, KindIcon, type AvatarGroupMember, type ExploreLists, type ExploreRow } from '@estiva-app/ui'
+import { ExploreList, exploreWords, KindIcon, PageHeader, TeamChip, type AvatarGroupMember, type ExploreLists, type ExploreRow } from '@estiva-app/ui'
 import { formatActive } from '@/lib/time'
 import type { TopicRowData, TopicsTab } from '@/lib/topics'
 import { useReportFailure } from '@/lib/failureReports'
+import { linkTo } from '@/router'
 
 /**
  * Ship's Explore initiatives, which the sidebar's Explore initiatives opens (TOPI-9, the
@@ -10,13 +11,16 @@ import { useReportFailure } from '@/lib/failureReports'
  * Your initiatives, Other initiatives and Archived, each with its count, over every
  * initiative you can open, and Join on one you are not in. The lists' order is the
  * caller's: Your initiatives newest first, the rest A to Z. A team's is the
- * same view with its name before the title. It is the kit's `ExploreList`, Peek's
+ * same view, its bar saying "Initiatives" with the team's chip after it (Katerina,
+ * 2 December: B). It is the kit's `ExploreList`, Peek's
  * Explore initiatives in the kit (Katerina, 18 November: "just like in Peek"; 23
  * November, Q8); the code still says topics.
  */
 export interface TopicsViewProps {
-  /** "Explore initiatives", or "<Team> · Initiatives". */
+  /** "Explore initiatives", or "<Team> · Initiatives": the page's name for assistive technology. */
   title: string
+  /** A team's Initiatives: the team, its chip after "Initiatives" in the bar, opening its page. */
+  team?: { name: string; href: string }
   /** `loading` before the topics read lands, `failed` when it did not. */
   lists: Record<TopicsTab, TopicRowData[]> | 'loading' | 'failed'
   tab: TopicsTab
@@ -40,7 +44,7 @@ const WORDS = exploreWords({ one: 'initiative', many: 'initiatives', a: 'an' })
 /** Nobody Ship can name: a dash, as Peek draws them. */
 const NO_FACE = (): AvatarGroupMember => ({ name: '—' })
 
-export function TopicsView({ title, lists, tab, onTab, onRetry, onJoin, joining, faceOf = NO_FACE, now: givenNow, query }: TopicsViewProps) {
+export function TopicsView({ title, team, lists, tab, onTab, onRetry, onJoin, joining, faceOf = NO_FACE, now: givenNow, query }: TopicsViewProps) {
   // Drawn afresh each time it opens, so "now" is when it opened, as Peek's and Leaf's.
   const [opened] = useState(() => Date.now())
   const now = givenNow ?? opened
@@ -78,6 +82,7 @@ export function TopicsView({ title, lists, tab, onTab, onRetry, onJoin, joining,
           {...(joining ? { joining } : {})}
           words={WORDS}
           title={title}
+          {...(team ? { header: <PageHeader title="Initiatives" after={<TeamChip name={team.name} {...linkTo(team.href)} />} /> } : {})}
           // `inherit`: in a row the row's grey, as every list row's icon; on the page that did not load, the empty state's.
           icon={<KindIcon kind="topic" tone="inherit" />}
           {...(query ? { query } : {})}

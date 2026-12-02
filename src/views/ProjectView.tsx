@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react'
 import type { Editor } from '@tiptap/react'
 import { navigateTo } from '@/router'
 import { useOpenFile } from '@/launcher/openFile'
-import { PageHeader, TeamChip } from '@estiva-app/ui'
+import { PageHeader, TabRow, TeamChip } from '@estiva-app/ui'
 import { Breadcrumb } from '@/components/ui/Breadcrumb'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import { href, linkTo, type ProjectTab } from '@/router'
@@ -143,7 +143,7 @@ export interface ProjectViewProps {
 }
 
 /** Overview, Issues and the Journal (THE-28): its dot while an entry in it is new to you. */
-const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; unread?: boolean }[] => [
+export const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; unread?: boolean }[] => [
   { id: 'overview', label: 'Overview' },
   { id: 'issues', label: 'Issues' },
   { id: 'journal', label: 'Journal', unread: journalNew },
@@ -187,7 +187,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
     // toggle and the tabs swap content in place on the same route, so without them a test cannot tell "it
     // rendered" from "the click did nothing". A page that scrolls inside itself — see IssueView.
     <div data-surface="project" data-view={view} data-tab={tab} className="flex min-h-0 flex-1 [contain:size]">
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
+      <div className="flex min-w-0 flex-1 flex-col">
       {/* The kit's PageHeader (ONE-6, steps 4a and 4b) — see IssueView. The box before the name says it is a project — the sidebar's icon for one (Katerina, 2026-09-09). */}
       <PageHeader
         title={<Breadcrumb items={[{ label: 'Projects', ...linkTo(crumbs.projectsHref) }, { label: crumbs.title, icon: <IconBox size={16} stroke={1.5} /> }]} />}
@@ -196,34 +196,41 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
         members={members}
         actions={<PageActions what="project" comments={{ ...comments, unread: Object.values(stillUnread ?? {}).some((ids) => ids.length > 0) }} overview={overview} {...menu} readOnlyReason={readOnlyReason} lockedReason={lockedReason} />}
       />
-      {/* The tabs directly under the header, 16px below it, as they were. */}
-      <div className="flex min-h-8 items-center gap-3 px-6">
-        <Tabs tabs={tabsOf(journalNew ?? false)} active={tab} onChange={onTab} />
-        <div className="flex-1" />
-        {tab === 'issues' && (
-          <Tabs
-            tabs={[
-              { id: 'table', label: 'Table', icon: <IconTable size={16} stroke={1.5} /> },
-              { id: 'board', label: 'Board', icon: <IconLayoutKanban size={16} stroke={1.5} /> },
-            ]}
-            active={view}
-            onChange={onView}
-            size="small"
-          />
-        )}
-        {/* Not on the Journal: what is written there is an update or a decision, never an issue. The row keeps its height (min-h-8). */}
-        {onAddIssue && tab !== 'journal' && (
-          <Button variant="primary" onClick={onAddIssue} disabledReason={readOnlyReason}>
-            Add issue
-          </Button>
-        )}
-      </div>
+      {/* The kit's tab row, as every page with tabs has it (Katerina, 2 December): 20px under the bar, the page 24px
+          under it, the view switch and Add issue at its end. It stays while the page scrolls, as it did. */}
+      <TabRow<ProjectTab>
+        aria-label="Project"
+        tabs={tabsOf(journalNew ?? false)}
+        active={tab}
+        onChange={onTab}
+        end={
+          <>
+            {tab === 'issues' && (
+              <Tabs
+                tabs={[
+                  { id: 'table', label: 'Table', icon: <IconTable size={16} stroke={1.5} /> },
+                  { id: 'board', label: 'Board', icon: <IconLayoutKanban size={16} stroke={1.5} /> },
+                ]}
+                active={view}
+                onChange={onView}
+                size="small"
+              />
+            )}
+            {/* Not on the Journal: what is written there is an update or a decision, never an issue. The row keeps its height. */}
+            {onAddIssue && tab !== 'journal' && (
+              <Button variant="primary" onClick={onAddIssue} disabledReason={readOnlyReason}>
+                Add issue
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* Both columns scroll in a ScrollArea (D40): the bar takes no width, so the 24px of padding read the same with a bar as without. */}
       <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
         {tab === 'overview' && (
           // Blocks 16px apart (Katerina, 1 November).
-          <Centred>
+          <Centred underTabRow>
             {archivedNotice}
             <LiveHeader fields={<ProjectFields {...fields} readOnlyReason={readOnlyReason} lockedReason={lockedReason} />} title={header.title} titlePlaceholder="Untitled project" onRename={header.onRename} summary={header.summary} onSummarize={header.onSummarize} description={header.description} format={header.descriptionFormat} onDescribe={header.onDescribe} merges={header.merges} textPending={header.textPending} onMention={header.onMention} descriptionBy={header.descriptionBy} nameOf={header.nameOf} readOnly={!!(readOnlyReason ?? lockedReason)} upload={upload} onCommentOnBlock={readOnlyReason ?? commentsClosed ? undefined : comment.start} onCopyBlockLink={onCopyBlockLink} holdKey={about && `description:${about}`} onDescriptionEditor={setEditor} />
           </Centred>
