@@ -23,6 +23,10 @@ import { ErrorBoundary } from '@estiva-app/ui'
 import { startErrorReports } from './lib/errorReports'
 import { startPageTimings } from './lib/pageTimings'
 import { reloadForNewVersion } from './lib/reloadForNewVersion'
+import { readCopyEarly } from './nostr/deviceCopy'
+
+// The copy on the device is read while sign-in settles and the app's code loads (SPD-5): it is most of the wait.
+readCopyEarly()
 
 // A crash anywhere in Ship is reported to Estiva ID, built from a fixed list (PROD-4).
 startErrorReports()

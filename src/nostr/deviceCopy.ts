@@ -80,6 +80,47 @@ function rememberOwner(scope: string): void {
   }
 }
 
+/** The stored copy of the person this device last kept one for, read while the page is still booting (SPD-5). */
+let early: { scope: string; read: ReturnType<SnapshotStorage['load']> } | undefined
+
+/**
+ * Start reading the stored copy at once, before sign-in has settled and the app's code has loaded: the person this
+ * device last kept a copy for is very likely the one opening Ship again. Their copy is used only when the copy then
+ * opened is theirs ({@link openDeviceCopy}); anyone else's is never handed to the page.
+ */
+export function readCopyEarly(): void {
+  const owner = ownerOnDevice()
+  if (!owner || owner === CLEARING || early) return
+  // What index.html's script started reading, before any of the app's code had loaded.
+  const page = (globalThis as { __shipCopyEarly?: { scope: string; read: Promise<RawStored> } }).__shipCopyEarly
+  const read = page?.scope === owner ? page.read.then(storedFrom).catch(() => deviceStorage().load(owner)) : deviceStorage().load(owner)
+  read.then(() => performance.mark('ship-copy-early-read'), () => undefined)
+  early = { scope: owner, read }
+}
+
+/** What index.html's script read: the storage's rows as they are kept. */
+interface RawStored {
+  signOuts?: { epoch: number }
+  meta?: { version: number; filters: string[]; whole?: string[]; lists?: Record<string, string[]> }
+  rows?: { event: SignedEvent; seenAt: number; plaintext?: string }[]
+}
+
+/** As the storage's own `load` answers it. */
+function storedFrom(raw: RawStored): Awaited<ReturnType<SnapshotStorage['load']>> {
+  const epoch = raw.signOuts?.epoch ?? 0
+  if (!raw.meta || !raw.rows) return { epoch, record: null }
+  return {
+    epoch,
+    record: {
+      version: raw.meta.version,
+      filters: raw.meta.filters,
+      whole: raw.meta.whole ?? [],
+      lists: raw.meta.lists ?? {},
+      events: raw.rows.map(({ event, plaintext, seenAt }) => ({ event, seenAt, ...(plaintext !== undefined ? { plaintext } : {}) })),
+    },
+  }
+}
+
 /**
  * Keep a copy for this person on this relay, from now on. Another person's
  * copy on this device — they signed out somewhere other than Ship's menu, or
@@ -105,8 +146,11 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
       () => undefined,
     )
   }
+  // Read early for this same owner, nothing wiped since: that read is this load (`readCopyEarly`).
+  const before = early?.scope === scope && ownerOnDevice() === scope ? early.read : undefined
+  early = undefined
   const held: SnapshotStorage = {
-    load: (s) => wiped.then(() => base.load(s)),
+    load: (s) => (before && s === scope ? before : wiped.then(() => base.load(s))),
     save: (s, change) => base.save(s, change),
     clear: () => base.clear(),
   }
@@ -228,6 +272,7 @@ export function resetDeviceCopyForTest(next?: SnapshotStorage): void {
   current = undefined
   toKeep.length = 0
   toKeepWhole.length = 0
+  early = undefined
   leaving = false
   storage = next
 }

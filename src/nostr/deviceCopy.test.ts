@@ -3,7 +3,7 @@
  * kept for the person signed in, and nothing outlives their Ship sign-in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { memorySnapshotStorage } from '@estiva-app/platform'
+import { memorySnapshotStorage, snapshotScope } from '@estiva-app/platform'
 import { secretKeySigner, type SignedEvent } from '@estiva-app/protocol'
 import {
   OWNER_KEY,
@@ -12,6 +12,7 @@ import {
   followWipeElsewhere,
   keepRelayAnswer,
   openDeviceCopy,
+  readCopyEarly,
   readFromCopy,
   resetDeviceCopyForTest,
 } from './deviceCopy'
@@ -178,6 +179,54 @@ describe('the copy on the device', () => {
     followWipeElsewhere({ key: 'ship.estiva-id.token', newValue: SIGNED_OUT })
     await saved()
     expect(storage.records.size).toBe(1)
+  })
+})
+
+/**
+ * SPD-5: index.html's script starts reading the stored copy before the app's code has loaded, for the person the
+ * device last kept one for (`__shipCopyEarly`). The page takes that read up only when the copy it opens is theirs.
+ */
+describe('the copy read while the page boots', () => {
+  /** What index.html's script reads for `pubkey`: the storage's meta row and rows, from a page that kept `issue`. */
+  async function bootRead(pubkey: string) {
+    const kept = memorySnapshotStorage()
+    resetDeviceCopyForTest(kept)
+    openDeviceCopy(RELAY, ME)
+    keepRelayAnswer([filter], [issue])
+    await saved()
+    const { events, ...meta } = kept.records.get(snapshotScope(RELAY, ME))!
+    resetDeviceCopyForTest(memorySnapshotStorage()) // a reload, its own storage empty: only the boot read holds the copy
+    return { scope: snapshotScope(RELAY, pubkey), read: Promise.resolve({ meta, rows: events }) }
+  }
+  afterEach(() => {
+    delete (globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly
+  })
+
+  it('answers the reopen from what the boot read for the person signing in again', async () => {
+    Object.assign(globalThis, { __shipCopyEarly: await bootRead(ME) })
+    readCopyEarly()
+    openDeviceCopy(RELAY, ME)
+    const read = readFromCopy([filter])
+    await wait(0)
+    expect(await read).toEqual([issue])
+  })
+
+  it('negative control: a boot read for someone other than the device’s owner is not taken up', async () => {
+    Object.assign(globalThis, { __shipCopyEarly: await bootRead(SOMEONE) })
+    readCopyEarly()
+    openDeviceCopy(RELAY, ME)
+    const read = readFromCopy([filter])
+    await wait(0)
+    expect(await read).toBeNull()
+  })
+
+  it('never hands the device owner’s copy to somebody else who signs in on this page', async () => {
+    Object.assign(globalThis, { __shipCopyEarly: await bootRead(ME) })
+    readCopyEarly()
+    openDeviceCopy(RELAY, SOMEONE)
+    const read = readFromCopy([filter])
+    await wait(0)
+    expect(await read).toBeNull()
   })
 })
 
