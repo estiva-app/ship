@@ -45,6 +45,10 @@ export interface ProjectViewProps {
   crumbs: { projectsHref: string; title: string }
   /** The team it is in (`placedIn`): the one chip after the trail (Katerina, 18 November, D7). Absent: in no team, or not read yet. */
   team?: { id: string; name: string }
+  /** Concept (Private, Shared, Secret): who reads the project, said in the team chip's place. */
+  audience?: ReactNode
+  /** Concept: Publish on a private project, before the page's actions. */
+  publish?: ReactNode
   header: {
     title: string
     /** The one-line summary under the title (SPEC §6.12); absent when it has none. */
@@ -150,7 +154,7 @@ export const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; un
 ]
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, audience, publish, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -191,10 +195,10 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
       {/* The kit's PageHeader (ONE-6, steps 4a and 4b) — see IssueView. The box before the name says it is a project — the sidebar's icon for one (Katerina, 2026-09-09). */}
       <PageHeader
         title={<Breadcrumb items={[{ label: 'Projects', ...linkTo(crumbs.projectsHref) }, { label: crumbs.title, icon: <IconBox size={16} stroke={1.5} /> }]} />}
-        after={team && <TeamChip name={team.name} {...linkTo(href({ name: 'folder', id: team.id }))} />}
+        after={audience ?? (team && <TeamChip name={team.name} {...linkTo(href({ name: 'folder', id: team.id }))} />)}
         {...(edited ? { time: edited } : {})}
         members={members}
-        actions={<PageActions what="project" comments={{ ...comments, unread: Object.values(stillUnread ?? {}).some((ids) => ids.length > 0) }} overview={overview} {...menu} readOnlyReason={readOnlyReason} lockedReason={lockedReason} />}
+        actions={<>{publish}<PageActions what="project" comments={{ ...comments, unread: Object.values(stillUnread ?? {}).some((ids) => ids.length > 0) }} overview={overview} {...menu} readOnlyReason={readOnlyReason} lockedReason={lockedReason} /></>}
       />
       {/* The kit's tab row, as every page with tabs has it (Katerina, 2 December): 20px under the bar, the page 24px
           under it, the view switch and Add issue at its end. It stays while the page scrolls, as it did. */}

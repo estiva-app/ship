@@ -32,6 +32,12 @@ export type TeamFileRow = Omit<WorkItem, 'members' | 'description'>
  * never shows them (Miky, 2–4 Nov).
  */
 export interface TeamViewProps {
+  /** Concept (Private, Shared, Secret): the icon before the name, a lock or an eye for a private or secret team. */
+  icon?: ReactNode
+  /** Concept: what sits beside the name, e.g. who reads it, or Ask to join on a private team seen from outside. */
+  after?: ReactNode
+  /** Concept: the actions at the header's end, in place of the ⋮ menu. */
+  conceptActions?: ReactNode
   /** The team's name; absent, "Untitled team". */
   name?: string
   /** Who is in the team: up to three faces and the number, the kit's pill, nothing to press. Absent: no pill. */
@@ -64,15 +70,17 @@ export interface TeamViewProps {
 const NO_FACE = (): AvatarGroupMember => ({ name: '—' })
 
 /** A team's page, as Peek's: its header, then its initiatives, projects and issues in the kit's lists. */
-export function TeamView({ name, members, onRename, onArchive, archivedNotice, initiatives, onRetryInitiatives, projects, issues, others, fromChannel = false, faceOf = NO_FACE, now, teamId }: TeamViewProps) {
+export function TeamView({ icon, after, conceptActions, name, members, onRename, onArchive, archivedNotice, initiatives, onRetryInitiatives, projects, issues, others, fromChannel = false, faceOf = NO_FACE, now, teamId }: TeamViewProps) {
   const title = name ?? 'Untitled team'
   const nothing = Array.isArray(initiatives) && initiatives.length === 0 && projects.length === 0 && issues.length === 0
   return (
     // `data-surface`, `data-folder` and `data-source` are the smoke test's waypoints, as the old Folder page's.
     <div className="flex h-full min-h-0 flex-col" data-surface="folder" data-folder={teamId} data-source={fromChannel ? 'channel' : 'state'}>
       <PageHeader
-        leading={<IconUsers size={16} stroke={1.5} aria-hidden />}
+        leading={icon ?? <IconUsers size={16} stroke={1.5} aria-hidden />}
         title={title}
+        {...(after ? { after } : {})}
+        {...(conceptActions ? { actions: conceptActions } : {})}
         {...(members ? { members: <MembersPill readOnly members={members.faces.slice(0, 3)} count={members.count} /> } : {})}
         {...(onRename || onArchive
           ? {

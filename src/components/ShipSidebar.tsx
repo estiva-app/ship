@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { IconListSearch, IconPlus, IconUsers } from '@tabler/icons-react'
+import { IconEyeOff, IconListSearch, IconLock, IconPlus, IconUsers } from '@tabler/icons-react'
 import { CollapsibleSection, KindIcon, NavItem, NavTree, Sidebar as SidebarShell, useRememberedOpen } from '@estiva-app/ui'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonList } from '@/components/ui/Skeleton'
@@ -69,6 +69,21 @@ export interface SidebarFolder {
   addresses?: string[]
   /** What it lists by id (`FolderSummary.ids`): a project moved there since the relay keeps it in order (SHI-64). */
   ids?: string[]
+  /** Concept (Private, Shared, Secret): its icon says who reads it, a lock for a private team, an eye for a secret one, a person for Only me, people for a group. */
+  access?: 'private' | 'secret' | 'only-me' | 'shared'
+}
+
+/** Concept: the icon a team's row and page draw for who reads it. */
+export function AccessIcon({ access }: { access?: SidebarFolder['access'] }) {
+  switch (access) {
+    case 'private':
+    case 'only-me':
+      return <IconLock size={16} stroke={1.5} aria-hidden />
+    case 'secret':
+      return <IconEyeOff size={16} stroke={1.5} aria-hidden />
+    default:
+      return <IconUsers size={16} stroke={1.5} aria-hidden />
+  }
 }
 
 /**
@@ -123,6 +138,8 @@ export interface ShipSidebarProps {
    * column splits them (Katerina, 23 November). Absent while it is read, or when it could not be: every team in one list.
    */
   yours?: ReadonlySet<string>
+  /** Concept (Private, Shared, Secret): Only me and the groups you share with, under "Private", above the teams. */
+  spaces?: SidebarFolder[]
   className?: string
 }
 
@@ -140,7 +157,8 @@ const TOP = ENTRIES.filter(({ entry }) => entry !== 'topics')
 /** A team entry's row id: the tree's `selected` names one. */
 const rowId = (folder: string, entry: SidebarEntry) => `${folder}/${entry}`
 
-export function ShipSidebar({ openIssues, activeProjects, hrefFor, folders = [], onNewFolder, current, topics, openTopic, openFile, loading = false, foldersLoading = false, yours, className }: ShipSidebarProps) {
+/** Ship's sidebar: Projects and Issues, your newest initiatives, then the teams. */
+export function ShipSidebar({ openIssues, activeProjects, hrefFor, folders = [], onNewFolder, current, topics, openTopic, openFile, loading = false, foldersLoading = false, yours, spaces, className }: ShipSidebarProps) {
   useReportFailure(topics === 'failed' ? 'not-loaded' : undefined)
   const from = useOpenedFromInitiative()
   // The click is spent once another page opens: the same project opened later some other way is lit under its team.
@@ -225,6 +243,13 @@ export function ShipSidebar({ openIssues, activeProjects, hrefFor, folders = [],
         which teams are coming is exactly what is not known yet.
       */}
       {/* The kit's skeleton while the teams are read; then a row each, 8px apart, as Peek's Teams column spaces them. */}
+      {spaces && spaces.length > 0 && (
+        <NavTree title="Private" spaced>
+          {spaces.map((space) => (
+            <TeamRow key={space.id} team={space} current={place} hrefFor={hrefFor} />
+          ))}
+        </NavTree>
+      )}
       <NavTree
         title={pending ? undefined : 'Teams'}
         titleActions={onNewFolder ? [{ icon: <IconPlus size={16} stroke={1.5} />, tooltip: 'New team', onClick: onNewFolder }] : undefined}
@@ -261,7 +286,7 @@ function TeamRow({ team, current, hrefFor }: { team: SidebarFolder; current?: Si
     <NavItem
       href={href({ name: 'folder', id: team.id })}
       label={team.name ?? team.id}
-      icon={<IconUsers size={16} stroke={1.5} aria-hidden />}
+      icon={<AccessIcon access={team.access} />}
       active={pageOpen}
       open={open}
       onOpenChange={setOpen}
