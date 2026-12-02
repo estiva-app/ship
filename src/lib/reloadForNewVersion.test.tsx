@@ -33,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -43,7 +44,8 @@ describe('a part a deploy replaced', () => {
     const target = new EventTarget() as unknown as Window
     const reload = vi.fn()
     let clock = 1_000_000
-    reloadForNewVersion({ target, store: memoryStore(), now: () => clock, reload })
+    const store = memoryStore()
+    reloadForNewVersion({ target, store: () => store, now: () => clock, online: () => true, reload })
 
     expect(partNotFetched(target).defaultPrevented).toBe(true)
     expect(reload).toHaveBeenCalledTimes(1)
@@ -58,20 +60,34 @@ describe('a part a deploy replaced', () => {
     expect(reload).toHaveBeenCalledTimes(2)
   })
 
-  it('fails as before when the browser keeps no session storage, so it cannot loop', async () => {
+  it('starts, and fails as before, in a browser that blocks storage, so it cannot loop', async () => {
     const { reloadForNewVersion } = await import('./reloadForNewVersion')
     const target = new EventTarget() as unknown as Window
     const reload = vi.fn()
-    const locked = {
-      getItem: () => {
-        throw new DOMException('denied', 'SecurityError')
-      },
-      setItem: () => {},
+    const blocked = () => {
+      throw new DOMException('denied', 'SecurityError')
     }
-    reloadForNewVersion({ target, store: locked, reload })
+    expect(() => reloadForNewVersion({ target, store: blocked, online: () => true, reload })).not.toThrow()
 
     expect(partNotFetched(target).defaultPrevented).toBe(false)
     expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('does not reload an offline tab into the browser’s “no internet” page: the part fails as before', async () => {
+    const { reloadForNewVersion } = await import('./reloadForNewVersion')
+    const target = new EventTarget() as unknown as Window
+    const reload = vi.fn()
+    let online = false
+    const store = memoryStore()
+    reloadForNewVersion({ target, store: () => store, online: () => online, reload })
+
+    expect(partNotFetched(target).defaultPrevented).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
+
+    // Back online, the next miss is an old tab again.
+    online = true
+    expect(partNotFetched(target).defaultPrevented).toBe(true)
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('sends no crash report for the part that broke as the page reloads, and reports a crash again on a page that stayed', async () => {
@@ -85,10 +101,12 @@ describe('a part a deploy replaced', () => {
     )
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { startErrorReports } = await import('./errorReports')
-    const { reloadForNewVersion } = await import('./reloadForNewVersion')
+    const { reloadForNewVersion, RELOAD_HOLDS_MS } = await import('./reloadForNewVersion')
     startErrorReports()
     const reload = vi.fn()
-    reloadForNewVersion({ store: memoryStore(), reload })
+    const store = memoryStore()
+    let reloadedAt = 0
+    reloadForNewVersion({ store: () => store, online: () => true, reload: () => void (reload(), (reloadedAt = Date.now())) })
 
     // The Journal box's file is gone: Vite says so, the import then gives nothing, and the box breaks.
     const Box = lazy(async () => {
@@ -107,9 +125,10 @@ describe('a part a deploy replaced', () => {
     expect(reload).toHaveBeenCalledTimes(1)
     expect(reports).toEqual([])
 
-    // The reload never happened (a "Leave site?" the person cancelled): a crash now is one a person sees.
+    // The reload never happened (a "Leave site?" the person answered Stay): a crash after the hold is one a person sees.
     cleanup()
-    window.dispatchEvent(new Event('pageshow'))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(reloadedAt + RELOAD_HOLDS_MS + 1)
     function Crash(): null {
       throw new Error('a real crash')
     }

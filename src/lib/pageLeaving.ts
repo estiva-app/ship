@@ -25,16 +25,14 @@ let watching = false
 export function watchPageLeaving(target: Window = window): void {
   if (watching) return
   watching = true
-  target.addEventListener('beforeunload', markPageLeaving)
-  target.addEventListener('pagehide', markPageLeaving)
+  const leaves = () => {
+    leavingUntil = Date.now() + LEAVE_HOLDS_MS
+  }
+  target.addEventListener('beforeunload', leaves)
+  target.addEventListener('pagehide', leaves)
   target.addEventListener('pageshow', () => {
     leavingUntil = 0
   })
-}
-
-/** The page is about to leave because Ship itself reloads it (SHIP-T), before the browser says so. */
-export function markPageLeaving(): void {
-  leavingUntil = Date.now() + LEAVE_HOLDS_MS
 }
 
 /** True from the moment the page starts to leave. */
