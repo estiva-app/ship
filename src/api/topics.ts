@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRetryingRead } from '@estiva-app/platform'
 import { activityTopics, addableTopics, readTopicActivity, type ReadTopic, type TopicsRead, type YourTopicsRead } from '@estiva-app/interop'
-import { readAllTopics, readSidebarTopics, readTopicDocuments, readTopicMembers, readTopicPlace, topicAsDrawn, type ForeignObject, type FolderSummary, type TopicOfFile } from './foreign'
+import { fromCopy, readAllTopics, readSidebarTopics, readTopicDocuments, readTopicMembers, readTopicPlace, topicAsDrawn, type ForeignObject, type FolderSummary, type TopicOfFile } from './foreign'
+import { keepsCopy } from './index'
 import { knowSpaces, knowSpacesAmong } from '@/lib/topicLinks'
 import { foldersNow, heldFolders } from './useFolders'
 import { useLandedReadState } from './readStateSync'
@@ -365,7 +366,17 @@ export interface PerTopic<T> {
  * you are working in it: a topic moves on the next open or the next return,
  * not under the pointer (Miky, 6 Nov). No live watch.
  */
-function perTopicRead<T>(read: (topics: ReadTopic[]) => Promise<ReadonlyMap<string, T>>, { onReturn: rereads = true } = {}) {
+function perTopicRead<T>(
+  read: (topics: ReadTopic[]) => Promise<ReadonlyMap<string, T>>,
+  {
+    onReturn: rereads = true,
+    copy,
+  }: {
+    onReturn?: boolean
+    /** The same read answered from the copy on the device (SPD-6): drawn until the relay's answer lands, which replaces it. */
+    copy?: (topics: ReadTopic[]) => Promise<ReadonlyMap<string, T>>
+  } = {},
+) {
   let values = new Map<string, T>()
   const failed = new Set<string>()
   const inFlight = new Map<string, Promise<void>>()
@@ -380,9 +391,23 @@ function perTopicRead<T>(read: (topics: ReadTopic[]) => Promise<ReadonlyMap<stri
   const load = (key: string, topics: ReadTopic[]): Promise<void> => {
     const on = inFlight.get(key)
     if (on) return on
+    let landed = false
+    if (copy && keepsCopy)
+      void copy(topics).then(
+        (next) => {
+          // Only what nothing has answered yet: the relay's answer always wins.
+          const fresh = [...next].filter(([address]) => !values.has(address))
+          if (landed || !fresh.length) return
+          values = new Map([...values, ...fresh])
+          version += 1
+          for (const listener of listeners) listener()
+        },
+        () => undefined,
+      )
     const reading = read(topics)
       .then(
         (next) => {
+          landed = true
           values = new Map([...values, ...next])
           stampLanding(values)
           failed.delete(key)
@@ -462,7 +487,9 @@ function perTopicRead<T>(read: (topics: ReadTopic[]) => Promise<ReadonlyMap<stri
  * by (interop's `readTopicActivity`, TOPI-10): the sidebar's five and Your
  * topics, and Explore's Last active.
  */
-const activity = perTopicRead<number>(async (topics) => (await readTopicActivity((filters) => relay.query(filters as never), activityTopics(topics), { times })).at)
+const activity = perTopicRead<number>(async (topics) => (await readTopicActivity((filters) => relay.query(filters as never), activityTopics(topics), { times })).at, {
+  copy: async (topics) => (await readTopicActivity(fromCopy.query, activityTopics(topics), { times: fromCopy.times })).at,
+})
 
 /**
  * Who each topic lists, by key (record a-place-lists-who-chose-a-level-and-its-teams-members): Explore's Members, a count and faces.
