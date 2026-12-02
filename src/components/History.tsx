@@ -9,6 +9,8 @@ export interface HistoryEntry {
   /** Seconds. */
   at: number
   text: string
+  /** Why, as the change's writer said it (§6.2): drawn under its line, once a change. */
+  note?: string
 }
 
 /**
@@ -30,6 +32,7 @@ export function History({ entries, className }: { entries: HistoryEntry[]; class
           <Avatar name={entry.by.name} src={entry.by.picture} bot={entry.by.bot} size={16} className="mt-0.5 shrink-0" />
           <span className="min-w-0 flex-1 text-text-secondary">
             <span className={cn('font-medium', entry.by.name ? 'text-text-primary' : 'text-text-muted')}>{entry.by.name ?? '—'}</span> {entry.text}
+            {entry.note && <span className="block text-caption text-text-muted">{entry.note}</span>}
           </span>
           <WithTooltip label={new Date(entry.at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}>
             <span className="shrink-0 whitespace-nowrap pt-px text-caption text-text-muted">{ago(entry.at)}</span>

@@ -41,6 +41,16 @@ describe("a project's History", () => {
     expect(entries[0]!.at).toBe(1_700_000_000 + seq)
   })
 
+  it('says why under a change, once for a change that set several fields, as its writer noted it', () => {
+    const convert = { ...change('form', `30851:${AUTHOR}:x`), note: 'Miky asked to make it an issue: said in a Claude session' }
+    const entries = history([change('status', 'planned'), convert, { ...convert, field: 'status', value: 'completed' }])
+    expect(entries.map((entry) => [entry.text, entry.note])).toEqual([
+      ['set status to Completed', undefined],
+      ['made it an issue', 'Miky asked to make it an issue: said in a Claude session'],
+      ['set status to Planned', undefined],
+    ])
+  })
+
   it('names the lead it was given, and the one it took away', () => {
     expect(history([change('lead', LEAD), change('lead', '')]).map((entry) => entry.text)).toEqual(['removed Ana Duarte as the lead', 'made Ana Duarte the lead'])
   })

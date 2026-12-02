@@ -43,6 +43,8 @@ export function withChangesOf<S extends FolderState>(file: Project | Issue, stat
 
 export function historyFor(addr: string, state: FolderState, directory: DirectoryView, statuses: VocabEntry[] = ISSUE_STATUSES): HistoryEntry[] {
   const before = new Map<string, string>()
+  // A change setting several fields is several lines with one note: it goes on the first, which reads last, under them all.
+  const noted = new Set<string>()
   return state.activity
     .filter((change) => change.target === addr)
     // Somebody else's "false" on your membership is not a leave (§11.8): the fold ignores it, and so does the history.
@@ -50,7 +52,11 @@ export function historyFor(addr: string, state: FolderState, directory: Director
     .map((change) => {
       const previous = before.get(change.field)
       before.set(change.field, change.value)
-      return { id: change.id, by: directory.personOf(change.author), at: change.createdAt, text: changeInWords(change.field, change.value, previous, state, directory, change.author, statuses) }
+      // Who asked and why, beside the change (record an-agents-change-says-why-in-its-note): "Miky asked to make it an issue: …".
+      const note = change.note?.trim() && !noted.has(change.id) ? change.note.trim() : undefined
+      noted.add(change.id)
+      const text = changeInWords(change.field, change.value, previous, state, directory, change.author, statuses)
+      return { id: change.id, by: directory.personOf(change.author), at: change.createdAt, text, ...(note ? { note } : {}) }
     })
     .reverse()
 }
