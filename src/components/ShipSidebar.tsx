@@ -138,7 +138,7 @@ export interface ShipSidebarProps {
    * column splits them (Katerina, 23 November). Absent while it is read, or when it could not be: every team in one list.
    */
   yours?: ReadonlySet<string>
-  /** Concept (Private, Shared, Secret): Only me and the groups you share with, under "Private", above the teams. */
+  /** Concept (Private, Shared, Secret): Only me and the groups you share with, under "Mine", above the teams. */
   spaces?: SidebarFolder[]
   className?: string
 }
@@ -244,7 +244,7 @@ export function ShipSidebar({ openIssues, activeProjects, hrefFor, folders = [],
       */}
       {/* The kit's skeleton while the teams are read; then a row each, 8px apart, as Peek's Teams column spaces them. */}
       {spaces && spaces.length > 0 && (
-        <NavTree title="Private" spaced>
+        <NavTree title="Mine" spaced>
           {spaces.map((space) => (
             <TeamRow key={space.id} team={space} current={place} hrefFor={hrefFor} />
           ))}

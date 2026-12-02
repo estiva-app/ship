@@ -18,7 +18,7 @@ import { AudienceChip, PublishDialog, type Audience } from './privacy'
 /*
   Private, Shared, Secret in Ship, drawn on Ship as it ships (origin/main 3ee8eb5): the frame is the app's AppShell
   and ShipSidebar, the pages its own ProjectView and TeamView, fed fixtures. What the brainstorm changes:
-  - the sidebar's Private section (Only me, and a group shared with Ravi) above Teams, and each team's lock or eye;
+  - the sidebar's Mine section (Only me, and a group shared with Ravi) above Teams, and each team's lock or eye;
   - a project's chip says who reads it, in the team chip's place;
   - Publish on a private project, the one way it reaches a team;
   - a private team seen from outside: its name and its front, and Ask to join;
@@ -37,7 +37,7 @@ const SECONDS = Math.floor(NOW / 1000)
 const FACES = { a: ANA, r: RAVI, m: MARA }
 const faceOf = (key: string) => FACES[key as keyof typeof FACES] ?? { name: '—' }
 
-/** Ship's frame: its sidebar with the Private section, and the page. */
+/** Ship's frame: its sidebar with the Mine section, and the page. */
 function Shell({ team, children }: { team?: string; children: ReactNode }) {
   return (
     <div className="h-screen">
