@@ -114,6 +114,9 @@ export function loadAllEvents(threads: (folder: string) => boolean): Promise<Wor
   return store.loadAllEvents(firstLoad('workspace'), threads)
 }
 
+/** Whether this tab keeps a copy on the device (SPD-5): signed in with Estiva ID. Without one, the relay is asked at once. */
+export const keepsCopy: boolean = signer.kind === 'estiva-id'
+
 /**
  * The workspace as the copy on the device last saw it, with the opened project or issue's own reads (SPD-5), or
  * `null` when the copy cannot answer every read the screen needs: then nothing is drawn from it.

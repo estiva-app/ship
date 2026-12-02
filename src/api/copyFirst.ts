@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { keepsCopy } from './index'
 
 /**
  * A read answered from the copy on the device once per page load, for a screen to draw while the relay's own read
@@ -17,7 +18,7 @@ export function copyFirst<T>(read: () => Promise<T>): CopyFirst<T> {
   const listeners = new Set<() => void>()
   return {
     ask() {
-      if (asked) return
+      if (asked || !keepsCopy) return
       asked = true
       void read().then(
         (answer) => {

@@ -8,6 +8,9 @@ import { RelayBusyError } from '@estiva-app/protocol'
   again on a tick at all, with the socket live (APP-9).
 */
 vi.mock('./index', () => ({
+  keepsCopy: false,
+  loadFromCopy: vi.fn(),
+  readThreadsFromCopy: vi.fn(),
   loadAllEvents: vi.fn(),
   loadOpened: vi.fn(),
   reloadFolders: vi.fn(),

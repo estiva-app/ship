@@ -5,7 +5,7 @@ import { useRefresh } from '../lib/useRefresh'
 import { isRateLimited, isRelayBusy, pausedForMs, relayBudget } from '../lib/relayBudget'
 import { forgetClockSkew, readClockProblem } from './clock'
 import { useLiveWorkspace } from './liveWorkspace'
-import { foldWorkspace, holdsThreads, loadAllEvents, loadFromCopy, loadOpened, readThreads, readThreadsFromCopy, reloadFolders, type ThreadsWanted } from './index'
+import { foldWorkspace, holdsThreads, keepsCopy, loadAllEvents, loadFromCopy, loadOpened, readThreads, readThreadsFromCopy, reloadFolders, type ThreadsWanted } from './index'
 
 /** What the relay's "retry in Ns" can fall short of its window by: it rounds down to whole seconds. */
 const ROUNDED_DOWN_MS = 1_000
@@ -368,7 +368,7 @@ export function useWorkspace(opened?: Opened): Workspace {
     /* The copy on the device first (SPD-5): the screen as the person left it, whole, while the relay is asked as
        before. Only when the copy answers every read the screen needs; otherwise it waits for the relay, never
        drawn half-filled. The relay's first whole read replaces it. */
-    const fromDevice = loadFromCopy(opened, () => false).then(
+    const fromDevice = keepsCopy && loadFromCopy(opened, () => false).then(
       (own) => {
         if (!own || !mounted.current || events.current) return false
         copied.current = own
@@ -409,8 +409,11 @@ export function useWorkspace(opened?: Opened): Workspace {
       asked = true
       askRelay(drewFromCopy)
     }
-    waited = setTimeout(() => askOnce(false), COPY_FIRST_MS)
-    void fromDevice.then(askOnce)
+    if (!fromDevice) askOnce(false)
+    else {
+      waited = setTimeout(() => askOnce(false), COPY_FIRST_MS)
+      void fromDevice.then(askOnce)
+    }
     return () => {
       mounted.current = false
       clearTimeout(waited)

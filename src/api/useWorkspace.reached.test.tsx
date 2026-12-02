@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
   poll's real timer, with the socket live, as `useWorkspace.poll.test.tsx` runs it: live, nothing polls by itself.
 */
 vi.mock('./index', () => ({
+  keepsCopy: false,
+  loadFromCopy: vi.fn(),
+  readThreadsFromCopy: vi.fn(),
   loadAllEvents: vi.fn(),
   loadOpened: vi.fn(),
   reloadFolders: vi.fn(),

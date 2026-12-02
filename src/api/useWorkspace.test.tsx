@@ -4,7 +4,8 @@ import { RelayBusyError } from '@estiva-app/protocol'
 
 // The fold is the identity here, so a test hands the hook a state directly and
 // reads it back — what is under test is which read runs, not what it folds to.
-vi.mock('./index', () => ({ loadAllEvents: vi.fn(), loadOpened: vi.fn(), reloadFolders: vi.fn(), readThreads: vi.fn(), holdsThreads: vi.fn(), foldWorkspace: (read: unknown) => read }))
+// No copy on the device here (SPD-5): `useWorkspace.copy.test.tsx` draws from one.
+vi.mock('./index', () => ({ keepsCopy: false, loadFromCopy: vi.fn(), readThreadsFromCopy: vi.fn(), loadAllEvents: vi.fn(), loadOpened: vi.fn(), reloadFolders: vi.fn(), readThreads: vi.fn(), holdsThreads: vi.fn(), foldWorkspace: (read: unknown) => read }))
 
 /**
  * The socket, stubbed so this file keeps testing the read machinery.
