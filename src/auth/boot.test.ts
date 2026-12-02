@@ -176,6 +176,13 @@ describe('the copy on the device at a cold load (SPD-4)', () => {
     expect(storage.records.size).toBe(0)
   })
 
+  it('wipes it when the page does not enter though an ended token is still held (no refresh token to renew it)', async () => {
+    validSession({ expiresAt: Date.now() + 30_000 })
+    const { boot, storage } = await pageWithCopy()
+    expect((await boot.bootAuth()).kind).not.toBe('app')
+    expect(storage.records.size).toBe(0)
+  })
+
   it('wipes it when Ship opens with no sign-in at all, even as the page leaves to probe for one', async () => {
     const { boot, storage } = await pageWithCopy()
     expect(await boot.bootAuth()).toEqual({ kind: 'leaving' })

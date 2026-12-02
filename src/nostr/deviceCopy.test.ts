@@ -103,6 +103,23 @@ describe('the copy on the device', () => {
     expect(storage.records.size).toBe(0)
   })
 
+  it('a sign-out whose wipe never finished is wiped by the next page, whoever signs in', async () => {
+    const storage = memorySnapshotStorage()
+    resetDeviceCopyForTest(storage)
+    openDeviceCopy(RELAY, ME)
+    keepRelayAnswer([filter], [issue])
+    await saved()
+    // The page left before its clear landed: the owner says signed out, the rows are still there.
+    page.set(OWNER_KEY, SIGNED_OUT)
+
+    resetDeviceCopyForTest(storage)
+    openDeviceCopy(RELAY, ME)
+    const read = readFromCopy([filter])
+    await wait(0)
+    expect(await read).toBeNull()
+    expect(storage.records.size).toBe(0)
+  })
+
   it('a page with nobody signed in (the anonymous key) keeps nothing', async () => {
     const storage = memorySnapshotStorage()
     resetDeviceCopyForTest(storage)
