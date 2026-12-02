@@ -53,10 +53,14 @@ export function historyFor(addr: string, state: FolderState, directory: Director
       const previous = before.get(change.field)
       before.set(change.field, change.value)
       // Who asked and why, beside the change (record an-agents-change-says-why-in-its-note): "Miky asked to make it an issue: …".
-      const note = change.note?.trim() && !noted.has(change.id) ? change.note.trim() : undefined
-      noted.add(change.id)
+      // An agent's change must say why, and an archive's resolution is its why; a person's change from Ship carries
+      // only the action's label ("Rename", "Status → done"), which the line already says, so it is left out.
+      const by = directory.personOf(change.author)
+      const why = by.bot === true || change.field === 'archived' ? change.note?.trim() : undefined
+      const note = why && !noted.has(change.id) ? why : undefined
+      if (why) noted.add(change.id)
       const text = changeInWords(change.field, change.value, previous, state, directory, change.author, statuses)
-      return { id: change.id, by: directory.personOf(change.author), at: change.createdAt, text, ...(note ? { note } : {}) }
+      return { id: change.id, by, at: change.createdAt, text, ...(note ? { note } : {}) }
     })
     .reverse()
 }
