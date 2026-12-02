@@ -52,8 +52,14 @@ describe("a project's History", () => {
     ])
   })
 
-  it("says an archive's resolution under it, whoever archived it", () => {
-    expect(history([{ ...change('archived', 'true'), note: 'Shipped in 0.45' }]).map((entry) => entry.note)).toEqual(['Shipped in 0.45'])
+  it("says an archive's resolution under it, whoever archived it, and never the old placeholder", () => {
+    const entries = history([{ ...change('archived', 'true'), note: 'archived' }, { ...change('archived', ''), note: '' }, { ...change('archived', 'true'), note: 'Shipped in 0.45' }])
+    expect(entries.map((entry) => entry.note)).toEqual(['Shipped in 0.45', undefined, undefined])
+  })
+
+  it("leaves out an agent's note that only says the change again", () => {
+    const entries = history([{ ...change('status', 'completed'), author: AGENT, note: 'Status → completed' }, { ...change('title', 'New'), author: AGENT, note: 'Rename' }])
+    expect(entries.map((entry) => entry.note)).toEqual([undefined, undefined])
   })
 
   it('names the lead it was given, and the one it took away', () => {
