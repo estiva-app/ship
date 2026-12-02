@@ -445,8 +445,9 @@ export function useWorkspace(opened?: Opened): Workspace {
   // first read lands, or when it found none. The poll then keeps asking, or a
   // first read the relay was too busy for is never asked again and the busy
   // banner's "clears on its own" never comes true (APP-9). The same rate as a
-  // tab with no socket.
-  useRefresh(poll, { interval: !live || !state?.folders.length || behind })
+  // tab with no socket. A screen drawn from the copy has Folders but no watch yet (it opens with the relay's first
+  // read), so it keeps asking too, or a first read refused as busy leaves it on the copy (SPD-5).
+  useRefresh(poll, { interval: !live || !state?.folders.length || behind || fromCopy })
 
   // Behind: the browser saying it is back online asks at once, rather than at the next tick (SHI-72).
   useEffect(() => {
