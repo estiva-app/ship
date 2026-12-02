@@ -7,7 +7,8 @@ import { ListReadRelay } from '../nostr/listReadRelay'
 import { readFileReads } from './fileReads'
 import { ID_CONFIG, RELAY_URL } from '../config'
 import { relayClockSkew } from './clock'
-import { heldBearer, heldToken, renew } from '../auth/estivaId'
+import { heldBearer, heldToken, renew, sessionEnded, subscribeSessionEnded } from '../auth/estivaId'
+import { clearDeviceCopy, keepRelayAnswer, openDeviceCopy } from '../nostr/deviceCopy'
 import { heardRefusal } from '../lib/failureReports'
 import { heardFromRelay, hearingSigner } from '../lib/heardFailures'
 import { answerWithin } from './answerWithin'
@@ -102,6 +103,19 @@ const fetchReportingQuota: FetchLike = async (url, init) => {
 // Plain reads asked together go out as one request: an open spent 74–99 of a person's 300 a minute (SHI-61).
 // A change refused for the per-minute limit waits for the minute to turn and goes through (SHI-69).
 export const relay = answering(new ListReadRelay(RELAY_URL, hearingSigner(signer), { fetch: fetchReportingQuota, onRefused: heardRefusal, mergeReadsMs: MERGE_READS_MS, ...WRITE_WAIT }))
+
+/*
+  What the relay answered is kept on the device for the person signed in, and goes when that sign-in ends: signed
+  out here or in another tab, or a renewal refused (SPD-4). The anonymous key keeps nothing.
+  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/until-the-shared-copy-ship-keeps-its-own-for-as-long-as-its-sign-in.md
+*/
+if (signer.kind === 'estiva-id') {
+  openDeviceCopy(RELAY_URL, signer.pubkey)
+  relay.onAnswer = keepRelayAnswer
+}
+subscribeSessionEnded(() => {
+  if (sessionEnded()) void clearDeviceCopy()
+})
 
 /** The relay's NIP-11, asked once, on the first read that needs it: which types it searches by their current words. */
 let fileReads: Promise<RelayFileReads> | undefined

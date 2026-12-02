@@ -1,0 +1,178 @@
+/**
+ * The copy on the device of what the relay told Ship (SPD-4).
+ *
+ * Every answer the relay gives a `POST /query` is kept here, for the person
+ * signed in, when the tab is idle: `@estiva-app/platform`'s event snapshot,
+ * signed events and never a folded view, in IndexedDB per relay and person, as
+ * Peek's `deviceCopy.ts`. Nothing draws from it yet; "Every Ship screen draws
+ * from the copy first" does.
+ *
+ * It lasts exactly as long as the Ship sign-in. Signing out of Ship wipes it,
+ * every tab following; a sign-in that ends on the page wipes it; Ship opened
+ * without a valid sign-in wipes it before it draws anything (`main.tsx`); a
+ * different person signing in wipes it before theirs is read. Signing out of
+ * Peek alone leaves it. The anonymous key a page runs on without a sign-in is
+ * somebody else, and keeps nothing.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/until-the-shared-copy-ship-keeps-its-own-for-as-long-as-its-sign-in.md
+ */
+import {
+  answerFromCopy,
+  createEventSnapshot,
+  indexedDbSnapshotStorage,
+  memorySnapshotStorage,
+  snapshotScope,
+  type EventSnapshot,
+  type IdbFactoryLike,
+  type SnapshotStorage,
+} from '@estiva-app/platform'
+import type { SignedEvent } from '@estiva-app/protocol'
+
+/**
+ * Bump when what Ship folds from the copy changes meaning: a copy written
+ * under another version is dropped unread and the next load reads the relay.
+ */
+export const DEVICE_COPY_VERSION = 1
+
+/** Ship's own database, apart from Peek's on its own origin and from the shared copy to come. */
+export const DATABASE = 'ship-device-copy'
+
+/** Whose copy this device last held: somebody else signing in wipes it first. */
+export const OWNER_KEY = 'ship-device-copy-owner'
+
+/** Kept as the owner while a sign-out's clear may not have finished: the next copy opened wipes first. */
+export const SIGNED_OUT = 'signed-out'
+
+/** How long a read from the copy waits for it to load: the relay's read runs beside it and wins if it lands first. */
+const READY_WAIT_MS = 3_000
+
+let storage: SnapshotStorage | undefined
+function deviceStorage(): SnapshotStorage {
+  storage ??=
+    typeof indexedDB === 'undefined'
+      ? memorySnapshotStorage()
+      : indexedDbSnapshotStorage(indexedDB as unknown as IdbFactoryLike, DATABASE)
+  return storage
+}
+
+/** The person this page keeps a copy for: set once, when the page is signed in. */
+let current: { scope: string; snapshot: EventSnapshot } | undefined
+/** Set by a wipe: from then on this page keeps nothing, whatever answers still arrive. */
+let leaving = false
+
+function ownerOnDevice(): string | null {
+  try {
+    return localStorage.getItem(OWNER_KEY)
+  } catch {
+    return null
+  }
+}
+
+function rememberOwner(scope: string): void {
+  try {
+    localStorage.setItem(OWNER_KEY, scope)
+  } catch {
+    // Without storage the copy is this page's alone anyway.
+  }
+}
+
+/**
+ * Keep a copy for this person on this relay, from now on. Another person's
+ * copy on this device — they signed out somewhere other than Ship's menu, or
+ * their sign-in ran out — is removed before this one is read.
+ */
+export function openDeviceCopy(relayUrl: string, pubkey: string): void {
+  if (leaving) return
+  const scope = snapshotScope(relayUrl, pubkey)
+  if (current?.scope === scope) return
+  current?.snapshot.discard()
+  const base = deviceStorage()
+  const previous = ownerOnDevice()
+  const wiped = previous && previous !== scope ? base.clear().catch(() => undefined) : Promise.resolve()
+  rememberOwner(scope)
+  const held: SnapshotStorage = {
+    load: (s) => wiped.then(() => base.load(s)),
+    save: (s, change) => base.save(s, change),
+    clear: () => base.clear(),
+  }
+  current = { scope, snapshot: createEventSnapshot({ storage: held, scope, version: DEVICE_COPY_VERSION }) }
+}
+
+function settled<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  return Promise.race([promise, new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), ms))])
+}
+
+/**
+ * What the copy holds for these filters, or `null` when it has never seen the
+ * relay answer them, or nobody is signed in: a read that waits for the relay.
+ */
+export async function readFromCopy(filters: Record<string, unknown>[]): Promise<SignedEvent[] | null> {
+  const snapshot = current?.snapshot
+  if (!snapshot || leaving) return null
+  await settled(snapshot.ready, READY_WAIT_MS)
+  return current?.snapshot === snapshot && !leaving ? answerFromCopy(snapshot, filters) : null
+}
+
+/** Relay answers waiting to be kept: taken in when the tab is idle, never in front of a click. */
+const toKeep: { snapshot: EventSnapshot; filters: Record<string, unknown>[]; events: SignedEvent[] }[] = []
+let keeping = false
+
+function keepWhenIdle(): void {
+  if (keeping) return
+  keeping = true
+  const run = () => {
+    keeping = false
+    const started = performance.now()
+    // About one frame's work per idle slot, in the order the answers came.
+    while (toKeep.length && performance.now() - started < 12) {
+      const { snapshot, filters, events } = toKeep.shift()!
+      if (snapshot === current?.snapshot && !leaving) snapshot.absorb(filters, events)
+    }
+    if (toKeep.length) keepWhenIdle()
+  }
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 2_000 })
+  else setTimeout(run, 50)
+}
+
+/** Keep the relay's answer to one `POST /query`: what it sent, and what it no longer has. */
+export function keepRelayAnswer(filters: Record<string, unknown>[], events: SignedEvent[]): void {
+  if (!current || leaving) return
+  toKeep.push({ snapshot: current.snapshot, filters, events })
+  keepWhenIdle()
+}
+
+/** The sign-in ended (signed out here or in another tab, refused, or never there): every copy on this device goes. Never throws; waits at most `ms`. */
+export async function clearDeviceCopy(ms = 1_000): Promise<void> {
+  leaving = true
+  current?.snapshot.discard()
+  current = undefined
+  toKeep.length = 0
+  // If the clear below does not finish before the page leaves, the next copy opened wipes first.
+  rememberOwner(SIGNED_OUT)
+  await settled(
+    deviceStorage()
+      .clear()
+      .catch(() => undefined),
+    ms,
+  )
+}
+
+/**
+ * Another tab wiped the copy. This tab stops keeping anything and clears
+ * again: a save it had in flight could otherwise land after the other tab's
+ * clear and refill the copy.
+ */
+export function followWipeElsewhere(event: Pick<StorageEvent, 'key' | 'newValue'>): void {
+  if (event.key !== OWNER_KEY || event.newValue !== SIGNED_OUT || leaving) return
+  void clearDeviceCopy()
+}
+if (typeof window !== 'undefined') window.addEventListener('storage', followWipeElsewhere)
+
+/** Tests: forget the open copy and use this storage. */
+export function resetDeviceCopyForTest(next?: SnapshotStorage): void {
+  current?.snapshot.close()
+  current = undefined
+  toKeep.length = 0
+  leaving = false
+  storage = next
+}

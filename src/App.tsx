@@ -34,6 +34,7 @@ import { useSidebarTopics } from '@/api/useSidebarTopics'
 import { isTopicAddress } from '@/lib/topicLinks'
 import { ID_CONFIG, RELAY_URL } from './config'
 import { beginSignIn, beginSignOut, signInAvailable, signedIn } from './auth/estivaId'
+import { clearDeviceCopy } from './nostr/deviceCopy'
 import { type FolderSummary } from '@estiva-app/interop'
 import { loadLinkWords } from '@/api/fileLinks'
 import { fileIdOfAddress } from '@/lib/fileLinks'
@@ -202,7 +203,9 @@ function Shell() {
                 // Signed in: end the session at Estiva ID, because clearing the
                 // local token is not signing out (PEEK-122). Signed out: a loud
                 // attempt, since the person just asked.
-                onSignOut: signedIn() ? beginSignOut : () => void beginSignIn(),
+                // The copy on the device goes first, waiting at most a second, so a stuck IndexedDB never keeps
+                // anyone signed in (SPD-4).
+                onSignOut: signedIn() ? () => void clearDeviceCopy().then(beginSignOut) : () => void beginSignIn(),
               }
             : {})}
         />
