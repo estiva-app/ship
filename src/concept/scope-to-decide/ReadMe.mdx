@@ -12,8 +12,8 @@ This is drawn on Ship as it is on production today (the Issues tab of a project,
 
 | Story | What it shows |
 | --- | --- |
-| 1. Issues tab | The issues, then **Scope to decide**: one line each, newest first. Under each title is Claude's pick as a sentence. Beside it are the issue it came up in and when. Later and Not doing are folded underneath, with their counts. |
-| 2. A line opened | Click a line and it opens on the right, as a Journal entry does. You see what was seen, Claude's pick, and the three answers. |
+| 1. Issues tab | The issues, then **Scope to decide**: one line each, newest first. Under each title is Claude's pick as a sentence, and at its end **Accept** puts it there. Beside it are the issue it came up in and when. Later and Not doing are folded underneath, with their counts. |
+| 2. A line opened | Click a line and it opens on the right, as a Journal entry does. You see what was seen, Claude's pick with **Accept**, and the other answers. The project picker starts on the project Claude picked. |
 | 3–4. Later, Not doing | A kept or a turned-down To-do, opened. It says who answered it and when, and you can make it an issue or put it back. |
 | 5. A kept line marked Done | A small thing someone simply did. It leaves Later, and Undo keeps it again. |
 | 6. A line put back | Back in Scope to decide, saying who put it back. |
@@ -35,7 +35,7 @@ Every control is one Ship or the kit already has: the list section, the list row
 
 | New here | The existing one it could have been | Why this one |
 | --- | --- | --- |
-| The answers in a line's **⋮** (Make it an issue · Later · Not doing) | Accept and ✕ on the line, as the Journal's To decide has them | Claude's pick is a sentence, not a button (your call of 3 December), so there is no one Accept to press. Three buttons on every line are noise, so the line's ⋮ holds them and the panel shows them in full. |
+| **Accept** on a line, taking Claude's pick | Accept and ✕ on the line, as the Journal's To decide has them | One press for the common case, agreeing with Claude (your call of 3 December, second look: scope is decided here, and the Journal ends with no actions). ✕ is not enough here, since there are three other answers; they are one click away, in the opened line. A kept or turned-down line has a ⋮ instead. |
 | **Put back**, on a Later or Not doing line and in its panel | The Journal's **Undo** on a turned-down entry | It says where the line goes, the same word in the ⋮ and the panel. Undo stays for what you just did (Done, Made an issue). |
 
 ## My calls, for you to judge
@@ -43,9 +43,12 @@ Every control is one Ship or the kit already has: the list section, the list row
 - **Done leaves Later and is listed nowhere.** It still opens from its link. A "Done" list would show what is merely true.
 - **The lists also sit under the Board.** It is the same project.
 - **Later and Not doing start folded**, and each stays as you left it. One opens by itself when the To-do opened beside it is in it.
-- **Make it an issue starts on this project**, not on the project Claude picked. Choosing Claude's project for you would be the one-press Accept that is its own project.
 - **No toast after an answer.** The line moves to its list, and the panel says what happened.
-- **None of the three answers is the primary button.** None of them is the default.
+- **Accept is the one primary button.** The other answers stay plain, so agreeing is the easy path and disagreeing is still one click.
+
+## Open: where Claude's pick lives
+
+For Accept to work, Ship must read Claude's pick as data, not as a sentence. Whether that is a field on the To-do or a suggestion any app can show and accept is a protocol question, asked separately.
 
 ## For Katerina
 
@@ -53,4 +56,4 @@ The To-do chip's icon is a ticked box, which can read as done next to issues tha
 
 ## Not drawn
 
-Fading (not built yet). Milestones and "accept into a milestone" (the next stage). One Accept that puts a line where Claude suggested (its own project).
+Fading (not built yet). Milestones and "accept into a milestone" (the next stage).

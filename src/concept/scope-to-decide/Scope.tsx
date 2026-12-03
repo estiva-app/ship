@@ -46,6 +46,16 @@ export function pickSentence(pick: Pick): string {
   return `Claude would ${where}: ${pick.why}`
 }
 
+/** Claude's pick as the answer Accept gives (Miky, 3 December, second look: scope is decided on the Issues tab, and the sentence-only pick was temporary). */
+export const acceptOf = (pick: Pick): Answer => (pick.to === 'issue' ? { to: 'issue', project: pick.project ?? THIS_PROJECT.value } : { to: pick.to })
+
+/** Accept: puts the line where Claude suggested, signed as you. */
+const Accept = ({ todo, onAnswer }: { todo: Todo; onAnswer: (answer: Answer) => void }) => (
+  <Button size="small" variant="primary" onClick={() => onAnswer(acceptOf(todo.pick))}>
+    Accept
+  </Button>
+)
+
 /** Where it came up, said whole: for a tooltip and the panel's Details. */
 const foundTitle = (found: Found) => ATO_ISSUES.find((i) => i.ref === found.ref)?.title
 const foundSaid = (found: Found) => {
@@ -110,7 +120,8 @@ function TodoRow({ todo, onOpen, onAnswer }: { todo: Todo; onOpen: () => void; o
       icon={<IconSquareCheck size={16} stroke={1.5} className="text-text-muted" aria-hidden />}
       {...(todo.place === 'decide' ? { description: pickSentence(todo.pick) } : {})}
       cells={[<FoundIn key="found" todo={todo} />, <MetaText key="at" tone="muted">{agoOrDate(todo.at)}</MetaText>]}
-      end={<LineMenu todo={todo} onAnswer={onAnswer} />}
+      // Waiting: Accept takes Claude's pick; another answer is a click on the line away. Answered: its ⋮.
+      end={todo.place === 'decide' ? <Accept todo={todo} onAnswer={onAnswer} /> : <LineMenu todo={todo} onAnswer={onAnswer} />}
       data-todo={todo.id}
     />
   )
@@ -193,8 +204,8 @@ function Notice({ icon, title, children, actions }: { icon: ReactNode; title: Re
 }
 
 /** Make it an issue: in this project unless another of the team is picked (the issue page's Project picker, the team's projects only). */
-function MakeIssue({ onAnswer }: { onAnswer: (answer: Answer) => void }) {
-  const [project, setProject] = useState(THIS_PROJECT.value)
+function MakeIssue({ onAnswer, start = THIS_PROJECT.value }: { onAnswer: (answer: Answer) => void; start?: string }) {
+  const [project, setProject] = useState(start)
   return (
     <span className="flex w-full min-w-0 items-center gap-2">
       <span className="flex shrink-0">
@@ -227,13 +238,22 @@ function Standing({ todo, onAnswer }: { todo: Todo; onAnswer: (answer: Answer) =
           title="Waiting for your answer"
           actions={
             <>
-              <MakeIssue onAnswer={onAnswer} />
-              <Button size="small" variant="outlined" onClick={() => onAnswer({ to: 'later' })}>
-                Later
-              </Button>
-              <Button size="small" variant="outlined" onClick={() => onAnswer({ to: 'not' })}>
-                Not doing
-              </Button>
+              <Accept todo={todo} onAnswer={onAnswer} />
+              {/* Or another answer: the picker starts where Claude would put it. */}
+              <span className="w-full pt-1">
+                <MetaText tone="muted">Or</MetaText>
+              </span>
+              <MakeIssue onAnswer={onAnswer} start={todo.pick.to === 'issue' ? (todo.pick.project ?? THIS_PROJECT.value) : THIS_PROJECT.value} />
+              {todo.pick.to !== 'later' && (
+                <Button size="small" variant="outlined" onClick={() => onAnswer({ to: 'later' })}>
+                  Later
+                </Button>
+              )}
+              {todo.pick.to !== 'not' && (
+                <Button size="small" variant="outlined" onClick={() => onAnswer({ to: 'not' })}>
+                  Not doing
+                </Button>
+              )}
             </>
           }
         >
