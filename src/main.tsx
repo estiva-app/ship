@@ -24,7 +24,7 @@ import { startErrorReports } from './lib/errorReports'
 import { startPageTimings } from './lib/pageTimings'
 import { reloadForNewVersion } from './lib/reloadForNewVersion'
 import { readCopyEarly } from './nostr/deviceCopy'
-import { keepScreenPictures, watchScreenPicture } from './lib/screenPicture'
+import { keepScreenPictures, revealLiveScreen, watchScreenPicture } from './lib/screenPicture'
 
 // The copy on the device is read while sign-in settles and the app's code loads (SPD-5): it is most of the wait.
 readCopyEarly()
@@ -49,6 +49,9 @@ reloadForNewVersion()
 void (async () => {
   const root = createRoot(document.getElementById('root')!)
   const boot = await bootAuth()
+
+  // No Ship screen will draw: the sign-in page never sits under a saved screen. (A page on its way out keeps it.)
+  if (boot.kind === 'shell') revealLiveScreen()
 
   if (boot.kind === 'leaving') {
     // A navigation is in flight. Rendering now would flash a frame of something
