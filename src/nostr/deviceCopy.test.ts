@@ -20,7 +20,6 @@ import {
   screenAt,
 } from './deviceCopy'
 import { ListReadRelay } from './listReadRelay'
-import { caughtUpAt } from './reopen'
 
 const RELAY = 'https://relay.test'
 const ME = 'a'.repeat(64)
@@ -147,21 +146,6 @@ describe('the copy on the device', () => {
     await saved()
     expect(storage.records.size).toBe(0)
     expect(page.get(OWNER_KEY)).toBe(SIGNED_OUT)
-  })
-
-  it('signing out forgets when each question was last answered, so the next sign-in asks everything whole (SPD-6)', async () => {
-    const storage = memorySnapshotStorage()
-    resetDeviceCopyForTest(storage)
-    openDeviceCopy(RELAY, ME)
-    caughtUpAt.reload() // a fresh page load: an earlier test's sign-out no longer stops noting
-    caughtUpAt.noteCaughtUp(RELAY, ME, [filter], 1_800_000_100)
-    keepRelayAnswer([filter], [issue])
-    await saved()
-    expect(page.get('ship.caughtUpAt')).toContain(ME)
-
-    await clearDeviceCopy()
-    expect(page.get('ship.caughtUpAt') ?? '').not.toContain(ME)
-    expect(caughtUpAt.lastCaughtUp(RELAY, ME, filter)).toBeUndefined()
   })
 
   it('an answer waiting to be kept when the sign-out comes is dropped, not saved after the wipe', async () => {
