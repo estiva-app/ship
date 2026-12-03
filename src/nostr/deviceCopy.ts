@@ -14,7 +14,7 @@
  * Peek alone leaves it. The anonymous key a page runs on without a sign-in is
  * somebody else, and keeps nothing.
  *
- * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/until-the-shared-copy-ship-keeps-its-own-for-as-long-as-its-sign-in.md
  */
 import {
   answerFromCopy,
@@ -33,7 +33,6 @@ import {
 import type { SignedEvent } from '@estiva-app/protocol'
 import type { ThreadsWanted } from './store'
 import { clearScreenPictures } from '../lib/screenPicture'
-import { caughtUpAt } from './reopen'
 
 /**
  * Bump when what Ship folds from the copy changes meaning: a copy written
@@ -203,8 +202,6 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   else {
     rememberOwner(CLEARING)
     forgetScreens()
-    // When another person's questions last had an answer says which teams and people they follow (SPD-6).
-    caughtUpAt.clear()
     wiped = base.clear().then(
       () => current?.scope === scope && !leaving && rememberOwner(scope),
       () => undefined,
@@ -215,40 +212,13 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   forgetEarly()
   const held: SnapshotStorage = {
     load: (s) => (before && s === scope ? before : wiped.then(() => base.load(s))),
-    /*
-      A save holds every answer noted before the first one still waiting to be kept: only then is "this question had a
-      whole answer at" true of the copy on the device, so a reopen can ask it only what is newer (SPD-6).
-    */
-    save: (s, change) => {
-      const upTo = toKeep.length ? toKeep[0].noted - 1 : caughtUpAt.caughtUpNoted()
-      return base.save(s, change).then(() => caughtUpAt.caughtUpSaved(upTo))
-    },
+    save: (s, change) => base.save(s, change),
     clear: () => base.clear(),
   }
-  const snapshot = createEventSnapshot({ storage: held, scope, version: DEVICE_COPY_VERSION })
-  current = { scope, snapshot }
-  keptBeforeOpen = false
+  current = { scope, snapshot: createEventSnapshot({ storage: held, scope, version: DEVICE_COPY_VERSION }) }
   // For the speed kit: when the stored copy has been read into the page (SPD-5).
   performance.mark('ship-copy-open')
-  void snapshot.ready.then(() => {
-    performance.mark('ship-copy-loaded')
-    if (current?.snapshot === snapshot) keptBeforeOpen = snapshot.size() > 0
-  })
-}
-
-/** Whether the copy held anything when this page load read it: a reopen, which catches up rather than reads again. */
-let keptBeforeOpen = false
-
-/**
- * The copy, once read, for a reopen's catch-up with the relay (SPD-6): `null` on an open that found it empty (a first
- * open, or the first after a sign-out), which reads from the relay as before, and for a copy not this person's or not
- * read within {@link READY_WAIT_MS}.
- */
-export async function copyToCatchUp(relayUrl: string, pubkey: string): Promise<EventSnapshot | null> {
-  const snapshot = current?.snapshot
-  if (!snapshot || leaving || current?.scope !== snapshotScope(relayUrl, pubkey)) return null
-  await settled(snapshot.ready, READY_WAIT_MS)
-  return current?.snapshot === snapshot && !leaving && keptBeforeOpen ? snapshot : null
+  void current.snapshot.ready.then(() => performance.mark('ship-copy-loaded'))
 }
 
 function settled<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -287,7 +257,7 @@ function answerWithOpens(snapshot: EventSnapshot, filters: Record<string, unknow
 }
 
 /** Relay answers waiting to be kept: taken in when the tab is idle, never in front of a click. */
-const toKeep: { snapshot: EventSnapshot; filters: Record<string, unknown>[]; events: SignedEvent[]; noted: number }[] = []
+const toKeep: { snapshot: EventSnapshot; filters: Record<string, unknown>[]; events: SignedEvent[] }[] = []
 /** Whole lists waiting to be kept (`keepWholeList`), each after the pages it is made of. */
 const toKeepWhole: { snapshot: EventSnapshot; filter: Record<string, unknown>; events: SignedEvent[] }[] = []
 let keeping = false
@@ -316,10 +286,9 @@ function keepWhenIdle(): void {
 /** Keep the relay's answer to one `POST /query`: what it sent, and what it no longer has. */
 export function keepRelayAnswer(filters: Record<string, unknown>[], events: SignedEvent[]): void {
   if (!current || leaving) return
-  toKeep.push({ snapshot: current.snapshot, filters, events, noted: caughtUpAt.caughtUpNoted() })
+  toKeep.push({ snapshot: current.snapshot, filters, events })
   keepWhenIdle()
 }
-caughtUpAt.copyIdleIs(() => toKeep.length === 0)
 
 /** A list read paged to its end (`Store.listEvery`): the copy then answers it whole, as the copy pass asks it (SPD-5). */
 export function keepWholeList(filter: Record<string, unknown>, events: SignedEvent[]): void {
@@ -335,10 +304,8 @@ export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   leaving = true
   current?.snapshot.discard()
   current = undefined
-  keptBeforeOpen = false
   toKeep.length = 0
   toKeepWhole.length = 0
-  caughtUpAt.clear({ signOut: true })
   // What the page read early goes with it: never kept in the page past the wipe of the copy it came from.
   forgetEarly()
   // If the clear below does not finish before the page leaves, the next copy opened wipes first.
@@ -367,12 +334,9 @@ if (typeof window !== 'undefined') window.addEventListener('storage', followWipe
 export function resetDeviceCopyForTest(next?: SnapshotStorage): void {
   current?.snapshot.close()
   current = undefined
-  keptBeforeOpen = false
   toKeep.length = 0
   toKeepWhole.length = 0
   early = undefined
   leaving = false
   storage = next
-  // A reload: the times noted stay on the device, and a sign-out before it no longer stops noting.
-  caughtUpAt.reload()
 }

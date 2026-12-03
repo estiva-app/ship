@@ -70,7 +70,7 @@ export async function bootAuth(): Promise<BootResult> {
     Opened without a valid sign-in: the copy of what the last sign-in read goes before anything draws (SPD-4). A page
     leaving for Estiva ID marks it gone at once, so the page that comes back wipes it before reading, if the clear
     here did not finish.
-    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/until-the-shared-copy-ship-keeps-its-own-for-as-long-as-its-sign-in.md
   */
   if (result.kind !== 'app' || !heldToken()) await clearDeviceCopy()
   return result

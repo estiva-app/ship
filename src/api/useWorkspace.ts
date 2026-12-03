@@ -5,7 +5,6 @@ import { useRefresh } from '../lib/useRefresh'
 import { isRateLimited, isRelayBusy, pausedForMs, relayBudget } from '../lib/relayBudget'
 import { forgetClockSkew, readClockProblem } from './clock'
 import { useLiveWorkspace } from './liveWorkspace'
-import { subscribeCaughtUpLater } from './caughtUpLater'
 import { foldWorkspace, holdsThreads, keepsCopy, loadAllEvents, loadFromCopy, loadOpened, readThreads, readThreadsFromCopy, reloadFolders, rememberScreen, screenAt, type ThreadsWanted } from './index'
 
 /** What the relay's "retry in Ns" can fall short of its window by: it rounds down to whole seconds. */
@@ -451,13 +450,6 @@ export function useWorkspace(opened?: Opened): Workspace {
   // tab with no socket. A screen drawn from the copy has Folders but no watch yet (it opens with the relay's first
   // read), so it keeps asking too, or a first read refused as busy leaves it on the copy (SPD-5).
   useRefresh(poll, { interval: !live || !state?.folders.length || behind || fromCopy })
-
-  // The comparison after a reopen found something gone or missed: read again, or it shows until the next change (SPD-6).
-  const pollNow = useRef(poll)
-  useEffect(() => {
-    pollNow.current = poll
-  }, [poll])
-  useEffect(() => subscribeCaughtUpLater(() => void pollNow.current()), [])
 
   // Behind: the browser saying it is back online asks at once, rather than at the next tick (SHI-72).
   useEffect(() => {
