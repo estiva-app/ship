@@ -59,7 +59,7 @@ describe('a Ship screen as it was last seen', () => {
 
   it('opens the next tab on what this one showed, without its element ids or the pictures only this page could show', () => {
     draw('<div data-surface="projects"><span id="row-1">Ship opens instantly</span><img src="blob:https://ship.estiva.app/1"></div>')
-    saveScreenPicture()
+    saveScreenPicture(ME)
     const cover = reopen()
     expect(cover?.textContent).toContain('Ship opens instantly')
     expect(cover?.textContent).toContain('Sidebar')
@@ -67,9 +67,18 @@ describe('a Ship screen as it was last seen', () => {
     expect(cover?.querySelector('img')?.hasAttribute('src')).toBe(false)
   })
 
+  it('runs nothing written into a kept screen by anything but Ship: no script, frame or handler is shown', () => {
+    const value = { owner: OWNER, css: CSS, html: '<main>Rows<img src="x" onerror="window.__ran=1"><script>window.__ran=2</script><iframe src="https://evil.test"></iframe><a href="javascript:void 0">x</a></main>' }
+    localStorage.setItem(PICTURE_PREFIX + PATH, JSON.stringify(value))
+    const cover = reopen()
+    expect(cover?.textContent).toContain('Rows')
+    expect(cover?.querySelector('script,iframe,[onerror]')).toBeNull()
+    expect(cover?.querySelector('a')?.hasAttribute('href')).toBe(false)
+  })
+
   it('keeps each screen at its own address: another screen opens on nothing saved', () => {
     draw('<div data-surface="projects">Ship opens instantly</div>')
-    saveScreenPicture()
+    saveScreenPicture(ME)
     history.replaceState(null, '', '/issues')
     expect(reopen()).toBeNull()
     history.replaceState(null, '', PATH)
@@ -80,14 +89,14 @@ describe('a Ship screen as it was last seen', () => {
     const id = 'de0f339b-f24e-4d3c-8932-459a11fc9f71'
     history.replaceState(null, '', `/topic/conversation-across-apps-${id}`)
     draw('<div data-surface="topic">Conversation across apps</div>')
-    saveScreenPicture()
+    saveScreenPicture(ME)
     history.replaceState(null, '', `/topic/${id}`)
     expect(reopen()?.textContent).toContain('Conversation across apps')
   })
 
   it('is never shown to someone else signed in on the device, nor after a deploy changed the stylesheet', () => {
     draw('<div data-surface="projects">Ship opens instantly</div>')
-    saveScreenPicture()
+    saveScreenPicture(ME)
     signIn(SOMEONE)
     expect(reopen()).toBeNull()
     signIn(ME)
@@ -98,39 +107,48 @@ describe('a Ship screen as it was last seen', () => {
 
   it('keeps nothing while the screen is loading, has a dialog open, is the sign-in page, or nobody owns the copy', () => {
     draw('<div data-surface="projects"><div class="animate-pulse"></div></div>')
-    saveScreenPicture()
+    saveScreenPicture(ME)
     expect(kept()).toBeNull()
 
     draw('<div data-surface="projects">Ship opens instantly<div role="dialog">New issue</div></div>')
-    saveScreenPicture()
+    saveScreenPicture(ME)
     expect(kept()).toBeNull()
 
     draw('<div>Sign in with Estiva ID</div>')
-    saveScreenPicture()
+    saveScreenPicture(ME)
     expect(kept()).toBeNull()
 
     draw('<div data-surface="projects">Ship opens instantly</div>')
     signIn(SOMEONE)
-    saveScreenPicture()
+    saveScreenPicture(ME)
     expect(kept()).toBeNull()
 
     signIn(ME)
     localStorage.setItem(OWNER_KEY, SIGNED_OUT)
-    saveScreenPicture()
+    saveScreenPicture(ME)
     expect(kept()).toBeNull()
+  })
+
+  it('keeps nothing from a tab still showing one person after another signed in elsewhere on the device', () => {
+    draw('<div data-surface="projects">Only I can read this</div>')
+    signIn(SOMEONE)
+    localStorage.setItem(OWNER_KEY, `${RELAY}|${SOMEONE}`)
+    saveScreenPicture(ME)
+    expect(kept()).toBeNull()
+    expect(reopen()).toBeNull()
   })
 
   it('goes with the copy at sign-out, and when another person’s copy opens on the device', async () => {
     resetDeviceCopyForTest(memorySnapshotStorage())
     draw('<div data-surface="projects">Ship opens instantly</div>')
-    saveScreenPicture()
+    saveScreenPicture(ME)
     expect(kept()).not.toBeNull()
     await clearDeviceCopy()
     expect(kept()).toBeNull()
 
     resetDeviceCopyForTest(memorySnapshotStorage())
     localStorage.setItem(OWNER_KEY, OWNER)
-    saveScreenPicture()
+    saveScreenPicture(ME)
     expect(kept()).not.toBeNull()
     openDeviceCopy(RELAY, SOMEONE)
     expect(kept()).toBeNull()
@@ -153,7 +171,7 @@ describe('a Ship screen as it was last seen', () => {
     beforeEach(() => {
       vi.useFakeTimers()
       draw('<div data-surface="projects">Ship opens instantly</div>')
-      saveScreenPicture()
+      saveScreenPicture(ME)
     })
 
     it('only once it has drawn: never while it still shows a placeholder', async () => {
@@ -210,14 +228,15 @@ describe('a Ship screen as it was last seen', () => {
       document.elementFromPoint = () => live()
     }
 
-    async function clickThenDraw(liveRow: string) {
+    /** The saved screen shows `savedRow`, the click lands on it, the live screen draws `liveRow`: what was clicked there. */
+    async function clickThenDraw(savedRow: string, liveRow: string) {
       vi.useFakeTimers()
-      draw('<div data-surface="projects"><ul><li data-row>Ship opens instantly</li></ul></div>')
-      saveScreenPicture()
+      draw(`<div data-surface="projects"><ul>${savedRow}</ul></div>`)
+      saveScreenPicture(ME)
       reopen()!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 }))
       const opened: string[] = []
       const root = document.getElementById('root')!
-      root.innerHTML = `<main><div data-surface="projects"><ul><li data-row>${liveRow}</li></ul></div></main>`
+      root.innerHTML = `<main><div data-surface="projects"><ul>${liveRow}</ul></div></main>`
       root.addEventListener('click', (e) => opened.push((e.target as Element).textContent ?? ''))
       underClick(() => root.querySelector('[data-row]'))
       watchScreenPicture()
@@ -225,21 +244,30 @@ describe('a Ship screen as it was last seen', () => {
       expect(document.getElementById('ship-picture')).toBeNull()
       return opened
     }
+    const row = (href: string, title: string) => `<li><a href="${href}"><span data-row>${title}</span></a></li>`
 
     afterEach(() => vi.restoreAllMocks())
 
     it('opens the same row on the live screen', async () => {
-      expect(await clickThenDraw('Ship opens instantly')).toEqual(['Ship opens instantly'])
+      const ship = row('/project/ship-opens-instantly-1', 'Ship opens instantly')
+      expect(await clickThenDraw(ship, ship)).toEqual(['Ship opens instantly'])
     })
 
-    it('opens nothing when another row has moved under it meanwhile', async () => {
-      expect(await clickThenDraw('Peek opens instantly')).toEqual([])
+    it('opens nothing when another row has moved under it meanwhile, even one that reads the same', async () => {
+      const ship = row('/project/ship-opens-instantly-1', 'Ship opens instantly')
+      expect(await clickThenDraw(ship, row('/project/peek-opens-instantly-2', 'Peek opens instantly'))).toEqual([])
+      expect(await clickThenDraw(ship, row('/project/ship-opens-instantly-3', 'Ship opens instantly'))).toEqual([])
+    })
+
+    it('never presses a button for the person: an Accept on the saved screen accepts nothing on the live one', async () => {
+      const accept = '<li><span>Insight waiting<button data-row>Accept</button></span></li>'
+      expect(await clickThenDraw(accept, accept)).toEqual([])
     })
 
     it('on the comment box keeps every letter typed before the live box was there', async () => {
       vi.useFakeTimers()
       draw('<div data-surface="issue"><textarea data-row placeholder="Write a comment"></textarea></div>')
-      saveScreenPicture()
+      saveScreenPicture(ME)
       reopen()!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 }))
       for (const key of ['H', 'i', 'x', 'Backspace', '!']) document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
       const root = document.getElementById('root')!

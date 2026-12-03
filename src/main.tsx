@@ -28,10 +28,8 @@ import { keepScreenPictures, revealLiveScreen, watchScreenPicture } from './lib/
 
 // The copy on the device is read while sign-in settles and the app's code loads (SPD-5): it is most of the wait.
 readCopyEarly()
-// The screen as it was last seen, if index.html showed it, gives way to the live one once that has drawn; and each
-// screen is kept as it is seen, for the next tab (Miky, 3 Dec).
+// The screen as it was last seen, if index.html showed it, gives way to the live one once that has drawn (Miky, 3 Dec).
 watchScreenPicture()
-keepScreenPictures()
 
 // A crash anywhere in Ship is reported to Estiva ID, built from a fixed list (PROD-4).
 startErrorReports()
@@ -76,6 +74,8 @@ void (async () => {
   if (!app) return
   const App = app.default
   followOtherTabs()
+  // Each screen is kept as it is seen, for the next tab, for the person this page entered the app as.
+  keepScreenPictures()
   root.render(
     <StrictMode>
       {/* The last line of defence: a crash outside the page (the frame, the

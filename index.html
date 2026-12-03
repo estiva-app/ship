@@ -86,7 +86,20 @@
           var content = document.createElement('div')
           content.inert = true
           content.style.minHeight = '100vh'
-          content.innerHTML = picture.html
+          // Parsed where nothing runs, and only markup kept: Ship's screens hold no script, frame or handler, so one
+          // written into storage by anything else never runs on each open (review-security).
+          var parsed = document.createElement('template')
+          parsed.innerHTML = picture.html
+          var all = parsed.content.querySelectorAll('*')
+          for (var i = 0; i < all.length; i++) {
+            var node = all[i]
+            if (/^(script|iframe|object|embed|frame|frameset|base|meta|link)$/i.test(node.tagName)) { node.remove(); continue }
+            for (var j = node.attributes.length - 1; j >= 0; j--) {
+              var attr = node.attributes[j]
+              if (/^on/i.test(attr.name) || /^\s*javascript:/i.test(attr.value)) node.removeAttribute(attr.name)
+            }
+          }
+          content.appendChild(parsed.content)
           cover.appendChild(content)
           // A click on the saved screen is applied to the live one once it is there, if the same row is under it.
           cover.addEventListener('click', function (event) {

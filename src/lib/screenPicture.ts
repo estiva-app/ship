@@ -111,32 +111,43 @@ function savedElementAt(root: HTMLElement, x: number, y: number): Element | unde
   return found
 }
 
-/** What an element under a point reads, with its parent: a row's handler is often on a plain element above the text. */
-const readingOf = (el: Element | null | undefined) =>
-  el ? `${el.tagName}|${textOf(el)}|${textOf(el.parentElement)}|${el.getAttribute('placeholder') ?? el.getAttribute('aria-label') ?? ''}` : ''
+/** A control that does something where it is (accept, undo, a status, a menu): never pressed for the person. */
+const CONTROL = 'button,[role=button],[role=menuitem],[role=checkbox],[role=switch],[role=tab],select,summary'
 
 /**
- * The live screen has drawn: the saved one goes, and a click made on it is applied to the live element under the same
- * point — only if it reads the same, so a list that moved meanwhile never opens something else.
+ * Where a click on an element goes: the link it opens — only when no control sits between it and the link — or the
+ * box it puts the cursor in, by what the box reads. Nothing else is carried over to the live screen.
+ */
+function destinationOf(el: Element | null | undefined): string {
+  if (!el) return ''
+  const link = el.closest('a[href]')
+  const control = el.closest(CONTROL)
+  if (link && !(control && link.contains(control))) return `link|${link.getAttribute('href')}`
+  const box = el.closest(BOX)
+  if (box) return `box|${box.tagName}|${box.getAttribute('placeholder') ?? box.getAttribute('aria-label') ?? ''}|${textOf(box)}`
+  return ''
+}
+
+/**
+ * The live screen has drawn: the saved one goes. A click made on it opens the same link on the live screen, or puts
+ * the cursor in the same box with the letters typed since — never anything else, so a list that moved meanwhile opens
+ * nothing, and no button is ever pressed for the person (review-security: an Accept that moved under the point).
  */
 export function revealLiveScreen(): void {
   const el = cover()
   const shown = typeof window === 'undefined' ? undefined : window.__shipPicture
   if (!el) return
   const click = shown?.click
-  const target = click ? savedElementAt(el, click.x, click.y) : undefined
-  // Never a click on empty space; a box (the comment box) reads nothing until it is typed in.
-  const saved = target && (textOf(target.parentElement) || target.closest(BOX)) ? readingOf(target) : ''
+  const saved = click ? destinationOf(savedElementAt(el, click.x, click.y)) : ''
   el.remove()
   if (shown) shown.liveAt = Math.round(performance.now())
   window.dispatchEvent(new Event(GONE))
   if (!click || !saved) return
   const live = document.elementFromPoint(click.x, click.y)
-  if (live && readingOf(live) === saved) {
-    live.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: click.x, clientY: click.y }))
-    if (shown) shown.clicked = true
-    if (shown?.typed) typeInto(live, shown.typed)
-  }
+  if (!live || destinationOf(live) !== saved) return
+  if (shown) shown.clicked = true
+  if (saved.startsWith('box|')) typeInto(live, shown?.typed ?? '')
+  else live.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: click.x, clientY: click.y }))
 }
 
 /** A box: a text field, or an editor's editable part. */
@@ -150,6 +161,7 @@ function typeInto(live: Element, typed: string): void {
   const box = (live.closest(BOX) ?? live.querySelector(BOX)) as HTMLElement | null
   if (!box) return
   box.focus()
+  if (!typed) return
   if (box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement) {
     box.setRangeText(typed, box.value.length, box.value.length, 'end')
     box.dispatchEvent(new Event('input', { bubbles: true }))
@@ -204,6 +216,16 @@ export function watchScreenPicture(): void {
   requestAnimationFrame(check)
 }
 
+/** Whom the session on this device is for, or undefined. */
+function signedInPerson(): string | undefined {
+  try {
+    const session = JSON.parse(localStorage.getItem(TOKEN_KEY) ?? 'null') as { pubkey?: unknown } | null
+    return typeof session?.pubkey === 'string' ? session.pubkey : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function keptScreens(): string[] {
   try {
     const kept = JSON.parse(localStorage.getItem(PICTURES_KEY) ?? '[]') as unknown
@@ -218,7 +240,7 @@ function keptScreens(): string[] {
  * only for the copy's owner. Element ids are dropped (the live screen has its own), and so are pictures this page made
  * for itself, which mean nothing in another.
  */
-export function saveScreenPicture(): void {
+export function saveScreenPicture(person: string): void {
   try {
     if (cover() || !liveScreenDrawn() || document.querySelector(OPEN_OVER)) return
     const owner = localStorage.getItem(OWNER_KEY)
@@ -228,8 +250,9 @@ export function saveScreenPicture(): void {
     // One of Ship's screens, never the sign-in page or a hand-off on its way elsewhere; and the person signed in here
     // is the copy's owner, as the inline script checks before showing it.
     if (!root.querySelector(SCREEN)) return
-    const session = JSON.parse(localStorage.getItem(TOKEN_KEY) ?? 'null') as { pubkey?: unknown } | null
-    if (!session || owner.slice(owner.lastIndexOf('|') + 1) !== session.pubkey) return
+    // The person this page opened as, still the one signed in and the copy's owner: a tab left open while someone else
+    // signed in elsewhere keeps nothing under their name (review-security).
+    if (owner.slice(owner.lastIndexOf('|') + 1) !== person || signedInPerson() !== person) return
     // On a copy of the elements, never on the markup's text: a title reading ` id="` would steer a pattern into the
     // next element's attributes (peek#492 review).
     const copy = root.cloneNode(true) as HTMLElement
@@ -279,9 +302,11 @@ export function saveScreenPicture(): void {
  */
 export function keepScreenPictures(): () => void {
   const root = typeof document === 'undefined' ? null : document.getElementById('root')
-  if (!root) return () => undefined
+  // Kept for the person signed in as Ship enters the app, and only for them, for this page's life.
+  const person = signedInPerson()
+  if (!root || !person) return () => undefined
   let timer: ReturnType<typeof setTimeout> | undefined
-  const save = () => saveScreenPicture()
+  const save = () => saveScreenPicture(person)
   // Off the path of anything the person does.
   const keepSoon = () => {
     clearTimeout(timer)
