@@ -392,7 +392,8 @@ function perTopicRead<T>(
     const on = inFlight.get(key)
     if (on) return on
     let landed = false
-    if (copy && keepsCopy)
+    // Only while some of them has no answer at all: a reread on return has nothing to draw from the copy.
+    if (copy && keepsCopy && topics.some((topic) => !values.has(topic.address)))
       void copy(topics).then(
         (next) => {
           // Only what nothing has answered yet: the relay's answer always wins.

@@ -141,8 +141,8 @@ export async function loadFromCopy(
     if (reason instanceof NotInCopy) return null
     throw reason
   }
-  // Without them, the screen draws and asks for them as before.
-  const withScreen = screen && !holdsThreads(whole, screen) ? await readThreadsFromCopy(whole, screen) : null
+  // Without them, for whatever reason, the screen draws and asks for them as before: never lose the whole for them.
+  const withScreen = screen && !holdsThreads(whole, screen) ? await readThreadsFromCopy(whole, screen).catch(() => null) : null
   performance.mark('ship-copy-ready')
   return withScreen ?? whole
 }

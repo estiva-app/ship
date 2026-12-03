@@ -4,7 +4,9 @@
  * Topics, 2 Dec). The relay's answer, when it lands, replaces it.
  *
  * `readTopicActivity` is interop's, covered there; here it answers with the newest event the read it is given returns,
- * so the test sees which read — the copy's or the relay's — a time came from.
+ * so the test sees which read — the copy's or the relay's — a time came from. That the copy holds the relay's activity
+ * answers under the filters asked is `deviceCopy.test.ts`'s ("an answer to a POST /query is in the copy afterwards"),
+ * and on Miky's workspace the speed kit's ship-topics-reopen leg (Topics whole at 1.2 s, from 12.7 s, 3 Dec).
  */
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
