@@ -3,7 +3,7 @@
   catch-up from the copy that compares who is in which team first, asks the rest only what is new, and compares in full
   after. Kept under Ship's own key, beside Ship's own copy.
   why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-reopen-asks-what-is-new-first-and-compares-in-full-after.md
-  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/until-the-shared-copy-ship-keeps-its-own-for-as-long-as-its-sign-in.md
+  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
 */
 import { createCaughtUpAt, createCopyCatchUp, relaySpeaksNip77 } from '@estiva-app/platform'
 

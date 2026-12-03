@@ -14,7 +14,7 @@
  * Peek alone leaves it. The anonymous key a page runs on without a sign-in is
  * somebody else, and keeps nothing.
  *
- * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/until-the-shared-copy-ship-keeps-its-own-for-as-long-as-its-sign-in.md
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
  */
 import {
   answerFromCopy,

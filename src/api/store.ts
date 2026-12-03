@@ -118,7 +118,7 @@ const relayInfo = (): Promise<unknown> =>
 /*
   What the relay answered is kept on the device for the person signed in, and goes when that sign-in ends: signed
   out here or in another tab, or a renewal refused (SPD-4). The anonymous key keeps nothing.
-  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/until-the-shared-copy-ship-keeps-its-own-for-as-long-as-its-sign-in.md
+  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
 */
 if (signer.kind === 'estiva-id') {
   openDeviceCopy(RELAY_URL, signer.pubkey)
