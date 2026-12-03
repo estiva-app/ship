@@ -43,7 +43,16 @@ const LOADING = '.animate-pulse,[aria-busy=true],[class*=skeleton],[data-skeleto
 /** Something open over the screen — a dialog, a menu — is not what the next tab opens to. */
 const OPEN_OVER = '[role=dialog],[role=menu],[role=listbox],[data-state=open][role]'
 
-type Shown = { shownAt: number; path?: string; click?: { x: number; y: number }; liveAt?: number; drawnAt?: number; clicked?: boolean }
+type Shown = {
+  shownAt: number
+  path?: string
+  click?: { x: number; y: number }
+  /** Letters typed after the click, kept for the live box (index.html). */
+  typed?: string
+  liveAt?: number
+  drawnAt?: number
+  clicked?: boolean
+}
 
 declare global {
   interface Window {
@@ -103,7 +112,8 @@ function savedElementAt(root: HTMLElement, x: number, y: number): Element | unde
 }
 
 /** What an element under a point reads, with its parent: a row's handler is often on a plain element above the text. */
-const readingOf = (el: Element | null | undefined) => (el ? `${el.tagName}|${textOf(el)}|${textOf(el.parentElement)}` : '')
+const readingOf = (el: Element | null | undefined) =>
+  el ? `${el.tagName}|${textOf(el)}|${textOf(el.parentElement)}|${el.getAttribute('placeholder') ?? el.getAttribute('aria-label') ?? ''}` : ''
 
 /**
  * The live screen has drawn: the saved one goes, and a click made on it is applied to the live element under the same
@@ -115,7 +125,8 @@ export function revealLiveScreen(): void {
   if (!el) return
   const click = shown?.click
   const target = click ? savedElementAt(el, click.x, click.y) : undefined
-  const saved = target && textOf(target.parentElement) ? readingOf(target) : ''
+  // Never a click on empty space; a box (the comment box) reads nothing until it is typed in.
+  const saved = target && (textOf(target.parentElement) || target.closest(BOX)) ? readingOf(target) : ''
   el.remove()
   if (shown) shown.liveAt = Math.round(performance.now())
   window.dispatchEvent(new Event(GONE))
@@ -124,7 +135,31 @@ export function revealLiveScreen(): void {
   if (live && readingOf(live) === saved) {
     live.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: click.x, clientY: click.y }))
     if (shown) shown.clicked = true
+    if (shown?.typed) typeInto(live, shown.typed)
   }
+}
+
+/** A box: a text field, or an editor's editable part. */
+const BOX = 'textarea,input,[contenteditable=""],[contenteditable=true]'
+
+/**
+ * The letters typed on the saved screen after a click on a box go into the live box under the same point, at its end,
+ * as typing would have put them (core flow 4: "typing in the comment box as soon as it shows keeps every letter").
+ */
+function typeInto(live: Element, typed: string): void {
+  const box = (live.closest(BOX) ?? live.querySelector(BOX)) as HTMLElement | null
+  if (!box) return
+  box.focus()
+  if (box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement) {
+    box.setRangeText(typed, box.value.length, box.value.length, 'end')
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    return
+  }
+  // An editor takes it as typed text, through its own input handling.
+  const selection = window.getSelection()
+  selection?.selectAllChildren(box)
+  selection?.collapseToEnd()
+  document.execCommand('insertText', false, typed)
 }
 
 /**
@@ -147,7 +182,9 @@ export function watchScreenPicture(): void {
   const check = () => {
     if (!cover()) return changes.disconnect()
     const now = performance.now()
-    if (screenKey() !== path || now - started > STAND_IN_MS) {
+    // Search, a menu or a dialog opened on the live screen (Ctrl+K, core flow 10) is shown at once.
+    const opened = Array.from(document.querySelectorAll(OPEN_OVER)).some((o) => !el.contains(o))
+    if (screenKey() !== path || now - started > STAND_IN_MS || opened) {
       changes.disconnect()
       return revealLiveScreen()
     }

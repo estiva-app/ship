@@ -179,6 +179,16 @@ describe('a Ship screen as it was last seen', () => {
       expect(document.getElementById('ship-picture')).toBeNull()
     })
 
+    it('at once when Search or a dialog opens on the live screen under it', async () => {
+      reopen()
+      document.getElementById('root')!.innerHTML = '<main><div class="animate-pulse"></div></main>'
+      watchScreenPicture()
+      await vi.advanceTimersByTimeAsync(100)
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog">Search</div>')
+      await vi.advanceTimersByTimeAsync(50)
+      expect(document.getElementById('ship-picture')).toBeNull()
+    })
+
     it('at once when the person goes to another screen', async () => {
       reopen()
       document.getElementById('root')!.innerHTML = '<main><div class="animate-pulse"></div></main>'
@@ -224,6 +234,22 @@ describe('a Ship screen as it was last seen', () => {
 
     it('opens nothing when another row has moved under it meanwhile', async () => {
       expect(await clickThenDraw('Peek opens instantly')).toEqual([])
+    })
+
+    it('on the comment box keeps every letter typed before the live box was there', async () => {
+      vi.useFakeTimers()
+      draw('<div data-surface="issue"><textarea data-row placeholder="Write a comment"></textarea></div>')
+      saveScreenPicture()
+      reopen()!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 }))
+      for (const key of ['H', 'i', 'x', 'Backspace', '!']) document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+      const root = document.getElementById('root')!
+      root.innerHTML = '<main><div data-surface="issue"><textarea data-row placeholder="Write a comment"></textarea></div></main>'
+      underClick(() => root.querySelector('[data-row]'))
+      watchScreenPicture()
+      await vi.advanceTimersByTimeAsync(300)
+      const box = root.querySelector('textarea')!
+      expect(box.value).toBe('Hi!')
+      expect(document.activeElement).toBe(box)
     })
   })
 })
