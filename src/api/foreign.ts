@@ -25,6 +25,7 @@ import {
   resolveActingManifest,
   conversationCountsOf,
   archiveImpact,
+  catchingUpLists,
   createLoadQuery,
   withTimes,
   createPeopleCache,
@@ -79,13 +80,22 @@ export type { ForeignObject, ResolvedSlot, FolderContents, FolderSummary } from 
  * Each event once: the relay answers every filter on its own, so a file two filters match comes back twice — an
  * issue asked by its own card and as its project's (ALO-23) — and the project's card would list it twice.
  */
-const query = withTimes(
-  async (filters: Record<string, unknown>[]): Promise<SignedEvent[]> => [
-    ...new Map((await relay.query(filters as never)).map((event) => [event.id, event])).values(),
-  ],
-  // The same reader's times read: a file the list read leaves out, a deleted one, is read by its current changes and
-  // still says who deleted it, never by every change it ever had (aa0ddf0c).
-  (filters) => times(filters),
+/*
+  Signed in, a list asked again is caught up from the copy on the device (SPD-6), so a team's listing asks the
+  workspace's project list, nearly free after the first open, and not `#buzz-channel`: a tag the copy cannot judge, which
+  sent the team's whole read (820 KB on Miky's) to the relay on every reopen (3 Dec). Peek's reads do the same (THE-11).
+*/
+const caughtUp = (read: QueryFn): QueryFn => (signer.kind === 'estiva-id' ? catchingUpLists(read) : read)
+
+const query = caughtUp(
+  withTimes(
+    async (filters: Record<string, unknown>[]): Promise<SignedEvent[]> => [
+      ...new Map((await relay.query(filters as never)).map((event) => [event.id, event])).values(),
+    ],
+    // The same reader's times read: a file the list read leaves out, a deleted one, is read by its current changes and
+    // still says who deleted it, never by every change it ever had (aa0ddf0c).
+    (filters) => times(filters),
+  ),
 )
 
 /**
@@ -118,7 +128,7 @@ let workspaceTook: () => void = () => undefined
 const workspaceStarted = new Promise<void>((resolve) => (workspaceTook = resolve))
 export function firstLoad(reader: 'workspace' | 'listing'): QueryFn | undefined {
   if (!firstLoadFor.delete(reader)) return undefined
-  const read = (firstLoadQuery ??= createLoadQuery(withTimes((filters) => relay.queryAll(filters as never), (filters) => times(filters)), { paged: true }))
+  const read = (firstLoadQuery ??= createLoadQuery(caughtUp(withTimes((filters) => relay.queryAll(filters as never), (filters) => times(filters))), { paged: true }))
   if (!firstLoadFor.size) firstLoadQuery = undefined
   if (reader === 'workspace') {
     workspaceTook()

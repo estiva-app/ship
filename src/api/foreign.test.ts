@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 */
 const query = vi.fn()
 const queryAll = vi.fn()
-vi.mock('./store', () => ({ relay: { query: (filters: unknown[]) => query(filters), queryAll: (filters: unknown[]) => queryAll(filters) } }))
+/** Who signs: anonymous here, as these tests were written; signed in where a test says so. */
+const signedAs = vi.hoisted(() => ({ kind: 'local' }))
+vi.mock('./store', () => ({ signer: signedAs, relay: { query: (filters: unknown[]) => query(filters), queryAll: (filters: unknown[]) => queryAll(filters) } }))
 
 import { encodeNevent } from '@estiva-app/protocol'
 import { isEventReference, loadQuery, readFolder, readFolders, readTeamsYouAreIn, resolveForeign } from './foreign'
@@ -332,5 +334,34 @@ describe('readTeamsYouAreIn', () => {
     queryAll.mockReset()
     queryAll.mockRejectedValueOnce(new Error('relay down'))
     await expect(readTeamsYouAreIn(['hq'], ME)).rejects.toThrow('relay down')
+  })
+})
+
+describe("a team's read on a reopen (SPD-6)", () => {
+  /** Every filter `readFolder` sent, signed in as `kind`. */
+  async function teamRead(kind: string): Promise<Record<string, unknown>[]> {
+    signedAs.kind = kind
+    vi.resetModules()
+    try {
+      const { readFolder } = await import('./foreign')
+      query.mockResolvedValue([])
+      queryAll.mockResolvedValue([])
+      await readFolder('team-1')
+      return [...query.mock.calls, ...queryAll.mock.calls].flatMap(([filters]) => filters as Record<string, unknown>[])
+    } finally {
+      signedAs.kind = 'local'
+    }
+  }
+
+  it("signed in, asks the workspace's project list, which the copy catches up, never buzz's #buzz-channel, which it cannot", async () => {
+    const asked = await teamRead('estiva-id')
+    expect(asked.filter((filter) => '#buzz-channel' in filter)).toEqual([])
+    expect(asked).toContainEqual({ fields: 'newest', kinds: [30850] })
+  })
+
+  it("anonymous, keeps a team's own narrow #buzz-channel read: nothing is kept to catch a list up from", async () => {
+    const asked = await teamRead('local')
+    expect(asked.some((filter) => '#buzz-channel' in filter)).toBe(true)
+    expect(asked).not.toContainEqual({ fields: 'newest', kinds: [30850] })
   })
 })
