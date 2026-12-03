@@ -65,7 +65,9 @@
     <script>
       ;(function () {
         try {
-          var path = location.pathname + location.search
+          // The screen, as screenPicture.ts keys it: a file's path without its title, then the query.
+          var titled = /\/[^/]*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\/|$)/g
+          var path = location.pathname.replace(titled, '/$1') + location.search
           if (/[?&](code|state|error)=/.test(location.search)) return
           var session = JSON.parse(localStorage.getItem('ship.estiva-id.token') || 'null')
           var picture = JSON.parse(localStorage.getItem('ship-screen-picture:' + path) || 'null')

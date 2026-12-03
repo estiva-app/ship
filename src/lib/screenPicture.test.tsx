@@ -76,6 +76,15 @@ describe('a Ship screen as it was last seen', () => {
     expect(reopen()?.textContent).toContain('Ship opens instantly')
   })
 
+  it('opens a file on what it showed whether its address carries the title or not, as Ship rewrites one to the other', () => {
+    const id = 'de0f339b-f24e-4d3c-8932-459a11fc9f71'
+    history.replaceState(null, '', `/topic/conversation-across-apps-${id}`)
+    draw('<div data-surface="topic">Conversation across apps</div>')
+    saveScreenPicture()
+    history.replaceState(null, '', `/topic/${id}`)
+    expect(reopen()?.textContent).toContain('Conversation across apps')
+  })
+
   it('is never shown to someone else signed in on the device, nor after a deploy changed the stylesheet', () => {
     draw('<div data-surface="projects">Ship opens instantly</div>')
     saveScreenPicture()

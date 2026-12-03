@@ -55,7 +55,13 @@ const COVER_ID = 'ship-picture'
 /** Sent when the saved screen goes, so a save it held back can run. */
 const GONE = 'ship-screen-picture-gone'
 
-const screenKey = () => location.pathname + location.search
+/**
+ * The screen an address opens: a file's path without its title (`/topic/conversation-across-apps-<uuid>` and
+ * `/topic/<uuid>` are one screen, and Ship rewrites the second to the first as it opens), then the query.
+ */
+const screenKey = () => location.pathname.replace(TITLED, '/$1') + location.search
+// Kept the same as index.html's inline script.
+const TITLED = /\/[^/]*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\/|$)/g
 
 function cover(): HTMLElement | null {
   return typeof document === 'undefined' ? null : document.getElementById(COVER_ID)
