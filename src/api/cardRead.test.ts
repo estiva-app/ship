@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 */
 const query = vi.fn()
 vi.mock('./store', () => ({
+  signer: { kind: 'local' },
   relay: { query: (filters: unknown[]) => query(filters), queryAll: (filters: unknown[]) => query(filters) },
 }))
 

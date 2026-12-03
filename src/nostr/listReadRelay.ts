@@ -77,15 +77,34 @@ export class ListReadRelay extends Relay {
   }
 
   /**
-   * `queryAll`s paging now. Their pages go through `query`, and their first pages are cut back by the relay's runs,
-   * so no `query` is caught up meanwhile: one asked by a screen in those moments reads as before.
+   * The page sizes of the `queryAll`s paging now, each with how many. Their pages go through `query`, every filter
+   * at `limit: pageSize`, and their first pages are cut back by the relay's runs, so such a call is never caught up.
+   * Only those: a screen's own read in the same moments is (SPD-6: while anything paged, which on a reopen is nearly
+   * always, every read went plain, a team's 840 KB among them, 3 Dec).
    */
-  private paging = 0
+  private readonly paging = new Map<number, number>()
+
+  private isPage(filters: Record<string, unknown>[]): boolean {
+    return filters.every((filter) => typeof filter.limit === 'number' && this.paging.has(filter.limit))
+  }
+
+  /** `super.queryAll`, its pages known as pages while it runs. */
+  private async pagedAt(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
+    const size = options?.pageSize ?? RELAY_PAGE_CEILING
+    this.paging.set(size, (this.paging.get(size) ?? 0) + 1)
+    try {
+      return await super.queryAll(filters, options)
+    } finally {
+      const left = (this.paging.get(size) ?? 1) - 1
+      if (left) this.paging.set(size, left)
+      else this.paging.delete(size)
+    }
+  }
 
   override async query(filters: Record<string, unknown>[]): Promise<SignedEvent[]> {
     // The files named by `#d` in it are asked plainly, beside the rest caught up.
     const compared = filters.filter((filter) => !filesByD(filter))
-    if (this.catchUp && this.paging === 0 && compared.length && !filters.some((filter) => 'search' in filter)) {
+    if (this.catchUp && !this.isPage(filters) && compared.length && !filters.some((filter) => 'search' in filter)) {
       const caughtUp = await this.catchUp(compared, (asking) => this.plainly(asking))
       const named = filters.filter(filesByD)
       if (caughtUp && !named.length) return caughtUp
@@ -123,12 +142,7 @@ export class ListReadRelay extends Relay {
     // A list asked again in full, its comparison refused: its caller pages it on its first records' times, since a page
     // of a list comes back short wherever it held a deleted file, and `queryAll` would end it there (SPD-6 review).
     if (filters.some((filter) => filter.fields !== undefined && !('ids' in filter))) throw LIST_NOT_PAGED
-    this.paging += 1
-    try {
-      return await super.queryAll(filters)
-    } finally {
-      this.paging -= 1
-    }
+    return this.pagedAt(filters)
   }
 
   /**
@@ -141,13 +155,7 @@ export class ListReadRelay extends Relay {
 
   /** `super.queryAll`, and each list read in it said to be whole once every page has come. */
   private async pagedToTheEnd(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
-    this.paging += 1
-    let events: SignedEvent[]
-    try {
-      events = await super.queryAll(filters, options)
-    } finally {
-      this.paging -= 1
-    }
+    const events = await this.pagedAt(filters, options)
     for (const filter of filters) if (filter.fields === 'newest' && filter.until === undefined) this.onWhole?.(filter, events)
     return events
   }

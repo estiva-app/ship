@@ -169,6 +169,41 @@ describe('a reopen of Ship catches up from the copy (SPD-6)', () => {
     expect(reread).not.toHaveBeenCalled()
   })
 
+  it("catches up a team's issues a screen asks while another read pages to its end, not only when nothing pages", async () => {
+    const { relay } = await reopenedAfter(() => {})
+    // A read the catch-up cannot answer whole (a window), paged by `queryAll` and held at its first page.
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const relayAnswers = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.body?.includes('"since":1,')) await held
+      return relayAnswers(url, init as never)
+    })
+    const paging = relay.queryAll([{ kinds: [1], since: 1 }])
+    await vi.advanceTimersByTimeAsync(0)
+    asked = []
+
+    try {
+      await relay.query([teamIssues])
+
+      expect(asked.flat()).not.toContainEqual(teamIssues)
+      expect(asked.flat()).toContainEqual({ ...teamIssues, since: NOW - 1_800 })
+    } finally {
+      release()
+      await paging
+    }
+  })
+
+  it("asks a queryAll's own pages plainly, as the relay cuts them back per filter, even of questions the copy holds", async () => {
+    const { relay } = await reopenedAfter(() => {})
+    // A window the catch-up cannot answer whole, of issues the copy holds: `queryAll` pages it at its page size.
+    const windowed = { ...teamIssues, since: NOW - 20_000 }
+
+    await relay.queryAll([windowed])
+
+    expect(asked.flat()).toContainEqual({ ...windowed, limit: 1000 })
+  })
+
   it('shows nothing of a team the person was removed from while Ship was closed, on the first answer', async () => {
     const { relay } = await reopenedAfter(() => onRelay.push(roster(NOW + 3_000, OTHER)))
 
