@@ -32,6 +32,7 @@ import {
 } from '@estiva-app/platform'
 import type { SignedEvent } from '@estiva-app/protocol'
 import type { ThreadsWanted } from './store'
+import { clearScreenPictures } from '../lib/screenPicture'
 
 /**
  * Bump when what Ship folds from the copy changes meaning: a copy written
@@ -101,6 +102,8 @@ function readScreens(): { scope: string; screens: Record<string, ThreadsWanted> 
 }
 
 function forgetScreens(): void {
+  // The screens as they were last seen belong to the same person, and go with the copy (src/lib/screenPicture.ts).
+  clearScreenPictures()
   try {
     localStorage.removeItem(SCREENS_KEY)
   } catch {
