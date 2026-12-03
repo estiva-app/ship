@@ -35,19 +35,6 @@ startPageTimings()
 // A tab on an old version reloads once when a part it needs was replaced by a deploy (SHIP-T).
 reloadForNewVersion()
 
-/**
- * The parts a project, an issue or a topic page draws with, loaded beside the app's own code rather than once the page
- * has drawn from the copy, when they used to start (0.54–0.95 s into a reopen, 2 Dec). Only after sign-in has
- * settled: they reach the store, like `App`. Topics, Projects and Issues load nothing extra.
- */
-function preloadPageParts(path: string): void {
-  const page = path.split('/')[1]
-  if (page !== 'project' && page !== 'issue' && page !== 'topic') return
-  const ignore = () => undefined
-  void import('./components/conversations/ConversationBox').catch(ignore)
-  if (page !== 'topic') void import('./components/editing/HeaderEditing').catch(ignore)
-}
-
 /*
   An async IIFE rather than top-level await. TLA works in a `type="module"`
   script in every browser this targets, and Vite emits it happily — but it ties
@@ -77,9 +64,7 @@ void (async () => {
 
   // Imported here, not at the top: see the note above on boot order.
   // Nothing comes back when the app's own file was replaced by a deploy: the page is already reloading (SHIP-T).
-  const loading = import('./App.tsx')
-  preloadPageParts(location.pathname)
-  const app = await loading
+  const app = await import('./App.tsx')
   if (!app) return
   const App = app.default
   followOtherTabs()
