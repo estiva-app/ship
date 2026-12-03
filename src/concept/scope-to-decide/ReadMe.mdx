@@ -1,0 +1,56 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Prototype/Scope to decide/Read me" />
+
+# Scope to decide, Later and Not doing
+
+A project's To-dos are the things that came up while it was built, and Claude parked them instead of building them. In Ship's Issues tab they sit under the issues, and you decide each one: **make it an issue**, keep it for **Later**, or mark it **Not doing**.
+
+This is drawn on Ship as it is on production today (the Issues tab of a project, its sidebar and its side column). The project shown is **A To-do becomes an issue** as it stood on 3 December. Its To-dos are the real lines from that day's triage. Everything you press works in the story, and nothing is saved.
+
+## What to look at
+
+| Story | What it shows |
+| --- | --- |
+| 1. Issues tab | The issues, then **Scope to decide**: one line each, newest first. Under each title is Claude's pick as a sentence. Beside it are the issue it came up in and when. Later and Not doing are folded underneath, with their counts. |
+| 2. A line opened | Click a line and it opens on the right, as a Journal entry does. You see what was seen, Claude's pick, and the three answers. |
+| 3–4. Later, Not doing | A kept or a turned-down To-do, opened. It says who answered it and when, and you can make it an issue or put it back. |
+| 5. A kept line marked Done | A small thing someone simply did. It leaves Later, and Undo keeps it again. |
+| 6. A line put back | Back in Scope to decide, saying who put it back. |
+| 7. Made an issue, in another project | It leaves this project's lists, and the panel says where it went. Made an issue in this project, it appears in the issue list above at once (try it in story 2). |
+| 8–11 | Nothing to decide · no To-dos at all · loading · could not load. |
+| 12–13 | A To-do link Ship cannot place: one about another project names that project and opens it there; one Ship cannot read says why. |
+| 14. On the Board | The same lists under the board. |
+
+## Changed from today
+
+- **The Issues tab** has the three lists under the issues. Today nothing is there, and a To-do opens only from its link.
+- **Make it an issue in another project** reuses the issue page's **Project** picker. Here it lists only the team's projects that are not archived, and leaves out "No project", because the relay refuses a move to another team.
+- **The notice in the side column** is the Journal's ("Waiting for your answer", "Rejected · Undo"), with its buttons under the text instead of beside it, because three answers do not fit on one line of the column.
+- **A To-do link Ship cannot place** opens the side column with one line saying why. Today it opens the Journal tab with nothing beside it.
+
+## New here
+
+Every control is one Ship or the kit already has: the list section, the list rows (as on a team's page), the folding section, the ⋮ menu, the Project picker, the Journal's notice and its side column. Two uses are new:
+
+| New here | The existing one it could have been | Why this one |
+| --- | --- | --- |
+| The answers in a line's **⋮** (Make it an issue · Later · Not doing) | Accept and ✕ on the line, as the Journal's To decide has them | Claude's pick is a sentence, not a button (your call of 3 December), so there is no one Accept to press. Three buttons on every line are noise, so the line's ⋮ holds them and the panel shows them in full. |
+| **Put back**, on a Later or Not doing line and in its panel | The Journal's **Undo** on a turned-down entry | It says where the line goes, the same word in the ⋮ and the panel. Undo stays for what you just did (Done, Made an issue). |
+
+## My calls, for you to judge
+
+- **Done leaves Later and is listed nowhere.** It still opens from its link. A "Done" list would show what is merely true.
+- **The lists also sit under the Board.** It is the same project.
+- **Later and Not doing start folded**, and each stays as you left it. One opens by itself when the To-do opened beside it is in it.
+- **Make it an issue starts on this project**, not on the project Claude picked. Choosing Claude's project for you would be the one-press Accept that is its own project.
+- **No toast after an answer.** The line moves to its list, and the panel says what happened.
+- **None of the three answers is the primary button.** None of them is the default.
+
+## For Katerina
+
+The To-do chip's icon is a ticked box, which can read as done next to issues that are Done. She judges it here.
+
+## Not drawn
+
+Fading (not built yet). Milestones and "accept into a milestone" (the next stage). One Accept that puts a line where Claude suggested (its own project).
