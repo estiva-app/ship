@@ -156,7 +156,13 @@ export const searchedTypes = async (): Promise<readonly string[]> => (await file
 export const times: TimesFn = (filters) => relay.queryTimes(filters as never)
 
 // Each list walked to its end is kept whole in the copy, as the copy pass below asks it (SPD-5).
-export const store = new Store(relay, signer, relayClockSkew, { whole: signer.kind === 'estiva-id' ? keepWholeList : undefined })
+// A reopen brings each whole list up to date with one comparison instead of paging it again (SPD-6).
+export const store = new Store(
+  relay,
+  signer,
+  relayClockSkew,
+  signer.kind === 'estiva-id' ? { whole: keepWholeList, caughtUp: (filter) => relay.caughtUpWhole([filter]) } : {},
+)
 
 /**
  * The same reads, answered only from the copy on the device (SPD-5): what a screen draws before the relay has

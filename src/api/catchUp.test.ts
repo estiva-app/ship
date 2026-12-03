@@ -212,6 +212,89 @@ describe('a reopen of Ship catches up from the copy (SPD-6)', () => {
 describe("a reopen of Ship's issue list (SPD-6)", () => {
   const everyIssue = { kinds: [30851], limit: 1000, fields: 'newest' }
 
+  it("brings the workspace's issue list up to date with one comparison, not page by page as Ship's loader walks it", async () => {
+    const storage = memorySnapshotStorage()
+    onRelay.push(...Array.from({ length: 30 }, (_, i) => event(30851, [['d', `i${i}`]], NOW - 20_000 + i)))
+    const { Store } = await import('../nostr/store')
+    const listed = async (relay: Awaited<ReturnType<typeof pageLoad>>) => {
+      const { keepWholeList } = await import('../nostr/deviceCopy')
+      const store = new Store(relay, {} as never, undefined, { whole: keepWholeList, caughtUp: (filter) => relay.caughtUpWhole([filter]) })
+      // The loader's own list of every issue (`loadByFields`), which pages on its first records' times.
+      return (store as unknown as { listEvery(kind: number): Promise<unknown[]> }).listEvery(30851)
+    }
+    expect(await listed(await pageLoad(storage))).toHaveLength(30)
+    await settle()
+    vi.setSystemTime((NOW + 3_600) * 1000)
+    const made = event(30851, [['d', 'new']], NOW + 3_000)
+    onRelay.push(made)
+    asked = []
+    compared = []
+
+    expect(await listed(await pageLoad(storage))).toHaveLength(31)
+    expect(compared).toEqual([{ kinds: [30851], fields: 'newest' }])
+    expect(asked).toEqual([[{ ids: [made.id] }]])
+  })
+
+  it("compares every team's activity in one go when a screen reads them together, not one comparison per team", async () => {
+    const storage = memorySnapshotStorage()
+    const teams = Array.from({ length: 6 }, (_, t) => `team-${t}`)
+    for (const team of teams) {
+      onRelay.push(event(39002, [['d', team], ['p', ME]], NOW - 30_000))
+      onRelay.push(...Array.from({ length: 20 }, (_, i) => event(1111, [["h", team]], NOW - 20_000 + i)))
+    }
+    const activity = teams.map((team) => ({ kinds: [30850, 9, 1111, 40003], '#h': [team], limit: 1000 }))
+    const first = await pageLoad(storage)
+    expect(await first.queryAll(activity)).toHaveLength(120)
+    await settle()
+    vi.setSystemTime((NOW + 3_600) * 1000)
+    asked = []
+    compared = []
+
+    expect(await (await pageLoad(storage)).queryAll(activity)).toHaveLength(120)
+    expect(compared.filter((filter) => Array.isArray(filter['#h']))).toHaveLength(1)
+  })
+
+  it("asks one file's list plainly, never as a comparison of its own on the socket, so a topic's documents are not paced", async () => {
+    const storage = memorySnapshotStorage()
+    const doc = event(30851, [['d', 'i0']], NOW - 20_000)
+    onRelay.push(doc)
+    const oneFile = { kinds: [30851], authors: [ME], '#d': ['i0'], limit: 1, fields: 'newest' }
+    const anyAuthor = { kinds: [30851], '#d': ['i0'], limit: 1, fields: 'newest' }
+    const first = await pageLoad(storage)
+    await first.query([oneFile])
+    await first.queryAll([anyAuthor])
+    await settle()
+    vi.setSystemTime((NOW + 3_600) * 1000)
+    asked = []
+    compared = []
+    const relay = await pageLoad(storage)
+
+    expect((await relay.query([oneFile])).map((e) => e.id)).toEqual([doc.id])
+    // And paged to its end, as a topic reads each of its documents (no author named, so not one answer).
+    expect((await relay.queryAll([anyAuthor])).map((e) => e.id)).toEqual([doc.id])
+    expect(compared).toEqual([])
+    expect(asked[0]).toEqual([oneFile])
+  })
+
+  it('catches a list of several pages up with one comparison, as Miky\'s issues are two pages', async () => {
+    const storage = memorySnapshotStorage()
+    const paged = { kinds: [30851], limit: 10, fields: 'newest' }
+    onRelay.push(...Array.from({ length: 30 }, (_, i) => event(30851, [['d', `i${i}`]], NOW - 20_000 + i)))
+    const first = await pageLoad(storage)
+    expect(await first.queryAll([paged])).toHaveLength(30)
+    await settle()
+    vi.setSystemTime((NOW + 3_600) * 1000)
+    asked = []
+    compared = []
+    const relay = await pageLoad(storage)
+
+    const got = await relay.queryAll([paged])
+
+    expect(compared).toEqual([{ kinds: [30851], fields: 'newest' }])
+    expect(asked).toEqual([])
+    expect(got).toHaveLength(30)
+  })
+
   it('catches the whole list up with one comparison, instead of asking it again page by page', async () => {
     const storage = memorySnapshotStorage()
     onRelay.push(...Array.from({ length: 30 }, (_, i) => event(30851, [['d', `i${i}`]], NOW - 20_000 + i)))
