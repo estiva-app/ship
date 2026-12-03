@@ -72,6 +72,9 @@
           var session = JSON.parse(localStorage.getItem('ship.estiva-id.token') || 'null')
           var picture = JSON.parse(localStorage.getItem('ship-screen-picture:' + path) || 'null')
           if (!session || !session.pubkey || !picture || typeof picture.owner !== 'string') return
+          // A sign-in the device can still use or renew (Miky, 3 Dec). One Estiva ID refuses on renewal is wiped as soon
+          // as it says so, and the sign-in page replaces the saved screen (main.tsx).
+          if (!session.refreshToken && !(session.expiresAt > Date.now())) return
           // The copy's owner (`<relay>|<pubkey>`), and the person this session is for.
           if (picture.owner !== localStorage.getItem('ship-device-copy-owner')) return
           if (picture.owner.slice(picture.owner.lastIndexOf('|') + 1) !== session.pubkey) return

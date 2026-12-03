@@ -25,8 +25,8 @@ const showScript = (() => {
   return found
 })()
 
-function signIn(pubkey: string) {
-  localStorage.setItem('ship.estiva-id.token', JSON.stringify({ accessToken: 'at', pubkey }))
+function signIn(pubkey: string, token: { expiresAt?: number; refreshToken?: string } = { refreshToken: 'rt' }) {
+  localStorage.setItem('ship.estiva-id.token', JSON.stringify({ accessToken: 'at', pubkey, expiresAt: 0, ...token }))
 }
 
 function draw(screen: string, css = CSS) {
@@ -103,6 +103,17 @@ describe('a Ship screen as it was last seen', () => {
     expect(reopen('/assets/index-new.css')).toBeNull()
     localStorage.removeItem('ship.estiva-id.token')
     expect(reopen()).toBeNull()
+  })
+
+  it('is shown while the sign-in on the device can still be used or renewed, and never once it cannot', () => {
+    draw('<div data-surface="projects">Ship opens instantly</div>')
+    saveScreenPicture(ME)
+    signIn(ME, { refreshToken: undefined, expiresAt: Date.now() - 1 })
+    expect(reopen()).toBeNull()
+    signIn(ME, { refreshToken: undefined, expiresAt: Date.now() + 60_000 })
+    expect(reopen()).not.toBeNull()
+    signIn(ME, { refreshToken: 'rt', expiresAt: Date.now() - 1 })
+    expect(reopen()).not.toBeNull()
   })
 
   it('keeps nothing while the screen is loading, has a dialog open, is the sign-in page, or nobody owns the copy', () => {
