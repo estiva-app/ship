@@ -510,8 +510,13 @@ export class Store {
     /**
      * Where a whole list of files goes (SPD-5). `whole` is told each list `listEvery` paged to its end, so the copy on
      * the device holds it as one; `inOne` reads each list as one answer, never paged — the copy, which holds it so.
+     * `caughtUp` brings a whole list the copy holds up to date with one comparison (SPD-6), `null` to page it.
      */
-    private readonly lists: { whole?: (filter: Record<string, unknown>, events: SignedEvent[]) => void; inOne?: boolean } = {},
+    private readonly lists: {
+      whole?: (filter: Record<string, unknown>, events: SignedEvent[]) => void
+      inOne?: boolean
+      caughtUp?: (filter: Record<string, unknown>) => Promise<SignedEvent[] | null>
+    } = {},
   ) {}
 
   /** Projects opened on this page: each whole load reads its current text too, which a list never carries (§6.13). */
@@ -618,6 +623,10 @@ export class Store {
   private async listEvery(kind: number): Promise<FileFields[]> {
     const query: QueryFn = this.read
     if (this.lists.inOne) return listFiles(query, { kinds: [kind] })
+    // A reopen: the whole list from the copy, brought up to date with one comparison instead of every page again
+    // (Miky's issues are two pages, 5.8 MB; 3 Dec). The catch-up keeps it whole in the copy itself.
+    const caughtUp = await this.lists.caughtUp?.({ kinds: [kind], fields: 'newest' })
+    if (caughtUp) return listFiles(async () => caughtUp as never, { kinds: [kind] })
     const files: FileFields[] = []
     const seen = new Set<string>()
     let until: number | undefined
