@@ -56,6 +56,46 @@
   </head>
   <body>
     <div id="root"></div>
+    <!--
+      The screen as it was last seen (src/lib/screenPicture.ts): shown the moment the page arrives, before the app has
+      loaded, and replaced in place by the live screen once it has drawn (Miky, 3 Dec). Only for the person whose copy
+      this device holds, and only when the stylesheet is the one it was kept with. Inline, so it costs no request; keep
+      it in step with screenPicture.ts.
+    -->
+    <script>
+      ;(function () {
+        try {
+          var path = location.pathname + location.search
+          if (/[?&](code|state|error)=/.test(location.search)) return
+          var session = JSON.parse(localStorage.getItem('ship.estiva-id.token') || 'null')
+          var picture = JSON.parse(localStorage.getItem('ship-screen-picture:' + path) || 'null')
+          if (!session || !session.pubkey || !picture || typeof picture.owner !== 'string') return
+          // The copy's owner (`<relay>|<pubkey>`), and the person this session is for.
+          if (picture.owner !== localStorage.getItem('ship-device-copy-owner')) return
+          if (picture.owner.slice(picture.owner.lastIndexOf('|') + 1) !== session.pubkey) return
+          var css = document.querySelector('link[rel="stylesheet"][href*="/assets/"]')
+          if (!css || css.getAttribute('href') !== picture.css) return
+          var cover = document.createElement('div')
+          cover.id = 'ship-picture'
+          cover.setAttribute('aria-hidden', 'true')
+          // A stand-in while the live screen loads: the speed kit's whole-screen mark waits until it goes.
+          cover.setAttribute('aria-busy', 'true')
+          cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;overflow:hidden;isolation:isolate;background:var(--bg-base)'
+          var content = document.createElement('div')
+          content.inert = true
+          content.style.minHeight = '100vh'
+          content.innerHTML = picture.html
+          cover.appendChild(content)
+          // A click on the saved screen is applied to the live one once it is there, if the same row is under it.
+          cover.addEventListener('click', function (event) {
+            window.__shipPicture.click = { x: event.clientX, y: event.clientY }
+          })
+          var root = document.getElementById('root')
+          root.parentNode.insertBefore(cover, root)
+          window.__shipPicture = { shownAt: Math.round(performance.now()), path: path }
+        } catch (e) {}
+      })()
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

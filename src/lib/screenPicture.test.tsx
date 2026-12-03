@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+/**
+ * A Ship screen as it was last seen (Miky, 3 Dec): kept for the copy's owner, shown by index.html before the app has
+ * loaded only to that person, wiped with the copy, and replaced by the live screen once it has drawn.
+ */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { memorySnapshotStorage } from '@estiva-app/platform'
+import { PICTURE_PREFIX, keepScreenPictures, saveScreenPicture, watchScreenPicture } from './screenPicture'
+import { OWNER_KEY, SIGNED_OUT, clearDeviceCopy, openDeviceCopy, resetDeviceCopyForTest } from '../nostr/deviceCopy'
+
+const RELAY = 'https://relay.test'
+const ME = 'a'.repeat(64)
+const SOMEONE = 'b'.repeat(64)
+const OWNER = `${RELAY}|${ME}`
+const PATH = '/projects'
+const CSS = '/assets/index-abc.css'
+
+/** index.html's inline script that shows the saved screen, run as the browser runs it when the page arrives. */
+const showScript = (() => {
+  const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
+  const found = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('ship-screen-picture:'))
+  if (!found) throw new Error('index.html shows no saved screen')
+  return found
+})()
+
+function signIn(pubkey: string) {
+  localStorage.setItem('ship.estiva-id.token', JSON.stringify({ accessToken: 'at', pubkey }))
+}
+
+function draw(screen: string, css = CSS) {
+  document.head.innerHTML = `<link rel="stylesheet" href="${css}">`
+  document.body.innerHTML = `<div id="root"><nav>Sidebar</nav><main>${screen}</main></div>`
+}
+
+/** A new tab opening the same address: the page arrives empty and index.html's script runs. */
+function reopen(css = CSS) {
+  delete window.__shipPicture
+  document.head.innerHTML = `<link rel="stylesheet" href="${css}">`
+  document.body.innerHTML = '<div id="root"></div>'
+  new Function(showScript)()
+  return document.getElementById('ship-picture')
+}
+
+const kept = (path = PATH) => localStorage.getItem(PICTURE_PREFIX + path)
+
+describe('a Ship screen as it was last seen', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    history.replaceState(null, '', PATH)
+    localStorage.setItem(OWNER_KEY, OWNER)
+    signIn(ME)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    resetDeviceCopyForTest()
+  })
+
+  it('opens the next tab on what this one showed, without its element ids or the pictures only this page could show', () => {
+    draw('<div data-surface="projects"><span id="row-1">Ship opens instantly</span><img src="blob:https://ship.estiva.app/1"></div>')
+    saveScreenPicture()
+    const cover = reopen()
+    expect(cover?.textContent).toContain('Ship opens instantly')
+    expect(cover?.textContent).toContain('Sidebar')
+    expect(cover?.querySelector('[id]')).toBeNull()
+    expect(cover?.querySelector('img')?.hasAttribute('src')).toBe(false)
+  })
+
+  it('keeps each screen at its own address: another screen opens on nothing saved', () => {
+    draw('<div data-surface="projects">Ship opens instantly</div>')
+    saveScreenPicture()
+    history.replaceState(null, '', '/issues')
+    expect(reopen()).toBeNull()
+    history.replaceState(null, '', PATH)
+    expect(reopen()?.textContent).toContain('Ship opens instantly')
+  })
+
+  it('is never shown to someone else signed in on the device, nor after a deploy changed the stylesheet', () => {
+    draw('<div data-surface="projects">Ship opens instantly</div>')
+    saveScreenPicture()
+    signIn(SOMEONE)
+    expect(reopen()).toBeNull()
+    signIn(ME)
+    expect(reopen('/assets/index-new.css')).toBeNull()
+    localStorage.removeItem('ship.estiva-id.token')
+    expect(reopen()).toBeNull()
+  })
+
+  it('keeps nothing while the screen is loading, has a dialog open, is the sign-in page, or nobody owns the copy', () => {
+    draw('<div data-surface="projects"><div class="animate-pulse"></div></div>')
+    saveScreenPicture()
+    expect(kept()).toBeNull()
+
+    draw('<div data-surface="projects">Ship opens instantly<div role="dialog">New issue</div></div>')
+    saveScreenPicture()
+    expect(kept()).toBeNull()
+
+    draw('<div>Sign in with Estiva ID</div>')
+    saveScreenPicture()
+    expect(kept()).toBeNull()
+
+    draw('<div data-surface="projects">Ship opens instantly</div>')
+    signIn(SOMEONE)
+    saveScreenPicture()
+    expect(kept()).toBeNull()
+
+    signIn(ME)
+    localStorage.setItem(OWNER_KEY, SIGNED_OUT)
+    saveScreenPicture()
+    expect(kept()).toBeNull()
+  })
+
+  it('goes with the copy at sign-out, and when another person’s copy opens on the device', async () => {
+    resetDeviceCopyForTest(memorySnapshotStorage())
+    draw('<div data-surface="projects">Ship opens instantly</div>')
+    saveScreenPicture()
+    expect(kept()).not.toBeNull()
+    await clearDeviceCopy()
+    expect(kept()).toBeNull()
+
+    resetDeviceCopyForTest(memorySnapshotStorage())
+    localStorage.setItem(OWNER_KEY, OWNER)
+    saveScreenPicture()
+    expect(kept()).not.toBeNull()
+    openDeviceCopy(RELAY, SOMEONE)
+    expect(kept()).toBeNull()
+  })
+
+  it('keeps the screen once it has stopped changing for a second, not while it is still drawing', async () => {
+    vi.useFakeTimers()
+    draw('<div data-surface="projects"><div class="animate-pulse"></div></div>')
+    const stop = keepScreenPictures()
+    const main = document.querySelector('main')!
+    main.innerHTML = '<div data-surface="projects">Ship opens instantly</div>'
+    await vi.advanceTimersByTimeAsync(500)
+    expect(kept()).toBeNull()
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(JSON.parse(kept()!).html).toContain('Ship opens instantly')
+    stop()
+  })
+
+  describe('the live screen takes over', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      draw('<div data-surface="projects">Ship opens instantly</div>')
+      saveScreenPicture()
+    })
+
+    it('only once it has drawn: never while it still shows a placeholder', async () => {
+      reopen()
+      document.getElementById('root')!.innerHTML = '<main><div class="animate-pulse"></div></main>'
+      watchScreenPicture()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(document.getElementById('ship-picture')).not.toBeNull()
+      const live = document.getElementById('root')!.querySelector('main')!
+      live.innerHTML = '<div data-surface="projects">Ship opens instantly, and a new row</div>'
+      await vi.advanceTimersByTimeAsync(300)
+      expect(document.getElementById('ship-picture')).toBeNull()
+      expect(document.querySelector('main')?.textContent).toContain('a new row')
+    })
+
+    it('after 4 s whatever the live page shows, so a sign-in page or an error never sits under it', async () => {
+      reopen()
+      document.getElementById('root')!.innerHTML = '<div class="animate-pulse">Signing in…</div>'
+      watchScreenPicture()
+      await vi.advanceTimersByTimeAsync(3_500)
+      expect(document.getElementById('ship-picture')).not.toBeNull()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(document.getElementById('ship-picture')).toBeNull()
+    })
+
+    it('at once when the person goes to another screen', async () => {
+      reopen()
+      document.getElementById('root')!.innerHTML = '<main><div class="animate-pulse"></div></main>'
+      watchScreenPicture()
+      await vi.advanceTimersByTimeAsync(100)
+      history.pushState(null, '', '/issues')
+      await vi.advanceTimersByTimeAsync(50)
+      expect(document.getElementById('ship-picture')).toBeNull()
+    })
+  })
+
+  describe('a click on the saved screen', () => {
+    /** jsdom lays nothing out: the row under the click is the one marked, in both the saved and the live screen. */
+    function underClick(live: () => Element | null) {
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const hit = this.hasAttribute('data-row')
+        return { left: 0, top: 0, right: hit ? 100 : 0, bottom: hit ? 100 : 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) }
+      })
+      document.elementFromPoint = () => live()
+    }
+
+    async function clickThenDraw(liveRow: string) {
+      vi.useFakeTimers()
+      draw('<div data-surface="projects"><ul><li data-row>Ship opens instantly</li></ul></div>')
+      saveScreenPicture()
+      reopen()!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 }))
+      const opened: string[] = []
+      const root = document.getElementById('root')!
+      root.innerHTML = `<main><div data-surface="projects"><ul><li data-row>${liveRow}</li></ul></div></main>`
+      root.addEventListener('click', (e) => opened.push((e.target as Element).textContent ?? ''))
+      underClick(() => root.querySelector('[data-row]'))
+      watchScreenPicture()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(document.getElementById('ship-picture')).toBeNull()
+      return opened
+    }
+
+    afterEach(() => vi.restoreAllMocks())
+
+    it('opens the same row on the live screen', async () => {
+      expect(await clickThenDraw('Ship opens instantly')).toEqual(['Ship opens instantly'])
+    })
+
+    it('opens nothing when another row has moved under it meanwhile', async () => {
+      expect(await clickThenDraw('Peek opens instantly')).toEqual([])
+    })
+  })
+})
