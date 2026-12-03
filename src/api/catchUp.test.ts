@@ -183,12 +183,25 @@ describe('a reopen of Ship catches up from the copy (SPD-6)', () => {
     await vi.advanceTimersByTimeAsync(0)
     asked = []
 
-    await relay.query([teamIssues])
+    try {
+      await relay.query([teamIssues])
 
-    expect(asked.flat()).not.toContainEqual(teamIssues)
-    expect(asked.flat()).toContainEqual({ ...teamIssues, since: NOW - 1_800 })
-    release()
-    await paging
+      expect(asked.flat()).not.toContainEqual(teamIssues)
+      expect(asked.flat()).toContainEqual({ ...teamIssues, since: NOW - 1_800 })
+    } finally {
+      release()
+      await paging
+    }
+  })
+
+  it("asks a queryAll's own pages plainly, as the relay cuts them back per filter, even of questions the copy holds", async () => {
+    const { relay } = await reopenedAfter(() => {})
+    // A window the catch-up cannot answer whole, of issues the copy holds: `queryAll` pages it at its page size.
+    const windowed = { ...teamIssues, since: NOW - 20_000 }
+
+    await relay.queryAll([windowed])
+
+    expect(asked.flat()).toContainEqual({ ...windowed, limit: 1000 })
   })
 
   it('shows nothing of a team the person was removed from while Ship was closed, on the first answer', async () => {

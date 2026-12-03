@@ -10,6 +10,9 @@ const query = vi.fn()
 const queryAll = vi.fn()
 /** Who signs: anonymous here, as these tests were written; signed in where a test says so. */
 const signedAs = vi.hoisted(() => ({ kind: 'local' }))
+/** Whether this page load found a copy on the device to catch up from: a reopen. */
+const copy = vi.hoisted(() => ({ kept: false }))
+vi.mock('../nostr/deviceCopy', async (actual) => ({ ...(await actual<object>()), copyWasKept: () => copy.kept }))
 vi.mock('./store', () => ({ signer: signedAs, relay: { query: (filters: unknown[]) => query(filters), queryAll: (filters: unknown[]) => queryAll(filters) } }))
 
 import { encodeNevent } from '@estiva-app/protocol'
@@ -339,8 +342,9 @@ describe('readTeamsYouAreIn', () => {
 
 describe("a team's read on a reopen (SPD-6)", () => {
   /** Every filter `readFolder` sent, signed in as `kind`. */
-  async function teamRead(kind: string): Promise<Record<string, unknown>[]> {
+  async function teamRead(kind: string, kept = true): Promise<Record<string, unknown>[]> {
     signedAs.kind = kind
+    copy.kept = kept
     vi.resetModules()
     try {
       const { readFolder } = await import('./foreign')
@@ -350,13 +354,20 @@ describe("a team's read on a reopen (SPD-6)", () => {
       return [...query.mock.calls, ...queryAll.mock.calls].flatMap(([filters]) => filters as Record<string, unknown>[])
     } finally {
       signedAs.kind = 'local'
+      copy.kept = false
     }
   }
 
-  it("signed in, asks the workspace's project list, which the copy catches up, never buzz's #buzz-channel, which it cannot", async () => {
+  it("signed in on a reopen, asks the workspace's project list instead of buzz's #buzz-channel, a tag the copy cannot answer", async () => {
     const asked = await teamRead('estiva-id')
     expect(asked.filter((filter) => '#buzz-channel' in filter)).toEqual([])
     expect(asked).toContainEqual({ fields: 'newest', kinds: [30850] })
+  })
+
+  it("signed in on a first open, with nothing kept on the device, keeps the narrow #buzz-channel read, not the whole list", async () => {
+    const asked = await teamRead('estiva-id', false)
+    expect(asked.some((filter) => '#buzz-channel' in filter)).toBe(true)
+    expect(asked).not.toContainEqual({ fields: 'newest', kinds: [30850] })
   })
 
   it("anonymous, keeps a team's own narrow #buzz-channel read: nothing is kept to catch a list up from", async () => {

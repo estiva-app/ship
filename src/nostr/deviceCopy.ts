@@ -239,6 +239,11 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
 /** Whether the copy held anything when this page load read it: a reopen, which catches up rather than reads again. */
 let keptBeforeOpen = false
 
+/** Whether this page load is a reopen whose copy can catch lists up: read and not empty, and no sign-out under way. */
+export function copyWasKept(): boolean {
+  return keptBeforeOpen && !leaving
+}
+
 /**
  * The copy, once read, for a reopen's catch-up with the relay (SPD-6): `null` on an open that found it empty (a first
  * open, or the first after a sign-out), which reads from the relay as before, and for a copy not this person's or not

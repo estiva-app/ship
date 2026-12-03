@@ -25,7 +25,6 @@ import {
   resolveActingManifest,
   conversationCountsOf,
   archiveImpact,
-  catchingUpLists,
   createLoadQuery,
   withTimes,
   createPeopleCache,
@@ -56,6 +55,7 @@ import {
   type TimesFn,
 } from '@estiva-app/interop'
 import { copyRelay } from '../nostr/copyRelay'
+import { copyWasKept } from '../nostr/deviceCopy'
 
 /** Chain-walking, from the runtime — one implementation, not one per consumer. */
 export { pickWidget } from '@estiva-app/interop'
@@ -85,7 +85,13 @@ export type { ForeignObject, ResolvedSlot, FolderContents, FolderSummary } from 
   workspace's project list, nearly free after the first open, and not `#buzz-channel`: a tag the copy cannot judge, which
   sent the team's whole read (820 KB on Miky's) to the relay on every reopen (3 Dec). Peek's reads do the same (THE-11).
 */
-const caughtUp = (read: QueryFn): QueryFn => (signer.kind === 'estiva-id' ? catchingUpLists(read) : read)
+// Only on a reopen, whose copy holds the list: on a first open, or one that found the copy empty, the project list
+// would be asked whole on every load, about 460 KB on Miky's, instead of a few KB a team (ship#487 review).
+const caughtUp = (read: QueryFn): QueryFn => {
+  if (signer.kind !== 'estiva-id') return read
+  const asked = Object.assign((filters: Record<string, unknown>[]) => read(filters), read.times ? { times: read.times } : {}) as QueryFn
+  return Object.defineProperty(asked, 'catchesUpLists', { get: () => (copyWasKept() ? true : undefined), enumerable: true })
+}
 
 const query = caughtUp(
   withTimes(
