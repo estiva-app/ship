@@ -152,6 +152,14 @@ describe('a reopen of Ship catches up from the copy (SPD-6)', () => {
     expect(asked).toEqual([[{ kinds: [39002], '#d': [TEAM] }], [{ ...teamIssues, since: NOW - 1_800 }]])
     expect(compared).toEqual([])
     expect(got.map((e) => e.id).sort()).toEqual([...before, made].map((e) => e.id).sort())
+
+    // The comparison after finds what the screen already shows: it does not read again.
+    const { subscribeCaughtUpLater } = await import('./caughtUpLater')
+    const reread = vi.fn()
+    subscribeCaughtUpLater(reread)
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(compared).toContainEqual(teamIssues)
+    expect(reread).not.toHaveBeenCalled()
   })
 
   it('shows nothing of a team the person was removed from while Ship was closed, on the first answer', async () => {
@@ -188,9 +196,14 @@ describe('a reopen of Ship catches up from the copy (SPD-6)', () => {
 
     // Asked only for what is new, the reopen still shows it for now (decided: a few minutes at most).
     expect((await relay.query([teamIssues])).map((e) => e.id)).toContain(before[0].id)
+    // The open screen hears the comparison changed what it drew, and reads again: with the socket live nothing polls.
+    const { subscribeCaughtUpLater } = await import('./caughtUpLater')
+    const reread = vi.fn()
+    subscribeCaughtUpLater(reread)
     await vi.advanceTimersByTimeAsync(25_000)
 
     expect(compared).toContainEqual(teamIssues)
+    expect(reread).toHaveBeenCalled()
     const { readFromCopy } = await import('../nostr/deviceCopy')
     expect((await readFromCopy([teamIssues]))?.map((e) => e.id)).not.toContain(before[0].id)
   })

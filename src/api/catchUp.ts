@@ -22,6 +22,7 @@ import {
   type BudgetChannel,
   type EventSnapshot,
   type LanedSocketReader,
+  type SnapshotFilter,
   type SocketReaderPacing,
 } from '@estiva-app/platform'
 import type { SignedEvent } from '@estiva-app/protocol'
@@ -30,6 +31,7 @@ import { currentToken } from '../auth/estivaId'
 import { copyToCatchUp, keepRelayAnswer } from '../nostr/deviceCopy'
 import { caughtUpAt, copyCatchUp, speaksNip77 } from '../nostr/reopen'
 import { getLiveClient } from './liveWorkspace'
+import { caughtUpLater } from './caughtUpLater'
 
 /**
  * Ship's share of the person's 50 metered frames per 5 s on the relay, paced over 6 s as Peek's is. Peek takes 40
@@ -86,9 +88,15 @@ export async function catchUpFromCopy(relayUrl: string, filters: Record<string, 
  * the copy and the next read. One that cannot compare now asks the question whole, as before, and keeps that.
  */
 async function compareAfter(relayUrl: string, copy: EventSnapshot, filters: Record<string, unknown>[], plain: Plain, me: string): Promise<void> {
-  if (await caughtUp(relayUrl, copy, filters, plain, me, 'ahead')) return
-  keepRelayAnswer(filters, await plain(filters))
-  noteAnswered(relayUrl, me, filters)
+  const before = new Set((copy.answer(filters as SnapshotFilter[]) ?? []).map((event) => event.id))
+  let after = await caughtUp(relayUrl, copy, filters, plain, me, 'ahead')
+  if (!after) {
+    after = await plain(filters)
+    keepRelayAnswer(filters, after)
+    noteAnswered(relayUrl, me, filters)
+  }
+  // The screen drew the quick answer: it reads again only when the comparison changed it.
+  if (after.length !== before.size || after.some((event) => !before.has(event.id))) caughtUpLater()
 }
 
 async function caughtUp(
@@ -127,7 +135,7 @@ async function caughtUp(
 
 /** A whole answer, from the relay or a catch-up: the next reopen asks these questions only what is newer. */
 export function noteAnswered(relayUrl: string, pubkey: string, filters: Record<string, unknown>[], at = Math.floor(Date.now() / 1000)): void {
-  // Only what can be asked quickly: the rest would only say, on the device, which people and searches were asked.
+  // Only what can be asked quickly (a team's lists, a person's profile): a search or a read by id is never noted.
   const quick = filters.filter(quickable)
   if (quick.length) caughtUpAt.noteCaughtUp(relayUrl, pubkey, quick, at)
 }

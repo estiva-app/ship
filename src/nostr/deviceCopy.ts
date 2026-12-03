@@ -373,4 +373,6 @@ export function resetDeviceCopyForTest(next?: SnapshotStorage): void {
   early = undefined
   leaving = false
   storage = next
+  // A reload: the times noted stay on the device, and a sign-out before it no longer stops noting.
+  caughtUpAt.reload()
 }
