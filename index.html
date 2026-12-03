@@ -10,14 +10,16 @@
     <title>Ship</title>
     <script>
       /* SPD-5: the copy on the device is read from here, while the app's code is still loading; it is most of a
-         reopen's wait. Taken up by readCopyEarly (src/nostr/deviceCopy.ts) only for the person it belongs to. */
+         reopen's wait. Taken up by readCopyEarly (src/nostr/deviceCopy.ts) only for the person it belongs to.
+         The rows are @estiva-app/platform's since 0.19: a few blocks of text in 'ship-device-copy.2'. A device that
+         has only the layout before it gets nothing here, and the copy's own load moves it. */
       ;(function () {
         try {
           var owner = localStorage.getItem('ship-device-copy-owner')
           if (!owner || owner === 'clearing' || !window.indexedDB) return
           performance.mark('ship-copy-early')
           var read = new Promise(function (resolve, reject) {
-            var open = indexedDB.open('ship-device-copy', 1)
+            var open = indexedDB.open('ship-device-copy.2', 1)
             open.onupgradeneeded = function () {
               open.transaction.abort()
             }
@@ -27,7 +29,7 @@
             open.onsuccess = function () {
               var db = open.result
               var out = {}
-              var tx = db.transaction(['events', 'meta'], 'readonly')
+              var tx = db.transaction(['blocks', 'meta'], 'readonly')
               var take = function (key) {
                 return function (event) {
                   out[key] = event.target.result
@@ -35,7 +37,7 @@
               }
               tx.objectStore('meta').get('\u0000sign-outs').onsuccess = take('signOuts')
               tx.objectStore('meta').get(owner).onsuccess = take('meta')
-              tx.objectStore('events').index('scope').getAll(owner).onsuccess = take('rows')
+              tx.objectStore('blocks').index('scope').getAll(owner).onsuccess = take('blocks')
               tx.oncomplete = function () {
                 db.close()
                 resolve(out)

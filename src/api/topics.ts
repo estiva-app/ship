@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRetryingRead } from '@estiva-app/platform'
 import { activityTopics, addableTopics, readTopicActivity, type ReadTopic, type TopicsRead, type YourTopicsRead } from '@estiva-app/interop'
-import { readAllTopics, readSidebarTopics, readTopicDocuments, readTopicMembers, readTopicPlace, topicAsDrawn, type ForeignObject, type FolderSummary, type TopicOfFile } from './foreign'
+import { fromCopy, readAllTopics, readSidebarTopics, readTopicDocuments, readTopicMembers, readTopicPlace, topicAsDrawn, type ForeignObject, type FolderSummary, type TopicOfFile } from './foreign'
+import { keepsCopy } from './index'
 import { knowSpaces, knowSpacesAmong } from '@/lib/topicLinks'
 import { foldersNow, heldFolders } from './useFolders'
 import { useLandedReadState } from './readStateSync'
@@ -365,8 +366,25 @@ export interface PerTopic<T> {
  * you are working in it: a topic moves on the next open or the next return,
  * not under the pointer (Miky, 6 Nov). No live watch.
  */
-function perTopicRead<T>(read: (topics: ReadTopic[]) => Promise<ReadonlyMap<string, T>>, { onReturn: rereads = true } = {}) {
+function perTopicRead<T>(
+  read: (topics: ReadTopic[]) => Promise<ReadonlyMap<string, T>>,
+  {
+    onReturn: rereads = true,
+    copy,
+  }: {
+    onReturn?: boolean
+    /**
+     * The same read answered from the copy on the device (SPD-6), drawn while the relay is asked. What the relay then
+     * says about a topic drawn from the copy waits for the next return to the tab, so a row never moves under the
+     * pointer (Miky, 6 Nov); a reload draws it, the copy having kept it.
+     */
+    copy?: (topics: ReadTopic[]) => Promise<ReadonlyMap<string, T>>
+  } = {},
+) {
   let values = new Map<string, T>()
+  /** Topics drawn from the copy, and the relay's answers about them waiting for the next return. */
+  const drawnFromCopy = new Set<string>()
+  const waiting = new Map<string, T>()
   const failed = new Set<string>()
   const inFlight = new Map<string, Promise<void>>()
   /** When each topic's answer was last read, by its address. */
@@ -380,10 +398,27 @@ function perTopicRead<T>(read: (topics: ReadTopic[]) => Promise<ReadonlyMap<stri
   const load = (key: string, topics: ReadTopic[]): Promise<void> => {
     const on = inFlight.get(key)
     if (on) return on
+    let landed = false
+    // Only while some of them has no answer at all: a reread on return has nothing to draw from the copy.
+    if (copy && keepsCopy && topics.some((topic) => !values.has(topic.address)))
+      void copy(topics).then(
+        (next) => {
+          // Only what nothing has answered yet: the relay's answer always wins.
+          const fresh = [...next].filter(([address]) => !values.has(address))
+          if (landed || !fresh.length) return
+          for (const [address] of fresh) drawnFromCopy.add(address)
+          values = new Map([...values, ...fresh])
+          version += 1
+          for (const listener of listeners) listener()
+        },
+        () => undefined,
+      )
     const reading = read(topics)
       .then(
         (next) => {
-          values = new Map([...values, ...next])
+          landed = true
+          for (const [address, value] of next) if (drawnFromCopy.has(address)) waiting.set(address, value)
+          values = new Map([...values, ...[...next].filter(([address]) => !drawnFromCopy.has(address))])
           stampLanding(values)
           failed.delete(key)
           for (const address of next.keys()) readAt.set(address, Date.now())
@@ -404,6 +439,8 @@ function perTopicRead<T>(read: (topics: ReadTopic[]) => Promise<ReadonlyMap<stri
   return {
     reset() {
       values = new Map()
+      drawnFromCopy.clear()
+      waiting.clear()
       failed.clear()
       inFlight.clear()
       readAt.clear()
@@ -428,8 +465,17 @@ function perTopicRead<T>(read: (topics: ReadTopic[]) => Promise<ReadonlyMap<stri
         // Only what is not held: the sidebar's topics are held when Explore asks for all of them.
         const missing = wanted.filter((topic) => !values.has(topic.address))
         if (missing.length > 0) void load(missing.map((topic) => topic.address).join(' '), missing)
-        if (!rereads) return
         const onReturn = () => {
+          if (document.visibilityState !== 'visible') return
+          // Coming back is when a row may move: the relay's answers about topics drawn from the copy are drawn now.
+          drawnFromCopy.clear()
+          if (waiting.size) {
+            values = new Map([...values, ...waiting])
+            waiting.clear()
+            version += 1
+            for (const listener of listeners) listener()
+          }
+          if (!rereads) return
           const stale = wanted.some((topic) => Date.now() - (readAt.get(topic.address) ?? 0) > REREAD_AFTER_MS)
           if (document.visibilityState === 'visible' && stale) void load(key, wanted)
         }
@@ -462,7 +508,9 @@ function perTopicRead<T>(read: (topics: ReadTopic[]) => Promise<ReadonlyMap<stri
  * by (interop's `readTopicActivity`, TOPI-10): the sidebar's five and Your
  * topics, and Explore's Last active.
  */
-const activity = perTopicRead<number>(async (topics) => (await readTopicActivity((filters) => relay.query(filters as never), activityTopics(topics), { times })).at)
+const activity = perTopicRead<number>(async (topics) => (await readTopicActivity((filters) => relay.query(filters as never), activityTopics(topics), { times })).at, {
+  copy: async (topics) => (await readTopicActivity(fromCopy.query, activityTopics(topics), { times: fromCopy.times })).at,
+})
 
 /**
  * Who each topic lists, by key (record a-place-lists-who-chose-a-level-and-its-teams-members): Explore's Members, a count and faces.

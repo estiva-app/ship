@@ -18,8 +18,10 @@ export type { Change, Issue, Project } from '../nostr/files'
 export type { Conversation, Message } from '../nostr/conversations'
 export type { FolderState } from '../nostr/read'
 export type { ThreadsWanted, WorkspaceEvents, WorkspaceState } from '../nostr/store'
-export { holdsThreads } from '../nostr/store'
+import { holdsThreads, type ThreadsWanted as Wanted } from '../nostr/store'
+export { holdsThreads }
 export { foldWorkspace } from '../nostr/store'
+export { rememberScreen, screenAt } from '../nostr/deviceCopy'
 export { useMentionsElsewhere } from './mentionsElsewhere'
 export type { Directory, Profile } from '../nostr/profiles'
 export { initials } from '../nostr/profiles'
@@ -122,19 +124,27 @@ export const keepsCopy: boolean = signer.kind === 'estiva-id'
  * The workspace as the copy on the device last saw it, with the opened project or issue's own reads (SPD-5), or
  * `null` when the copy cannot answer every read the screen needs: then nothing is drawn from it.
  */
-export async function loadFromCopy(opened: { kind: 'project' | 'issue'; d: string } | undefined, threads: (folder: string) => boolean): Promise<WorkspaceEvents | null> {
+export async function loadFromCopy(
+  opened: { kind: 'project' | 'issue'; d: string } | undefined,
+  threads: (folder: string) => boolean,
+  /** The conversations this screen asked for when last opened here (`screenAt`): read with the rest, so it is folded once (SPD-6). */
+  screen?: Wanted,
+): Promise<WorkspaceEvents | null> {
   if (!copyStore) return null
   performance.mark('ship-copy-read')
+  let whole: WorkspaceEvents
   try {
     if (opened) await copyStore.loadOpened(opened)
     performance.mark('ship-copy-opened')
-    const whole = await copyStore.loadAllEvents(undefined, threads)
-    performance.mark('ship-copy-ready')
-    return whole
+    whole = await copyStore.loadAllEvents(undefined, threads)
   } catch (reason) {
     if (reason instanceof NotInCopy) return null
     throw reason
   }
+  // Without them, for whatever reason, the screen draws and asks for them as before: never lose the whole for them.
+  const withScreen = screen && !holdsThreads(whole, screen) ? await readThreadsFromCopy(whole, screen).catch(() => null) : null
+  performance.mark('ship-copy-ready')
+  return withScreen ?? whole
 }
 
 /** `previous` with the conversations a screen draws, from the copy on the device, or `null` when it does not hold them (SPD-5). */

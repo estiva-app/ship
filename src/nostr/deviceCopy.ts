@@ -22,12 +22,16 @@ import {
   createEventSnapshot,
   indexedDbSnapshotStorage,
   memorySnapshotStorage,
+  snapshotRecordFromRows,
   snapshotScope,
   type EventSnapshot,
   type IdbFactoryLike,
   type SnapshotStorage,
+  type StoredSnapshotBlock,
+  type StoredSnapshotMeta,
 } from '@estiva-app/platform'
 import type { SignedEvent } from '@estiva-app/protocol'
+import type { ThreadsWanted } from './store'
 
 /**
  * Bump when what Ship folds from the copy changes meaning: a copy written
@@ -80,6 +84,58 @@ function rememberOwner(scope: string): void {
   }
 }
 
+/** The conversations each screen last asked for, by path, for the person whose copy this is. */
+const SCREENS_KEY = 'ship-device-copy-screens'
+/** Screens remembered at most: the oldest asked goes first. */
+const SCREENS_KEPT = 40
+
+function readScreens(): { scope: string; screens: Record<string, ThreadsWanted> } | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(SCREENS_KEY) ?? 'null') as { scope?: unknown; screens?: unknown } | null
+    return kept && typeof kept.scope === 'string' && kept.screens && typeof kept.screens === 'object'
+      ? { scope: kept.scope, screens: kept.screens as Record<string, ThreadsWanted> }
+      : null
+  } catch {
+    return null
+  }
+}
+
+function forgetScreens(): void {
+  try {
+    localStorage.removeItem(SCREENS_KEY)
+  } catch {
+    // Nothing kept without storage.
+  }
+}
+
+/**
+ * Remember the conversations a screen asked for, so the next time it is opened the copy draws it with them in one
+ * go, rather than drawing it, then reading them and folding the workspace again (SPD-6). Kept for the copy's owner
+ * only, and wiped with the copy.
+ */
+export function rememberScreen(path: string, wanted: ThreadsWanted): void {
+  const scope = current?.scope
+  if (!scope || leaving || ownerOnDevice() !== scope) return
+  const kept = readScreens()
+  const screens = kept?.scope === scope ? kept.screens : {}
+  delete screens[path]
+  screens[path] = wanted
+  const paths = Object.keys(screens)
+  for (const old of paths.slice(0, Math.max(0, paths.length - SCREENS_KEPT))) delete screens[old]
+  try {
+    localStorage.setItem(SCREENS_KEY, JSON.stringify({ scope, screens }))
+  } catch {
+    // Full or refused: the screen reads its conversations after it is drawn, as without this.
+  }
+}
+
+/** What the screen at `path` asked for when this person last opened it here, if it did. */
+export function screenAt(path: string): ThreadsWanted | undefined {
+  const owner = ownerOnDevice()
+  const kept = readScreens()
+  return kept && owner && kept.scope === owner && !leaving ? kept.screens[path] : undefined
+}
+
 /** The stored copy of the person this device last kept one for, read while the page is still booting (SPD-5). */
 let early: { scope: string; read: ReturnType<SnapshotStorage['load']> } | undefined
 
@@ -106,27 +162,20 @@ function forgetEarly(): void {
   delete (globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly
 }
 
-/** What index.html's script read: the storage's rows as they are kept. */
+/** What index.html's script read: the storage's rows as they are kept (`@estiva-app/platform` 0.19's blocks). */
 interface RawStored {
   signOuts?: { epoch: number }
-  meta?: { version: number; filters: string[]; whole?: string[]; lists?: Record<string, string[]> }
-  rows?: { event: SignedEvent; seenAt: number; plaintext?: string }[]
+  meta?: StoredSnapshotMeta
+  blocks?: StoredSnapshotBlock[]
 }
 
-/** As the storage's own `load` answers it. */
+/**
+ * As the storage's own `load` answers it. No copy found there throws, so the storage's own load is asked instead:
+ * it moves a copy kept in the layout before 0.19, which this early read does not see.
+ */
 function storedFrom(raw: RawStored): Awaited<ReturnType<SnapshotStorage['load']>> {
-  const epoch = raw.signOuts?.epoch ?? 0
-  if (!raw.meta || !raw.rows) return { epoch, record: null }
-  return {
-    epoch,
-    record: {
-      version: raw.meta.version,
-      filters: raw.meta.filters,
-      whole: raw.meta.whole ?? [],
-      lists: raw.meta.lists ?? {},
-      events: raw.rows.map(({ event, plaintext, seenAt }) => ({ event, seenAt, ...(plaintext !== undefined ? { plaintext } : {}) })),
-    },
-  }
+  if (!raw.meta || !raw.blocks) throw new Error('no copy in blocks')
+  return { epoch: raw.signOuts?.epoch ?? 0, record: snapshotRecordFromRows(raw.meta, raw.blocks) }
 }
 
 /**
@@ -149,6 +198,7 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   if (ownerOnDevice() === scope) rememberOwner(scope)
   else {
     rememberOwner(CLEARING)
+    forgetScreens()
     wiped = base.clear().then(
       () => current?.scope === scope && !leaving && rememberOwner(scope),
       () => undefined,
@@ -257,6 +307,7 @@ export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   forgetEarly()
   // If the clear below does not finish before the page leaves, the next copy opened wipes first.
   rememberOwner(SIGNED_OUT)
+  forgetScreens()
   await settled(
     deviceStorage()
       .clear()
