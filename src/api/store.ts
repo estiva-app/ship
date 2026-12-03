@@ -10,8 +10,6 @@ import { ID_CONFIG, RELAY_URL } from '../config'
 import { relayClockSkew } from './clock'
 import { heldBearer, heldToken, renew, sessionEnded, subscribeSessionEnded } from '../auth/estivaId'
 import { clearDeviceCopy, keepRelayAnswer, keepWholeList, openDeviceCopy } from '../nostr/deviceCopy'
-import { setRelayInfo } from '../nostr/reopen'
-import { catchUpFromCopy, noteAnswered } from './catchUp'
 import { heardRefusal } from '../lib/failureReports'
 import { heardFromRelay, hearingSigner } from '../lib/heardFailures'
 import { answerWithin } from './answerWithin'
@@ -107,30 +105,14 @@ const fetchReportingQuota: FetchLike = async (url, init) => {
 // A change refused for the per-minute limit waits for the minute to turn and goes through (SHI-69).
 export const relay = answering(new ListReadRelay(RELAY_URL, hearingSigner(signer), { fetch: fetchReportingQuota, onRefused: heardRefusal, mergeReadsMs: MERGE_READS_MS, ...WRITE_WAIT }))
 
-/** The relay's NIP-11 document, read once a page load (again after a failed read): what it searches, whether it compares. */
-let info: Promise<unknown> | undefined
-const relayInfo = (): Promise<unknown> =>
-  (info ??= relay.info().catch((error: unknown) => {
-    info = undefined
-    throw error
-  }))
-
 /*
   What the relay answered is kept on the device for the person signed in, and goes when that sign-in ends: signed
   out here or in another tab, or a renewal refused (SPD-4). The anonymous key keeps nothing.
-  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
+  why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/until-the-shared-copy-ship-keeps-its-own-for-as-long-as-its-sign-in.md
 */
 if (signer.kind === 'estiva-id') {
   openDeviceCopy(RELAY_URL, signer.pubkey)
-  const pubkey = signer.pubkey
-  relay.onAnswer = (filters, events) => {
-    keepRelayAnswer(filters, events)
-    // A page of a `queryAll` (`until`) is never asked again as it is: its time would only crowd out real questions.
-    noteAnswered(RELAY_URL, pubkey, filters.filter((filter) => filter.until === undefined))
-  }
-  // A reopen catches up from the copy, downloading only what changed (SPD-6).
-  setRelayInfo(RELAY_URL, relayInfo)
-  relay.catchUp = (filters, plain) => catchUpFromCopy(RELAY_URL, filters, plain)
+  relay.onAnswer = keepRelayAnswer
   // A list read to its end is kept whole, so the copy can draw it on the next open (SPD-5).
   relay.onWhole = keepWholeList
 }
@@ -143,7 +125,7 @@ wipeIfEnded()
 
 /** The relay's NIP-11, asked once, on the first read that needs it: which types it searches by their current words. */
 let fileReads: Promise<RelayFileReads> | undefined
-const fileReadsNow = (): Promise<RelayFileReads> => (fileReads ??= readFileReads(relayInfo))
+const fileReadsNow = (): Promise<RelayFileReads> => (fileReads ??= readFileReads(() => relay.info()))
 
 /** The types the relay finds by the words of their current fields (`file_search.types`, ALO-6). */
 export const searchedTypes = async (): Promise<readonly string[]> => (await fileReadsNow()).search
@@ -156,13 +138,7 @@ export const searchedTypes = async (): Promise<readonly string[]> => (await file
 export const times: TimesFn = (filters) => relay.queryTimes(filters as never)
 
 // Each list walked to its end is kept whole in the copy, as the copy pass below asks it (SPD-5).
-// A reopen brings each whole list up to date with one comparison instead of paging it again (SPD-6).
-export const store = new Store(
-  relay,
-  signer,
-  relayClockSkew,
-  signer.kind === 'estiva-id' ? { whole: keepWholeList, caughtUp: (filter) => relay.caughtUpWhole([filter]) } : {},
-)
+export const store = new Store(relay, signer, relayClockSkew, { whole: signer.kind === 'estiva-id' ? keepWholeList : undefined })
 
 /**
  * The same reads, answered only from the copy on the device (SPD-5): what a screen draws before the relay has
