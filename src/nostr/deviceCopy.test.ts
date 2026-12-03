@@ -153,6 +153,7 @@ describe('the copy on the device', () => {
     const storage = memorySnapshotStorage()
     resetDeviceCopyForTest(storage)
     openDeviceCopy(RELAY, ME)
+    caughtUpAt.reload() // a fresh page load: an earlier test's sign-out no longer stops noting
     caughtUpAt.noteCaughtUp(RELAY, ME, [filter], 1_800_000_100)
     keepRelayAnswer([filter], [issue])
     await saved()
