@@ -43,14 +43,18 @@ function deferred<T>() {
 const topics = { topics: [{ address: TOPIC }] } as unknown as TopicsRead
 
 describe('Your initiatives on a reopen, ordered by their activity', () => {
-  it('draws the activity the copy on the device holds before the relay answers, then the relay’s, which replaces it', async () => {
+  it('draws the activity the copy on the device holds before the relay answers, and the relay’s only when you come back to the tab, so no row moves under the pointer', async () => {
     const relay = deferred<{ created_at: number }[]>()
     slots.copy = async () => [{ created_at: FROM_COPY }]
     slots.relay = () => relay.promise
     const { result } = renderHook(() => useTopicActivity(topics, [TOPIC]))
     await waitFor(() => expect(result.current.values?.get(TOPIC)).toBe(FROM_COPY))
     await act(async () => relay.resolve([{ created_at: FROM_RELAY }]))
-    await waitFor(() => expect(result.current.values?.get(TOPIC)).toBe(FROM_RELAY))
+    expect(result.current.values?.get(TOPIC)).toBe(FROM_COPY)
+    // Away and back: the order may change now.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    expect(result.current.values?.get(TOPIC)).toBe(FROM_RELAY)
   })
 
   it('never puts the copy’s older activity back over the relay’s when the copy answers last', async () => {
