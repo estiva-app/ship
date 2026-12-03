@@ -17,6 +17,10 @@ vi.mock('../auth/estivaId', () => ({ currentToken: () => ({ pubkey: ME, accessTo
 let onRelay: SignedEvent[] = []
 let asked: Record<string, unknown>[][] = []
 let compared: Record<string, unknown>[] = []
+/** Files deleted on the relay: left out of a page after its limit is counted, as buzz's list read does. */
+let deleted = new Set<string>()
+/** The relay refuses every comparison, as it does a person with too many open at once. */
+let refuse = false
 let speaksNip77 = true
 
 function tagOf(event: SignedEvent, name: string): string | undefined {
@@ -43,10 +47,10 @@ function readable(event: SignedEvent): boolean {
 function answer(filters: Record<string, unknown>[]): SignedEvent[] {
   const out = new Map<string, SignedEvent>()
   for (const filter of filters) {
-    if (Array.isArray(filter.ids)) for (const e of onRelay) if ((filter.ids as string[]).includes(e.id) && readable(e)) out.set(e.id, e)
+    if (Array.isArray(filter.ids)) for (const e of onRelay) if ((filter.ids as string[]).includes(e.id) && readable(e) && !deleted.has(e.id)) out.set(e.id, e)
     if (Array.isArray(filter.ids)) continue
     const found = onRelay.filter((e) => readable(e) && matches(filter, e)).sort((a, b) => b.created_at - a.created_at)
-    for (const e of typeof filter.limit === 'number' ? found.slice(0, filter.limit) : found) out.set(e.id, e)
+    for (const e of typeof filter.limit === 'number' ? found.slice(0, filter.limit) : found) if (!deleted.has(e.id)) out.set(e.id, e)
   }
   return [...out.values()]
 }
@@ -58,6 +62,7 @@ vi.mock('./liveWorkspace', () => ({
     relay: {
       reconcile: async (filter: Record<string, unknown>, held: readonly { id: string }[]): Promise<ReconcileOutcome> => {
         compared.push(filter)
+        if (refuse) return { ok: false, reason: 'refused', message: 'rate-limited: too many concurrent requests' }
         const there = new Set(answer([filter]).map((e) => e.id))
         const holds = new Set(held.map((h) => h.id))
         return { ok: true, need: [...there].filter((id) => !holds.has(id)), have: [...holds].filter((id) => !there.has(id)) }
@@ -111,6 +116,8 @@ beforeEach(() => {
   onRelay = []
   asked = []
   compared = []
+  deleted = new Set()
+  refuse = false
   speaksNip77 = true
   page.clear()
   vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
@@ -212,16 +219,17 @@ describe('a reopen of Ship catches up from the copy (SPD-6)', () => {
 describe("a reopen of Ship's issue list (SPD-6)", () => {
   const everyIssue = { kinds: [30851], limit: 1000, fields: 'newest' }
 
+  /** The loader's own list of every issue (`loadByFields`), wired as `store.ts` wires it: it pages on its first records' times. */
+  const listed = async (relay: Awaited<ReturnType<typeof pageLoad>>) => {
+    const { Store } = await import('../nostr/store')
+    const { keepWholeList } = await import('../nostr/deviceCopy')
+    const store = new Store(relay, {} as never, undefined, { whole: keepWholeList, caughtUp: (filter) => relay.caughtUpWhole([filter]) })
+    return (store as unknown as { listEvery(kind: number): Promise<unknown[]> }).listEvery(30851)
+  }
+
   it("brings the workspace's issue list up to date with one comparison, not page by page as Ship's loader walks it", async () => {
     const storage = memorySnapshotStorage()
     onRelay.push(...Array.from({ length: 30 }, (_, i) => event(30851, [['d', `i${i}`]], NOW - 20_000 + i)))
-    const { Store } = await import('../nostr/store')
-    const listed = async (relay: Awaited<ReturnType<typeof pageLoad>>) => {
-      const { keepWholeList } = await import('../nostr/deviceCopy')
-      const store = new Store(relay, {} as never, undefined, { whole: keepWholeList, caughtUp: (filter) => relay.caughtUpWhole([filter]) })
-      // The loader's own list of every issue (`loadByFields`), which pages on its first records' times.
-      return (store as unknown as { listEvery(kind: number): Promise<unknown[]> }).listEvery(30851)
-    }
     expect(await listed(await pageLoad(storage))).toHaveLength(30)
     await settle()
     vi.setSystemTime((NOW + 3_600) * 1000)
@@ -233,6 +241,29 @@ describe("a reopen of Ship's issue list (SPD-6)", () => {
     expect(await listed(await pageLoad(storage))).toHaveLength(31)
     expect(compared).toEqual([{ kinds: [30851], fields: 'newest' }])
     expect(asked).toEqual([[{ ids: [made.id] }]])
+  })
+
+  it('keeps the issue list whole in the copy when the comparison is refused, so the next reopen compares it instead of reading it all again', async () => {
+    const storage = memorySnapshotStorage()
+    const issues = Array.from({ length: 1010 }, (_, i) => event(30851, [['d', `i${i}`]], NOW - 20_000 + i))
+    onRelay.push(...issues)
+    expect(await listed(await pageLoad(storage))).toHaveLength(1010)
+    await settle()
+    vi.setSystemTime((NOW + 3_600) * 1000)
+    // Deleted among the newest thousand: the relay's first page of the list comes back one short.
+    deleted.add(issues[1005]!.id)
+    refuse = true
+
+    expect(await listed(await pageLoad(storage))).toHaveLength(1009)
+
+    // Still whole in the copy: the next reopen, the comparison back, compares it once and downloads nothing.
+    await settle()
+    refuse = false
+    asked = []
+    compared = []
+    expect(await listed(await pageLoad(storage))).toHaveLength(1009)
+    expect(compared).toEqual([{ kinds: [30851], fields: 'newest' }])
+    expect(asked).toEqual([])
   })
 
   it("compares every team's activity in one go when a screen reads them together, not one comparison per team", async () => {
@@ -274,6 +305,23 @@ describe("a reopen of Ship's issue list (SPD-6)", () => {
     expect((await relay.queryAll([anyAuthor])).map((e) => e.id)).toEqual([doc.id])
     expect(compared).toEqual([])
     expect(asked[0]).toEqual([oneFile])
+  })
+
+  it("catches up a team's issues read together with one file's list, asking only that list plainly", async () => {
+    const oneFile = { kinds: [30851], authors: [ME], '#d': ['i0'], limit: 1, fields: 'newest' }
+    const storage = memorySnapshotStorage()
+    onRelay.push(roster(NOW - 30_000, ME), ...Array.from({ length: 20 }, (_, i) => event(30851, [['d', `i${i}`], ['h', TEAM]], NOW - 20_000 + i)))
+    const first = await pageLoad(storage)
+    await first.query([teamIssues, oneFile])
+    await settle()
+    vi.setSystemTime((NOW + 3_600) * 1000)
+    asked = []
+    compared = []
+    const relay = await pageLoad(storage)
+
+    expect(await relay.query([teamIssues, oneFile])).toHaveLength(20)
+    expect(asked.flat()).not.toContainEqual(teamIssues)
+    expect(asked.flat()).toContainEqual(oneFile)
   })
 
   it('catches a list of several pages up with one comparison, as Miky\'s issues are two pages', async () => {

@@ -39,6 +39,9 @@ function filesByD(filter: Record<string, unknown>): boolean {
   return filter.fields !== undefined && Array.isArray(filter['#d'])
 }
 
+/** Thrown inside a catch-up that would ask a list plainly: `caughtUpWhole` answers `null` and the caller pages it. */
+const LIST_NOT_PAGED = new Error('a list is paged by its caller, not asked whole')
+
 /** A read `queryAll` pages to its end that a catch-up can answer whole instead. */
 function wholeable(filter: Record<string, unknown>): boolean {
   return filter.until === undefined && filter.since === undefined && !('search' in filter) && !filesByD(filter)
@@ -80,9 +83,16 @@ export class ListReadRelay extends Relay {
   private paging = 0
 
   override async query(filters: Record<string, unknown>[]): Promise<SignedEvent[]> {
-    if (this.catchUp && this.paging === 0 && filters.length && !filters.some((filter) => 'search' in filter || filesByD(filter))) {
-      const caughtUp = await this.catchUp(filters, (asking) => this.plainly(asking))
-      if (caughtUp) return caughtUp
+    // The files named by `#d` in it are asked plainly, beside the rest caught up.
+    const compared = filters.filter((filter) => !filesByD(filter))
+    if (this.catchUp && this.paging === 0 && compared.length && !filters.some((filter) => 'search' in filter)) {
+      const caughtUp = await this.catchUp(compared, (asking) => this.plainly(asking))
+      const named = filters.filter(filesByD)
+      if (caughtUp && !named.length) return caughtUp
+      if (caughtUp) {
+        const seen = new Set<string>()
+        return [...caughtUp, ...(await super.query(named))].filter((event) => !seen.has(event.id) && !!seen.add(event.id))
+      }
     }
     return super.query(filters)
   }
@@ -98,13 +108,21 @@ export class ListReadRelay extends Relay {
     // Together, in one call: the catch-up packs alike questions (one team's activity each, 31 on Miky's issues) into one
     // comparison, where one call each was a comparison each, paced on the socket (SPD-6, production, 3 Dec).
     // What it asks is paged to its end too: one request with no limit could come back cut short and be kept as whole.
-    return this.catchUp(whole, (asking) => this.pagedPlainly(asking))
+    try {
+      return await this.catchUp(whole, (asking) => this.pagedPlainly(asking))
+    } catch (error) {
+      if (error === LIST_NOT_PAGED) return null
+      throw error
+    }
   }
 
   /** `super.queryAll`, no `query` in it caught up: a whole question's plain read, page by page. */
   private async pagedPlainly(filters: Record<string, unknown>[]): Promise<SignedEvent[]> {
     // A fetch by id names every event it wants, and the catch-up asks at most a page of them at a time.
     if (filters.every((filter) => 'ids' in filter)) return this.plainly(filters)
+    // A list asked again in full, its comparison refused: its caller pages it on its first records' times, since a page
+    // of a list comes back short wherever it held a deleted file, and `queryAll` would end it there (SPD-6 review).
+    if (filters.some((filter) => filter.fields !== undefined && !('ids' in filter))) throw LIST_NOT_PAGED
     this.paging += 1
     try {
       return await super.queryAll(filters)
