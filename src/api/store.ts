@@ -10,6 +10,8 @@ import { ID_CONFIG, RELAY_URL } from '../config'
 import { relayClockSkew } from './clock'
 import { heldBearer, heldToken, renew, sessionEnded, subscribeSessionEnded } from '../auth/estivaId'
 import { clearDeviceCopy, keepRelayAnswer, keepWholeList, openDeviceCopy } from '../nostr/deviceCopy'
+import { setRelayInfo } from '../nostr/reopen'
+import { catchUpFromCopy, noteAnswered } from './catchUp'
 import { heardRefusal } from '../lib/failureReports'
 import { heardFromRelay, hearingSigner } from '../lib/heardFailures'
 import { answerWithin } from './answerWithin'
@@ -105,6 +107,14 @@ const fetchReportingQuota: FetchLike = async (url, init) => {
 // A change refused for the per-minute limit waits for the minute to turn and goes through (SHI-69).
 export const relay = answering(new ListReadRelay(RELAY_URL, hearingSigner(signer), { fetch: fetchReportingQuota, onRefused: heardRefusal, mergeReadsMs: MERGE_READS_MS, ...WRITE_WAIT }))
 
+/** The relay's NIP-11 document, read once a page load (again after a failed read): what it searches, whether it compares. */
+let info: Promise<unknown> | undefined
+const relayInfo = (): Promise<unknown> =>
+  (info ??= relay.info().catch((error: unknown) => {
+    info = undefined
+    throw error
+  }))
+
 /*
   What the relay answered is kept on the device for the person signed in, and goes when that sign-in ends: signed
   out here or in another tab, or a renewal refused (SPD-4). The anonymous key keeps nothing.
@@ -112,7 +122,15 @@ export const relay = answering(new ListReadRelay(RELAY_URL, hearingSigner(signer
 */
 if (signer.kind === 'estiva-id') {
   openDeviceCopy(RELAY_URL, signer.pubkey)
-  relay.onAnswer = keepRelayAnswer
+  const pubkey = signer.pubkey
+  relay.onAnswer = (filters, events) => {
+    keepRelayAnswer(filters, events)
+    // A page of a `queryAll` (`until`) is never asked again as it is: its time would only crowd out real questions.
+    noteAnswered(RELAY_URL, pubkey, filters.filter((filter) => filter.until === undefined))
+  }
+  // A reopen catches up from the copy, downloading only what changed (SPD-6).
+  setRelayInfo(RELAY_URL, relayInfo)
+  relay.catchUp = (filters, plain) => catchUpFromCopy(RELAY_URL, filters, plain)
   // A list read to its end is kept whole, so the copy can draw it on the next open (SPD-5).
   relay.onWhole = keepWholeList
 }
@@ -125,7 +143,7 @@ wipeIfEnded()
 
 /** The relay's NIP-11, asked once, on the first read that needs it: which types it searches by their current words. */
 let fileReads: Promise<RelayFileReads> | undefined
-const fileReadsNow = (): Promise<RelayFileReads> => (fileReads ??= readFileReads(() => relay.info()))
+const fileReadsNow = (): Promise<RelayFileReads> => (fileReads ??= readFileReads(relayInfo))
 
 /** The types the relay finds by the words of their current fields (`file_search.types`, ALO-6). */
 export const searchedTypes = async (): Promise<readonly string[]> => (await fileReadsNow()).search
