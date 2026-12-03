@@ -134,6 +134,14 @@ function liveClient(): LiveClient | null {
   })
 }
 
+/**
+ * The tab's socket for the shared socket reader (SPD-6), which compares the copy on the device with the relay over it
+ * on a reopen: `null` for another relay, whose socket would replace the tab's one, or a build that cannot sign in.
+ */
+export function getLiveClient(relayUrl: string): LiveClient | null {
+  return relayUrl === RELAY_URL ? liveClient() : null
+}
+
 export interface LiveWorkspace {
   /** `'off'` when this build cannot authenticate and there is no socket at all. */
   relayState: RelayState | 'off'

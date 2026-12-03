@@ -37,10 +37,31 @@ export class ListReadRelay extends Relay {
    */
   onAnswer?: (filters: Record<string, unknown>[], events: SignedEvent[]) => void
 
+  /**
+   * A reopen's catch-up from the copy on the device (SPD-6): the answer asking would have given, downloading only what
+   * changed, or `null` to ask as before. `plain` is the read over HTTP, not kept: what the catch-up asks for what is
+   * new and fetches by id. A search, which ranks its files besides its events, is never caught up.
+   */
+  catchUp?: (filters: Record<string, unknown>[], plain: (filters: Record<string, unknown>[]) => Promise<SignedEvent[]>) => Promise<SignedEvent[] | null>
+
   override async queryWithMatches(filters: Record<string, unknown>[]): ReturnType<Relay['queryWithMatches']> {
+    if (this.catchUp && !filters.some((filter) => 'search' in filter)) {
+      const caughtUp = await this.catchUp(filters, async (asking) => (await super.queryWithMatches(asking)).events)
+      if (caughtUp) return { events: caughtUp, matches: [] }
+    }
     const answer = await super.queryWithMatches(filters)
     this.onAnswer?.(filters, answer.events)
     return answer
+  }
+
+  /**
+   * A list read this tab pages to its end, caught up whole from the copy that holds it whole (SPD-5) with one
+   * comparison, instead of asked again page by page: Miky's issues are two pages, 5.8 MB (2 Dec). `null` to page it.
+   */
+  private async caughtUpWhole(filter: Record<string, unknown>): Promise<SignedEvent[] | null> {
+    if (!this.catchUp || filter.fields !== 'newest' || filter.until !== undefined || filter.since !== undefined) return null
+    const { limit: _limit, ...whole } = filter
+    return this.catchUp([whole], async (asking) => (await super.queryWithMatches(asking)).events)
   }
 
   /**
@@ -60,10 +81,12 @@ export class ListReadRelay extends Relay {
 
   override async queryAll(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
     const lists = filters.filter(isWholeListRead)
-    if (!lists.length) return this.pagedToTheEnd(filters, options)
-    const rest = filters.filter((filter) => !isWholeListRead(filter))
+    const paged = filters.filter((filter) => !isWholeListRead(filter))
     const reads: Promise<SignedEvent[]>[] = []
     for (let at = 0; at < lists.length; at += MAX_FILTERS_PER_QUERY) reads.push(this.query(lists.slice(at, at + MAX_FILTERS_PER_QUERY)))
+    const caughtUp = await Promise.all(paged.map((filter) => this.caughtUpWhole(filter)))
+    for (const events of caughtUp) if (events) reads.push(Promise.resolve(events))
+    const rest = paged.filter((_, at) => !caughtUp[at])
     if (rest.length) reads.push(this.pagedToTheEnd(rest, options))
     const seen = new Set<string>()
     return (await Promise.all(reads)).flat().filter((event) => !seen.has(event.id) && !!seen.add(event.id))

@@ -10,6 +10,8 @@ import { ID_CONFIG, RELAY_URL } from '../config'
 import { relayClockSkew } from './clock'
 import { heldBearer, heldToken, renew, sessionEnded, subscribeSessionEnded } from '../auth/estivaId'
 import { clearDeviceCopy, keepRelayAnswer, keepWholeList, openDeviceCopy } from '../nostr/deviceCopy'
+import { setRelayInfo } from '../nostr/reopen'
+import { catchUpFromCopy, noteAnswered } from './catchUp'
 import { heardRefusal } from '../lib/failureReports'
 import { heardFromRelay, hearingSigner } from '../lib/heardFailures'
 import { answerWithin } from './answerWithin'
@@ -112,7 +114,14 @@ export const relay = answering(new ListReadRelay(RELAY_URL, hearingSigner(signer
 */
 if (signer.kind === 'estiva-id') {
   openDeviceCopy(RELAY_URL, signer.pubkey)
-  relay.onAnswer = keepRelayAnswer
+  const pubkey = signer.pubkey
+  relay.onAnswer = (filters, events) => {
+    keepRelayAnswer(filters, events)
+    noteAnswered(RELAY_URL, pubkey, filters)
+  }
+  // A reopen catches up from the copy, downloading only what changed (SPD-6).
+  setRelayInfo(RELAY_URL, () => relay.info())
+  relay.catchUp = (filters, plain) => catchUpFromCopy(RELAY_URL, filters, plain)
   // A list read to its end is kept whole, so the copy can draw it on the next open (SPD-5).
   relay.onWhole = keepWholeList
 }
