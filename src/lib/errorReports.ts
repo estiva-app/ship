@@ -12,7 +12,6 @@ import { useEffect, useLayoutEffect, useState } from 'react'
 import { createErrorReporter, type Failure } from '@estiva-app/platform'
 import { reportCrashesTo, reportFailuresTo } from '@estiva-app/ui'
 import { reportDrawnFailuresTo, reportRefusalsTo } from '@/lib/failureReports'
-import { pageIsLeaving, watchPageLeaving } from '@/lib/pageLeaving'
 import { reloadingForNewVersion } from '@/lib/reloadForNewVersion'
 import { heardFailures } from '@/lib/heardFailures'
 import { ID_CONFIG, RELEASE } from '@/config'
@@ -60,16 +59,16 @@ export const errorReporter = createErrorReporter({
 
 /** Starts reporting: the window's unhandled errors, and every ErrorBoundary's crash. */
 export function startErrorReports(): void {
+  // Also watches the page leave: a failure drawn on its way out, for its own cancelled requests, is not sent (SHI-68,
+  // the package's rule since PEE-86).
   errorReporter.listen(window)
   // Not a crash on a page Ship is reloading for a new version (SHIP-T): nobody sees it, the page is being replaced.
   reportCrashesTo((error) => reloadingForNewVersion() || errorReporter.report(error, 'boundary'))
   // A failure Ship shows (its error banner says its own, below; the kit's error toasts here), and a write the relay
   // refuses, by its reason code (PROD-5).
-  // Not from a page that is leaving: its own cancelled requests are not a failure anyone saw (SHI-68).
-  watchPageLeaving()
-  reportFailuresTo((failure) => pageIsLeaving() || errorReporter.failure((failure ?? 'unnamed') as Failure))
+  reportFailuresTo((failure) => errorReporter.failure((failure ?? 'unnamed') as Failure))
   reportRefusalsTo((code) => errorReporter.refused(code))
-  reportDrawnFailuresTo((failure) => pageIsLeaving() || errorReporter.failure(failure))
+  reportDrawnFailuresTo((failure) => errorReporter.failure(failure))
   window.__crashOnPurpose = crashOnPurpose
 }
 

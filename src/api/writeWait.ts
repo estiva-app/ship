@@ -11,7 +11,7 @@ import { RATE_LIMITED_WRITE_WAIT_MS, type RelayOptions, type SignedEvent } from 
  * screen says what it said before ("Too busy right now").
  *
  * **Leaving while a change waits asks first.** A wait is long enough to close the tab in, and a change lost then
- * would be lost with no word: no failure is said or reported from a page that is leaving (`pageLeaving.ts`). So while
+ * would be lost with no word: no failure is said or reported from a page that is leaving (the platform reporter's `listen`). So while
  * a change of the person's is still waiting, closing or reloading the tab brings up the browser's own "Leave site?"
  * (Miky, SHI-69 kickoff, 1 Dec). Ship's background writes, the read-state slot among them, wait the same way but
  * never hold the person ({@link quietly}).
