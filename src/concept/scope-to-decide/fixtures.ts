@@ -105,7 +105,7 @@ export const TODOS: Todo[] = [
     { ref: 'ATO-4', step: 'landing', pr: 'ship#480' },
     'The To-do chip’s ticked box can read as done',
     'Ship draws a To-do’s chip with a ticked checkbox. Next to issues that are Done, a person reads it as finished work, not as something still to decide.',
-    { to: 'issue', project: 'scope', why: 'Katerina judges the icon with the Issues tab, so it belongs with that project.' },
+    { to: 'issue', why: 'This project made the chip, and Katerina judges its icon before it closes.' },
   ),
   todo(
     't-place',
@@ -113,7 +113,7 @@ export const TODOS: Todo[] = [
     { ref: 'ATO-4', step: 'landing', pr: 'ship#480' },
     'A To-do link Ship cannot place opens the Journal with no word why',
     'A To-do about another project, or one Ship has not read yet, opens the Journal tab with nothing beside it. The person cannot tell a wrong link from a slow one.',
-    { to: 'issue', project: 'scope', why: 'Scope to decide in Ship opens To-dos from their links, and its Done when names this.' },
+    { to: 'issue', why: 'This project made To-do links open in Ship, so a link it cannot place is its to finish.' },
   ),
   todo(
     't-history',
@@ -121,7 +121,7 @@ export const TODOS: Todo[] = [
     { ref: 'ATO-5', step: 'landing', pr: 'ship#481' },
     'A converted issue’s History says “renamed it from X to X”',
     'Each convert sets the title again, so History reads “renamed it from X to X”, and a turn-back reads “set status to proposed”, the To-do’s word in an issue’s list. Seen on production on 2 December.',
-    { to: 'issue', project: 'scope', why: 'The first convert made in Ship shows it to everyone; fix it in the project that adds the button.' },
+    { to: 'issue', why: 'It comes from this project’s convert, and the first one made in Ship shows it to everyone.' },
   ),
   todo(
     't-desk',
@@ -129,7 +129,7 @@ export const TODOS: Todo[] = [
     { ref: 'ATO-6', step: 'closing' },
     'Peek’s Desk calls a To-do row “Highlight”',
     'The shared read’s list of highlight words has no To-do, so Peek’s Desk names a To-do’s row “Highlight: …”.',
-    { to: 'issue', project: 'scope', why: 'A kept To-do must read as a To-do in every app, which that project promises.' },
+    { to: 'issue', why: 'This project made a To-do a word of a highlight, so every app must name it.' },
   ),
   todo(
     't-card',

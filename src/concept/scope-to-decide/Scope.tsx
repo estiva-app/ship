@@ -44,7 +44,7 @@ export const isNewProject = (value: string) => !TEAM_PROJECTS.some((p) => p.valu
 
 const STEP: Record<Found['step'], string> = { kickoff: 'kicking off', build: 'building', landing: 'landing', closing: 'closing the project at' }
 
-/** Claude's pick, as the sentence its note says: read, never pressed (Miky, 3 December: "A sentence, for now"). */
+/** Claude's pick in words, for the panel and the chip's hover; Accept applies it. */
 export function pickSentence(pick: Pick): string {
   const where =
     pick.to === 'issue'
@@ -66,16 +66,17 @@ export const acceptOf = (pick: Pick): Answer =>
  * goes"): this project, another of the team, a new follow-up project, Later or Not doing. Hover says it whole.
  */
 function GoesTo({ pick }: { pick: Pick }) {
+  // Says the move, not a bare name (Miky, 4 December: a project's name alone is "cryptic", "should be something like 'Add to this project'").
   const label =
     pick.to === 'issue'
       ? pick.project && pick.project !== THIS_PROJECT.value
-        ? projectLabel(pick.project)
-        : 'This project'
+        ? `Add to ${projectLabel(pick.project)}`
+        : 'Add to this project'
       : pick.to === 'new-project'
-        ? `New project: ${pick.project}`
+        ? `Add to a new project: ${pick.project}`
         : pick.to === 'later'
-          ? 'Later'
-          : 'Not doing'
+          ? 'Keep for Later'
+          : 'Mark Not doing'
   // Whole, after the title: a project's name cut short in a column read as a broken word (first look, 4 December).
   return (
     <WithTooltip label={pickSentence(pick)}>

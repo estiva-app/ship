@@ -164,7 +164,7 @@ export const PutBack: Story = { name: '6. A line put back', render: () => <Scope
 /** Made an issue in another project of the team: it leaves this project's lists, and the panel says where it went. */
 export const MadeAnIssueElsewhere: Story = {
   name: '7. Made an issue, in another project',
-  render: () => <ScopePage todos={TODOS.map((t) => (t.id === 't-icon' ? { ...t, place: 'issue' as const, by: MIKY.key, byAt: SECONDS_NOW - 60, issue: { ref: 'SCO-2', project: 'scope' } } : t))} open="t-icon" />,
+  render: () => <ScopePage todos={TODOS.map((t) => (t.id === 't-card' ? { ...t, place: 'issue' as const, by: MIKY.key, byAt: SECONDS_NOW - 60, issue: { ref: 'TRA-3', project: 'transform' } } : t))} open="t-card" />,
 }
 
 /** Accepted into a follow-up project Claude suggested: the project is made (Planned, this team) with the To-do as its first issue. */
