@@ -46,7 +46,7 @@ function filesByD(filter: Record<string, unknown>): boolean {
  * read, and the screen makes dozens of those.
  */
 function filesNamed(filters: Record<string, unknown>[]): number {
-  return filters.filter(filesByD).reduce((count, filter) => count + (filter['#d'] as unknown[]).length, 0)
+  return new Set(filters.filter(filesByD).flatMap((filter) => filter['#d'] as unknown[])).size
 }
 
 /** Thrown inside a catch-up that would ask a list plainly: `caughtUpWhole` answers `null` and the caller pages it. */
