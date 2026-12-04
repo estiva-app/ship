@@ -39,6 +39,16 @@ function filesByD(filter: Record<string, unknown>): boolean {
   return filter.fields !== undefined && Array.isArray(filter['#d'])
 }
 
+/**
+ * The files the `#d` lists of one call name, together. A call naming several is a listing (interop asks a team's or a
+ * topic's files in one call, a list per kind and author), and the catch-up packs its lists into one comparison: a
+ * topic's listing was 706 KB asked plainly on every reopen, as Miky on 3 Dec. A call naming one file is one row's own
+ * read, and the screen makes dozens of those.
+ */
+function filesNamed(filters: Record<string, unknown>[]): number {
+  return filters.filter(filesByD).reduce((count, filter) => count + (filter['#d'] as unknown[]).length, 0)
+}
+
 /** Thrown inside a catch-up that would ask a list plainly: `caughtUpWhole` answers `null` and the caller pages it. */
 const LIST_NOT_PAGED = new Error('a list is paged by its caller, not asked whole')
 
@@ -102,11 +112,11 @@ export class ListReadRelay extends Relay {
   }
 
   override async query(filters: Record<string, unknown>[]): Promise<SignedEvent[]> {
-    // The files named by `#d` in it are asked plainly, beside the rest caught up.
-    const compared = filters.filter((filter) => !filesByD(filter))
+    // One file named by `#d` is asked plainly, beside the rest caught up; several are caught up with it.
+    const named = filesNamed(filters) > 1 ? [] : filters.filter(filesByD)
+    const compared = filters.filter((filter) => !named.includes(filter))
     if (this.catchUp && !this.isPage(filters) && compared.length && !filters.some((filter) => 'search' in filter)) {
       const caughtUp = await this.catchUp(compared, (asking) => this.plainly(asking))
-      const named = filters.filter(filesByD)
       if (caughtUp && !named.length) return caughtUp
       if (caughtUp) {
         const seen = new Set<string>()

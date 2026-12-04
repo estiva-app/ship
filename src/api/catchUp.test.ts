@@ -359,6 +359,31 @@ describe("a reopen of Ship's issue list (SPD-6)", () => {
     expect(asked.flat()).toContainEqual(oneFile)
   })
 
+  it("catches up a topic's listing, lists naming several files in one call, as one comparison: a file deleted meanwhile is gone and nothing is read whole", async () => {
+    const storage = memorySnapshotStorage()
+    const docs = Array.from({ length: 15 }, (_, i) => event(30851, [['d', `i${i}`]], NOW - 20_000 + i))
+    onRelay.push(...docs)
+    const listing = [
+      { kinds: [30851], authors: [ME], '#d': docs.slice(0, 10).map((_, i) => `i${i}`), limit: 10, fields: 'newest' },
+      { kinds: [30851], authors: [ME], '#d': docs.slice(10).map((_, i) => `i${i + 10}`), limit: 5, fields: 'newest' },
+    ]
+    const first = await pageLoad(storage)
+    expect(await first.query(listing)).toHaveLength(15)
+    await settle()
+    deleted.add(docs[3]!.id)
+    vi.setSystemTime((NOW + 3_600) * 1000)
+    asked = []
+    compared = []
+    const relay = await pageLoad(storage)
+
+    const got = (await relay.query(listing)).map((e) => e.id)
+    expect(got).toHaveLength(14)
+    expect(got).not.toContain(docs[3]!.id)
+    expect(compared.filter((filter) => Array.isArray(filter['#d']))).toHaveLength(1)
+    expect(asked.flat()).not.toContainEqual(listing[0])
+    expect(asked.flat()).not.toContainEqual(listing[1])
+  })
+
   it('catches a list of several pages up with one comparison, as Miky\'s issues are two pages', async () => {
     const storage = memorySnapshotStorage()
     const paged = { kinds: [30851], limit: 10, fields: 'newest' }
