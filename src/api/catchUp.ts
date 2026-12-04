@@ -36,8 +36,9 @@ import { caughtUpLater } from './caughtUpLater'
 /**
  * Ship's share of the person's 50 metered frames per 5 s on the relay, paced over 6 s as Peek's is. Peek takes 40
  * when it is busy (OPT-2), and a reopen of Ship compares 20–60 questions: 30 brings most screens current in one round
- * while Peek is quiet. Two apps reopening in the same seconds can still meet the relay's limit, which a catch-up waits
- * out for up to 5 s (THE-15); that case is SPD-7's.
+ * while Peek is quiet. Two apps reopening in the same seconds still meet the relay's limit: Miky's reopens beside a
+ * just-reloaded Peek were refused 1–19 times and waited each out, asking nothing whole (SPD-7, 4 Dec). Since platform
+ * 0.19.2 the comparisons go again as soon as the relay's window starts again, not when these 30 have aged out of 6 s.
  */
 export const SHIP_PACING: SocketReaderPacing = {
   perWindow: 30,
