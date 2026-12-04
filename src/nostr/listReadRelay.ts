@@ -31,6 +31,33 @@ export function isWholeListRead(filter: Record<string, unknown>): boolean {
 }
 
 /**
+ * A list read of files by `#d` by anyone, asked for all it holds: interop's read of every topic asks each topic so.
+ * `Relay.queryAll` cannot settle one from a batched page and asks each again alone, which was a hundred requests on
+ * every open of Ship's Topics as Miky (SPD-6, 4 Dec), a third of the relay's minute. A name is held by a few authors,
+ * so one answer at the page ceiling holds it all: `queryAll` asks them together and pages only one that fills it.
+ */
+function anyoneListRead(filter: Record<string, unknown>): boolean {
+  const ds = filter['#d']
+  if (filter.fields !== 'newest' || filter.authors !== undefined || !Array.isArray(ds) || ds.length === 0) return false
+  return ds.length <= ANYONE_FILES && filter.limit === undefined && filter.until === undefined && filter.since === undefined && !('search' in filter)
+}
+/** At most this many names in one such list, so the files it holds stay far below the page ceiling. */
+const ANYONE_FILES = 10
+/**
+ * A list holding this many first records is paged to its end all the same: the relay leaves deleted files out after
+ * counting `limit`, and may clamp below the ceiling, so a cut page can come back short of it. Ten names hold far fewer.
+ */
+const ANYONE_FULL = 100
+
+/** The first records of `filter`'s files in an answer: what the relay's `limit` counts in a list read. */
+function firstRecords(filter: Record<string, unknown>, events: SignedEvent[]): number {
+  const kinds = filter.kinds as number[] | undefined
+  const ds = new Set(filter['#d'] as string[])
+  // Any `d` tag: the relay's `#d` matches each, and its `limit` counts every event it matched.
+  return events.filter((event) => (!kinds || kinds.includes(event.kind)) && event.tags.some((tag) => tag[0] === 'd' && ds.has(tag[1] ?? ''))).length
+}
+
+/**
  * A list of files named by `#d`: one document's or one issue's fields, a few hundred bytes. Asked plainly it goes out
  * merged with the screen's other reads; caught up, each was a comparison of its own on the socket, and a topic's 83
  * documents waited 20 s for Ship's share of the allowance (SPD-6, production, 3 Dec).
@@ -170,11 +197,28 @@ export class ListReadRelay extends Relay {
     return events
   }
 
+  /**
+   * Lists of files by anyone (`anyoneListRead`), together: caught up from the copy, which holds each whole from the
+   * last time, or asked in one request at the page ceiling. One name alone is asked, never a comparison of its own.
+   * A list whose first records come near the page is paged to its end on its own.
+   */
+  private async anyoneWhole(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
+    const atCeiling = (asking: Record<string, unknown>[]) => asking.map((filter) => (anyoneListRead(filter) ? { ...filter, limit: RELAY_PAGE_CEILING } : filter))
+    const caughtUp = this.catchUp && filesNamed(filters) > 1 ? await this.catchUp(filters, (asking) => this.plainly(atCeiling(asking))) : null
+    const events = caughtUp ?? (await super.query(atCeiling(filters)))
+    const full = filters.filter((filter) => firstRecords(filter, events) >= ANYONE_FULL)
+    // The rest are whole: kept so, as `pagedToTheEnd` keeps a list it paged to its end.
+    for (const filter of filters) if (!full.includes(filter)) this.onWhole?.(filter, events)
+    return full.length ? [...events, ...(await this.pagedToTheEnd(full, options))] : events
+  }
+
   override async queryAll(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
     const lists = filters.filter(isWholeListRead)
-    const paged = filters.filter((filter) => !isWholeListRead(filter))
+    const anyone = filters.filter(anyoneListRead)
+    const paged = filters.filter((filter) => !isWholeListRead(filter) && !anyoneListRead(filter))
     const reads: Promise<SignedEvent[]>[] = []
     for (let at = 0; at < lists.length; at += MAX_FILTERS_PER_QUERY) reads.push(this.query(lists.slice(at, at + MAX_FILTERS_PER_QUERY)))
+    for (let at = 0; at < anyone.length; at += MAX_FILTERS_PER_QUERY) reads.push(this.anyoneWhole(anyone.slice(at, at + MAX_FILTERS_PER_QUERY), options))
     const together = paged.filter(wholeable)
     const caughtUp = await this.caughtUpWhole(together)
     if (caughtUp) reads.push(Promise.resolve(caughtUp))

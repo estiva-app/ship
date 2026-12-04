@@ -31,7 +31,8 @@ function matches(filter: Record<string, unknown>, event: SignedEvent): boolean {
   if (Array.isArray(filter.authors) && !(filter.authors as string[]).includes(event.pubkey)) return false
   for (const name of ['d', 'h']) {
     const want = filter[`#${name}`]
-    if (Array.isArray(want) && !(want as string[]).includes(tagOf(event, name) ?? '')) return false
+    // Any tag of that name, as the relay matches.
+    if (Array.isArray(want) && !event.tags.some((tag) => tag[0] === name && (want as string[]).includes(tag[1] ?? ''))) return false
   }
   if (typeof filter.since === 'number' && event.created_at < filter.since) return false
   if (typeof filter.until === 'number' && event.created_at > filter.until) return false
@@ -382,6 +383,57 @@ describe("a reopen of Ship's issue list (SPD-6)", () => {
     expect(compared.filter((filter) => Array.isArray(filter['#d']))).toHaveLength(1)
     expect(asked.flat()).not.toContainEqual(listing[0])
     expect(asked.flat()).not.toContainEqual(listing[1])
+  })
+
+  it('reads every topic by its name, by anyone, in one request, not one request a topic as Ship\'s Topics did', async () => {
+    const storage = memorySnapshotStorage()
+    const topics = Array.from({ length: 40 }, (_, i) => event(30840, [['d', `t${i}`]], NOW - 20_000 + i, i % 2 ? ME : 'b'.repeat(64)))
+    onRelay.push(...topics)
+    const each = topics.map((_, i) => ({ kinds: [30840], '#d': [`t${i}`], fields: 'newest' }))
+    const relay = await pageLoad(storage)
+
+    expect((await relay.queryAll(each)).map((e) => e.id).sort()).toEqual(topics.map((e) => e.id).sort())
+    expect(asked).toHaveLength(1)
+  })
+
+  it('compares every topic read by name on a reopen instead of asking them again, a topic deleted meanwhile gone', async () => {
+    const storage = memorySnapshotStorage()
+    const topics = Array.from({ length: 12 }, (_, i) => event(30840, [['d', `t${i}`]], NOW - 20_000 + i))
+    onRelay.push(...topics)
+    const each = topics.map((_, i) => ({ kinds: [30840], '#d': [`t${i}`], fields: 'newest' }))
+    const first = await pageLoad(storage)
+    await first.queryAll(each)
+    await settle()
+    deleted.add(topics[5]!.id)
+    vi.setSystemTime((NOW + 3_600) * 1000)
+    asked = []
+    compared = []
+    const relay = await pageLoad(storage)
+
+    const got = (await relay.queryAll(each)).map((e) => e.id)
+    expect(got).toHaveLength(11)
+    expect(got).not.toContain(topics[5]!.id)
+    expect(compared.length).toBeGreaterThan(0)
+    expect(asked.flat().filter((filter) => Array.isArray(filter['#d']))).toEqual([])
+  })
+
+  it('pages a name crowded by events naming it in a second d tag, so the real topic is not pushed off the page', async () => {
+    const storage = memorySnapshotStorage()
+    const real = event(30840, [['d', 'roadmap']], NOW - 30_000)
+    const crowd = Array.from({ length: 1_000 }, (_, i) => event(30840, [['d', `junk${i}`], ['d', 'roadmap']], NOW - 20_000 + i, 'e'.repeat(64)))
+    onRelay.push(real, ...crowd)
+    const relay = await pageLoad(storage)
+
+    expect((await relay.queryAll([{ kinds: [30840], '#d': ['roadmap'], fields: 'newest' }])).map((e) => e.id)).toContain(real.id)
+  })
+
+  it('pages a name a thousand authors hold to its end, as one answer cannot hold it', async () => {
+    const storage = memorySnapshotStorage()
+    const held = Array.from({ length: 1_005 }, (_, i) => event(30840, [['d', 'shared']], NOW - 20_000 + i, i.toString(16).padStart(64, 'c')))
+    onRelay.push(...held)
+    const relay = await pageLoad(storage)
+
+    expect(await relay.queryAll([{ kinds: [30840], '#d': ['shared'], fields: 'newest' }])).toHaveLength(1_005)
   })
 
   it('catches a list of several pages up with one comparison, as Miky\'s issues are two pages', async () => {
