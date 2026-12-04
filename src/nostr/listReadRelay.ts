@@ -53,7 +53,8 @@ const ANYONE_FULL = 100
 function firstRecords(filter: Record<string, unknown>, events: SignedEvent[]): number {
   const kinds = filter.kinds as number[] | undefined
   const ds = new Set(filter['#d'] as string[])
-  return events.filter((event) => (!kinds || kinds.includes(event.kind)) && ds.has(event.tags.find((tag) => tag[0] === 'd')?.[1] ?? '')).length
+  // Any `d` tag: the relay's `#d` matches each, and its `limit` counts every event it matched.
+  return events.filter((event) => (!kinds || kinds.includes(event.kind)) && event.tags.some((tag) => tag[0] === 'd' && ds.has(tag[1] ?? ''))).length
 }
 
 /**
