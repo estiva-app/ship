@@ -38,8 +38,6 @@ import {
   type ListTableColumn,
 } from "@estiva-app/ui";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { ScrollArea } from "@/components/ui/ScrollArea";
-import { cn } from "@/lib/cn";
 import { SkeletonList } from "@/components/ui/Skeleton";
 import { Select } from "@/components/ui/Select";
 import { ShipRichText } from "@/components/ui/ShipRichText";
@@ -390,187 +388,7 @@ function Grouped({ todos, onOpen, onAnswer }: Lines) {
   );
 }
 
-/** C's columns: one per kind of move. A drop on one gives that answer; another project or a new one asks which, beside. */
-const BOARD: {
-  key: string;
-  title: string;
-  holds: (pick: Pick) => boolean;
-  drop?: Answer;
-}[] = [
-  {
-    key: "here",
-    title: "Add to this project",
-    holds: (p) => groupKey(p) === "here",
-    drop: { to: "issue", project: THIS_PROJECT.value },
-  },
-  {
-    key: "elsewhere",
-    title: "Add to another project",
-    holds: (p) => groupKey(p).startsWith("project:"),
-  },
-  {
-    key: "new",
-    title: "Add to a new project",
-    holds: (p) => p.to === "new-project",
-  },
-  {
-    key: "later",
-    title: "Keep for Later",
-    holds: (p) => p.to === "later",
-    drop: { to: "later" },
-  },
-  {
-    key: "not",
-    title: "Mark Not doing",
-    holds: (p) => p.to === "not",
-    drop: { to: "not" },
-  },
-];
-
-/** One waiting To-do as a card: title, where (when it names a project), why, where it came up, Accept. Drag it to answer otherwise. */
-function TodoCard({
-  todo,
-  column,
-  selected,
-  onOpen,
-  onAnswer,
-}: {
-  todo: Todo;
-  column: string;
-  selected: boolean;
-  onOpen: () => void;
-  onAnswer: (answer: Answer) => void;
-}) {
-  return (
-    // Prototype only: the drag is plain HTML5, mouse only. A built one needs the keyboard's way too (New here).
-    <div
-      draggable
-      onDragStart={(event) => event.dataTransfer.setData("text/plain", todo.id)}
-      data-todo={todo.id}
-    >
-      <Card
-        fill="elevated"
-        selected={selected}
-        onPress={onOpen}
-        className="flex flex-col gap-1.5 p-2"
-      >
-        <span className="text-body-2 text-text-primary">{todo.title}</span>
-        {(column === "elsewhere" || column === "new") && (
-          // The column says the move; the card names only which project (a whole "Add to …" ran past the card).
-          <span className="flex min-w-0">
-            <Chip
-              label={
-                todo.pick.to === "new-project"
-                  ? (todo.pick.project ?? "Follow-up")
-                  : projectLabel(todo.pick.project ?? THIS_PROJECT.value)
-              }
-              leadingIcon={<IconArrowRight size={12} stroke={1.5} />}
-            />
-          </span>
-        )}
-        <span className="text-caption text-text-secondary">
-          {todo.pick.why}
-        </span>
-        <span className="flex items-center justify-between gap-2">
-          <FoundIn todo={todo} />
-          <Accept todo={todo} onAnswer={onAnswer} />
-        </span>
-      </Card>
-    </div>
-  );
-}
-
-/**
- * C. The waiting lines as a board by Claude's pick (Miky, 4 December: "some kind of kanban board … one column for this
- * project, one column for new / different project"). Accept all per column; dragging a card to another column gives
- * that column's answer, or, for another or a new project, opens the line beside to pick which.
- */
-function ScopeBoard({ todos, openId, onOpen, onAnswer }: Lines) {
-  const [over, setOver] = useState<string>();
-  return (
-    // The issue board's own sideways scroll and grid (Board.tsx): five columns of 170px at least.
-    <ScrollArea
-      orientation="horizontal"
-      contentClassName="grid grid-flow-col auto-cols-[minmax(170px,1fr)] gap-2 pb-1.5"
-    >
-      {BOARD.map((column) => {
-        const cards = todos.filter((t) => column.holds(t.pick));
-        const drop = (id: string) => {
-          const todo = todos.find((t) => t.id === id);
-          if (!todo || column.holds(todo.pick)) return;
-          if (column.drop) onAnswer(id, column.drop);
-          else onOpen(id);
-        };
-        return (
-          // @estiva-escape(no-copied-look): N10, as Board.tsx's column: a board column is a section with a heading; Card draws a plain box
-          <section
-            key={column.key}
-            data-column={column.key}
-            onDragOver={(event) => (
-              event.preventDefault(),
-              setOver(column.key)
-            )}
-            onDragLeave={() => setOver(undefined)}
-            onDrop={(event) => (
-              event.preventDefault(),
-              setOver(undefined),
-              drop(event.dataTransfer.getData("text/plain"))
-            )}
-            className={cn(
-              "flex min-h-40 min-w-0 flex-col gap-2 rounded-lg border bg-bg-surface p-2",
-              over === column.key
-                ? "border-border-focus"
-                : "border-border-default",
-            )}
-          >
-            <header className="flex min-h-7 flex-wrap items-center gap-2 px-1">
-              <span className="text-body-2-strong text-text-primary">
-                {column.title}
-              </span>
-              {/* @estiva-escape(no-copied-look): B4, as Board.tsx's count */}
-              <span className="font-mono text-caption tabular-nums text-text-muted">
-                {cards.length}
-              </span>
-              {cards.length > 1 && (
-                <span className="ml-auto">
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    onClick={() => acceptAll(cards, onAnswer)}
-                  >
-                    Accept all
-                  </Button>
-                </span>
-              )}
-            </header>
-            <div className="flex flex-col gap-1.5">
-              {cards.map((todo) => (
-                <TodoCard
-                  key={todo.id}
-                  todo={todo}
-                  column={column.key}
-                  selected={todo.id === openId}
-                  onOpen={() => onOpen(todo.id)}
-                  onAnswer={(answer) => onAnswer(todo.id, answer)}
-                />
-              ))}
-              {!cards.length && (
-                <div className="px-1 py-2">
-                  <EmptyState scope="section" message="Nothing here" />
-                </div>
-              )}
-            </div>
-          </section>
-        );
-      })}
-    </ScrollArea>
-  );
-}
-
-/** A. one list with a chip per line (today's prototype) · B. grouped by Claude's pick · C. a board by Claude's pick. */
-export type ScopeLayout = "list" | "grouped" | "board";
-
-export type ScopeRead = "ready" | "loading" | "failed";
+export type ScopeRead ="ready" | "loading" | "failed";
 
 /**
  * Under a project's issues: Scope to decide, then Later and Not doing folded with their counts. Nothing at all while the
@@ -579,7 +397,6 @@ export type ScopeRead = "ready" | "loading" | "failed";
 export function ScopeLists({
   todos,
   read = "ready",
-  layout = "list",
   openId,
   onOpen,
   onAnswer,
@@ -587,7 +404,6 @@ export function ScopeLists({
 }: {
   todos: Todo[];
   read?: ScopeRead;
-  layout?: ScopeLayout;
   openId?: string;
   onOpen: (id: string) => void;
   onAnswer: (id: string, answer: Answer) => void;
@@ -622,23 +438,8 @@ export function ScopeLists({
       ) : (
         <ListSection title="Scope to decide" count={decide.length}>
           {decide.length ? (
-            layout === "grouped" ? (
-              <Grouped todos={decide} onOpen={onOpen} onAnswer={onAnswer} />
-            ) : layout === "board" ? (
-              <ScopeBoard
-                todos={decide}
-                {...(openId ? { openId } : {})}
-                onOpen={onOpen}
-                onAnswer={onAnswer}
-              />
-            ) : (
-              <Rows
-                label="Scope to decide"
-                todos={decide}
-                onOpen={onOpen}
-                onAnswer={onAnswer}
-              />
-            )
+            // Grouped by Claude's pick, Accept all per group (Miky, 4 December: "B, grouped list", over one list and a board).
+            <Grouped todos={decide} onOpen={onOpen} onAnswer={onAnswer} />
           ) : (
             <div className="px-2">
               <EmptyState scope="section" message="Nothing to decide." />

@@ -17,7 +17,6 @@ import {
   ScopePanel,
   type Answer,
   type ConversationFrame,
-  type ScopeLayout,
   type ScopeRead,
 } from "./Scope";
 import {
@@ -145,8 +144,6 @@ interface Case {
   /** A link Ship cannot place: about another project, or not readable at all. */
   notPlaced?: "elsewhere" | "unknown";
   view?: "table" | "board";
-  /** A. one list (today) · B. grouped by Claude's pick · C. a board by Claude's pick. */
-  layout?: ScopeLayout;
 }
 
 /** The page: Issues tab, the To-dos under the issues, one opened beside them. Every answer works. */
@@ -156,7 +153,6 @@ function ScopePage({
   open,
   notPlaced,
   view: startView = "table",
-  layout = "list",
 }: Case) {
   const [tab, setTab] = useState<ProjectTab>("issues");
   const [view, setView] = useState(startView);
@@ -261,7 +257,6 @@ function ScopePage({
           <ScopeLists
             todos={todos}
             read={read}
-            layout={layout}
             {...(openId ? { openId } : {})}
             onOpen={(id) => (
               setLost(undefined),
@@ -296,24 +291,6 @@ const at = (place: Place, ...ids: string[]) =>
 export const IssuesTab: Story = {
   name: "1. Issues tab",
   render: () => <ScopePage />,
-};
-
-/** B, to compare with 1: the waiting lines grouped by Claude's pick, the move as the group's heading, Accept all per group. */
-export const IssuesTabGrouped: Story = {
-  name: "1B. Grouped by Claude’s pick",
-  render: () => <ScopePage layout="grouped" />,
-};
-
-/** C, to compare with 1: a board by Claude's pick. Accept all per column; drag a card to another column to answer otherwise. */
-export const IssuesTabBoard: Story = {
-  name: "1C. A board by Claude’s pick",
-  render: () => <ScopePage layout="board" />,
-};
-
-/** C with a line opened beside: the board's five columns share what the panel leaves, and scroll sideways. */
-export const BoardLineOpened: Story = {
-  name: "1C. A board, a line opened",
-  render: () => <ScopePage layout="board" open="t-icon" />,
 };
 
 /** A line opened beside the list (Miky, 18 Nov: "clickable so in right sidebar you can see details"): what was seen, Claude's pick, the three answers. */

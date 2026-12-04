@@ -8,24 +8,15 @@ A project's To-dos are the things that came up while it was built, and Claude pa
 
 This is drawn on Ship as it is on production today (the Issues tab of a project, its sidebar and its side column). The project shown is **A To-do becomes an issue** as it stood on 3 December. Its To-dos are the real lines from that day's triage. Everything you press works in the story, and nothing is saved.
 
-## Three layouts to compare
+## The layout: grouped by Claude's suggestion
 
-You asked whether a list is the best shape, or cards, or a board sorted by Claude's suggestion. Stories **1**, **1B** and **1C** show the same nine To-dos three ways. Everything else in the prototype (the opened line, the answers, Later and Not doing) is the same in all three.
-
-| Story | The layout | Agreeing with Claude | Disagreeing |
-| --- | --- | --- | --- |
-| 1. Issues tab | **A. One list**, newest first; a chip after each title says the move | **Accept** on each line | Open the line and pick another answer |
-| 1B. Grouped by Claude's pick | **B. One list, grouped by the move** (Add to this project, Add to each other project, Add to a new project, Keep for Later, Mark Not doing); the group's heading replaces the chip | **Accept all** on a group of two or more, or **Accept** on a line | As in A |
-| 1C. A board by Claude's pick | **C. A board**, one column per move; a card names the project when the column is another or a new one | **Accept all** on a column, or **Accept** on a card | Drag the card to another column: this project, Later and Not doing answer at once. Another or a new project opens the line beside, to pick which |
-| 1C. A board, a line opened | C with the side column open: the five columns share what is left, and scroll sideways | | |
-
-What to notice: in C the reasons wrap to four or five lines in 170px columns. Its **Keep for Later** column is Claude's suggestion, and the folded **Later** under it is what you kept: two Laters on one screen. In B the reasons stay one line. Accept all is one answer per To-do, each signed as you, in all of them.
+You chose this on 4 December ("B, grouped list") over one list with a chip on each line and a board with a column per suggestion. The waiting To-dos are grouped by what Claude would do with them: **Add to this project**, **Add to** each other project of the team, **Add to a new project**, **Keep for Later**, **Mark Not doing**. The group's heading says the move, and **Accept all** takes a group of two or more at once, one answer per To-do, each signed as you.
 
 ## What to look at
 
 | Story | What it shows |
 | --- | --- |
-| 1. Issues tab | The issues, then **Scope to decide**: one line each, newest first. The chip after each title (→) says what Claude would do with it: **Add to this project**, **Add to** another project of the team, **Add to a new project**, **Keep for Later** or **Mark Not doing**. Claude's reason is under the title, and **Accept** at the end puts it there. **Found in** is the issue it came up in (hover for when). Later and Not doing are folded underneath, with their counts. |
+| 1. Issues tab | The issues, then **Scope to decide**, grouped by what Claude would do with each To-do, newest first in each group. Claude's reason is under the title, **Accept** at the end of a line puts it there, and **Accept all** on a group's heading takes the whole group. **Found in** is the issue it came up in (hover for when). Later and Not doing are folded underneath, with their counts. |
 | 2. A line opened | Click a line and it opens on the right, as a Journal entry does. You see what was seen, Claude's suggestion with **Accept**, and the other answers. The project picker starts on the project Claude picked, and its **New project…** opens Ship's own New project dialog. |
 | 7b. Accepted into a new follow-up project | Claude suggested a project that does not exist yet ("Later carried"). Accept makes it, Planned, in this team, with the To-do as its first issue. |
 | 3–4. Later, Not doing | A kept or a turned-down To-do, opened. It says who answered it and when, and you can make it an issue or put it back. |
@@ -51,8 +42,7 @@ Every control is one Ship or the kit already has: the list section, the list row
 | --- | --- | --- |
 | **Accept** on a line, taking Claude's pick | Accept and ✕ on the line, as the Journal's To decide has them | One press for the common case, agreeing with Claude (your call of 3 December, second look: scope is decided here, and the Journal ends with no actions). ✕ is not enough here, since there are three other answers; they are one click away, in the opened line. A kept or turned-down line has a ⋮ instead. |
 | **Put back**, on a Later or Not doing line and in its panel | The Journal's **Undo** on a turned-down entry | It says where the line goes, the same word in the ⋮ and the panel. Undo stays for what you just did (Done, Made an issue). |
-| **Accept all** on a group (B) or a column (C) | None: nothing in Ship answers several things at once | Your idea of 4 December: agree with Claude on a whole group in one press. |
-| **Drag a card to answer** (C only) | Ship's issue Board, which is read-only today | Disagreeing by moving the card. Here it works with the mouse only; a built one needs a keyboard way too. |
+| **Accept all** on a group's heading | None: nothing in Ship answers several things at once | Your idea of 4 December: agree with Claude on a whole group in one press. |
 
 ## My calls, for you to judge
 
