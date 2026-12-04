@@ -6,7 +6,7 @@
  * line opens beside the list as a Journal entry does; its answers are there, and in the line's ⋮.
  */
 import { useState, type ReactNode } from 'react'
-import { IconCircleCheck, IconCircleX, IconClock, IconDotsVertical, IconHourglass, IconLink, IconSquareCheck, IconX } from '@tabler/icons-react'
+import { IconArrowRight, IconCircleCheck, IconCircleX, IconClock, IconDotsVertical, IconHourglass, IconLink, IconSquareCheck, IconX } from '@tabler/icons-react'
 import {
   Button,
   Card,
@@ -32,22 +32,59 @@ import { SkeletonList } from '@/components/ui/Skeleton'
 import { Select } from '@/components/ui/Select'
 import { ShipRichText } from '@/components/ui/ShipRichText'
 import { History } from '@/components/History'
+import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { agoOrDate, day } from '@/lib/time'
 import { ATO_ISSUES, THIS_PROJECT, TEAM_PROJECTS, nameOf, projectLabel, type Found, type Pick, type Todo } from './fixtures'
 
 /** What a person does to a To-do: each is one change, signed as them. */
-export type Answer = { to: 'issue'; project: string } | { to: 'later' | 'not' | 'done' | 'back' }
+export type Answer = { to: 'issue'; project: string } | { to: 'new-project'; name: string } | { to: 'later' | 'not' | 'done' | 'back' }
+
+/** Whether a project is one the team already has, or one made from a To-do here (a follow-up). */
+export const isNewProject = (value: string) => !TEAM_PROJECTS.some((p) => p.value === value)
 
 const STEP: Record<Found['step'], string> = { kickoff: 'kicking off', build: 'building', landing: 'landing', closing: 'closing the project at' }
 
 /** Claude's pick, as the sentence its note says: read, never pressed (Miky, 3 December: "A sentence, for now"). */
 export function pickSentence(pick: Pick): string {
-  const where = pick.to === 'issue' ? `make it an issue${pick.project ? ` in ${projectLabel(pick.project)}` : ''}` : pick.to === 'later' ? 'keep it for Later' : 'mark it Not doing'
-  return `Claude would ${where}: ${pick.why}`
+  const where =
+    pick.to === 'issue'
+      ? `Make it an issue in ${pick.project && pick.project !== THIS_PROJECT.value ? projectLabel(pick.project) : 'this project'}`
+      : pick.to === 'new-project'
+        ? `Start a follow-up project, ${pick.project}, with this as its first issue`
+        : pick.to === 'later'
+          ? 'Keep it for Later'
+          : 'Mark it Not doing'
+  return `${where}.`
 }
 
-/** Claude's pick as the answer Accept gives (Miky, 3 December, second look: scope is decided on the Issues tab, and the sentence-only pick was temporary). */
-export const acceptOf = (pick: Pick): Answer => (pick.to === 'issue' ? { to: 'issue', project: pick.project ?? THIS_PROJECT.value } : { to: pick.to })
+/** Claude's pick as the answer Accept gives (Miky, 3–4 December: scope is decided on the Issues tab; the pick is a suggestion a person accepts). */
+export const acceptOf = (pick: Pick): Answer =>
+  pick.to === 'issue' ? { to: 'issue', project: pick.project ?? THIS_PROJECT.value } : pick.to === 'new-project' ? { to: 'new-project', name: pick.project ?? 'Follow-up' } : { to: pick.to }
+
+/**
+ * Where Claude would put it, short, as a chip on the line (Miky, 4 December: "it's also about suggesting where it
+ * goes"): this project, another of the team, a new follow-up project, Later or Not doing. Hover says it whole.
+ */
+function GoesTo({ pick }: { pick: Pick }) {
+  const label =
+    pick.to === 'issue'
+      ? pick.project && pick.project !== THIS_PROJECT.value
+        ? projectLabel(pick.project)
+        : 'This project'
+      : pick.to === 'new-project'
+        ? `New project: ${pick.project}`
+        : pick.to === 'later'
+          ? 'Later'
+          : 'Not doing'
+  // Whole, after the title: a project's name cut short in a column read as a broken word (first look, 4 December).
+  return (
+    <WithTooltip label={pickSentence(pick)}>
+      <span className="flex shrink-0">
+        <Chip label={label} leadingIcon={<IconArrowRight size={12} stroke={1.5} />} className="shrink-0" />
+      </span>
+    </WithTooltip>
+  )
+}
 
 /** Accept: puts the line where Claude suggested, signed as you. */
 const Accept = ({ todo, onAnswer }: { todo: Todo; onAnswer: (answer: Answer) => void }) => (
@@ -118,7 +155,8 @@ function TodoRow({ todo, onOpen, onAnswer }: { todo: Todo; onOpen: () => void; o
       label={todo.title}
       // Its kind before its name, as every list row has it: the To-do's own icon, which Katerina judges.
       icon={<IconSquareCheck size={16} stroke={1.5} className="text-text-muted" aria-hidden />}
-      {...(todo.place === 'decide' ? { description: pickSentence(todo.pick) } : {})}
+      // Waiting: where Claude would put it, after the title; why, under it.
+      {...(todo.place === 'decide' ? { description: todo.pick.why, after: <GoesTo pick={todo.pick} /> } : {})}
       cells={[<FoundIn key="found" todo={todo} />, <MetaText key="at" tone="muted">{agoOrDate(todo.at)}</MetaText>]}
       // Waiting: Accept takes Claude's pick; another answer is a click on the line away. Answered: its ⋮.
       end={todo.place === 'decide' ? <Accept todo={todo} onAnswer={onAnswer} /> : <LineMenu todo={todo} onAnswer={onAnswer} />}
@@ -204,17 +242,43 @@ function Notice({ icon, title, children, actions }: { icon: ReactNode; title: Re
 }
 
 /** Make it an issue: in this project unless another of the team is picked (the issue page's Project picker, the team's projects only). */
-function MakeIssue({ onAnswer, start = THIS_PROJECT.value }: { onAnswer: (answer: Answer) => void; start?: string }) {
-  const [project, setProject] = useState(start)
+const NEW = '__new'
+const suggestKey = (title: string) =>
+  title
+    .split(/\s+/)
+    .map((w) => w[0] ?? '')
+    .join('')
+    .toUpperCase()
+    .slice(0, 4) || 'NEW'
+
+/**
+ * Make it an issue: in this project, another of the team (the issue page's Project picker, the team's projects only), a
+ * follow-up project Claude named, or a new one from "New project…", which opens Ship's own New project dialog.
+ */
+function MakeIssue({ onAnswer, start = THIS_PROJECT.value, suggested }: { onAnswer: (answer: Answer) => void; start?: string; suggested?: string }) {
+  const [project, setProject] = useState(suggested ? `new:${suggested}` : start)
+  const [creating, setCreating] = useState(false)
+  const options = [...TEAM_PROJECTS, ...(suggested ? [{ value: `new:${suggested}`, label: `New project: ${suggested}` }] : []), { value: NEW, label: 'New project…' }]
+  const make = () => (project.startsWith('new:') ? onAnswer({ to: 'new-project', name: project.slice(4) }) : onAnswer({ to: 'issue', project }))
   return (
     <span className="flex w-full min-w-0 items-center gap-2">
+      {creating && (
+        <NewProjectDialog
+          teams={[{ id: 'hq', name: 'Estiva HQ', hasState: true }]}
+          team="hq"
+          suggestKey={suggestKey}
+          keyProblem={() => undefined}
+          onClose={() => setCreating(false)}
+          onCreate={(draft) => (onAnswer({ to: 'new-project', name: draft.title }), true)}
+        />
+      )}
       <span className="flex shrink-0">
-        <Button size="small" variant="outlined" onClick={() => onAnswer({ to: 'issue', project })}>
+        <Button size="small" variant="outlined" onClick={make}>
           Make it an issue
         </Button>
       </span>
       <MetaText tone="muted">in</MetaText>
-      <Select size="small" fill="wash" className="min-w-0 flex-1" value={project} onChange={setProject} ariaLabel="Project" options={TEAM_PROJECTS} />
+      <Select size="small" fill="wash" className="min-w-0 flex-1" value={project} onChange={(value) => (value === NEW ? setCreating(true) : setProject(value))} ariaLabel="Project" options={options} />
     </span>
   )
 }
@@ -243,7 +307,7 @@ function Standing({ todo, onAnswer }: { todo: Todo; onAnswer: (answer: Answer) =
               <span className="w-full pt-1">
                 <MetaText tone="muted">Or</MetaText>
               </span>
-              <MakeIssue onAnswer={onAnswer} start={todo.pick.to === 'issue' ? (todo.pick.project ?? THIS_PROJECT.value) : THIS_PROJECT.value} />
+              <MakeIssue onAnswer={onAnswer} start={todo.pick.to === 'issue' ? (todo.pick.project ?? THIS_PROJECT.value) : THIS_PROJECT.value} {...(todo.pick.to === 'new-project' && todo.pick.project ? { suggested: todo.pick.project } : {})} />
               {todo.pick.to !== 'later' && (
                 <Button size="small" variant="outlined" onClick={() => onAnswer({ to: 'later' })}>
                   Later
@@ -257,7 +321,9 @@ function Standing({ todo, onAnswer }: { todo: Todo; onAnswer: (answer: Answer) =
             </>
           }
         >
-          <span className="text-caption text-text-secondary">{pickSentence(todo.pick)}</span>
+          <span className="text-caption text-text-secondary">
+            Claude suggests: <span className="text-text-primary">{pickSentence(todo.pick)}</span> {todo.pick.why}
+          </span>
           {/* Put back, it says who did, as every answer does. */}
           {by && <span className="text-caption text-text-muted">{by.replace(/^By/, 'Put back by')}</span>}
         </Notice>
@@ -316,6 +382,7 @@ function Standing({ todo, onAnswer }: { todo: Todo; onAnswer: (answer: Answer) =
           title={
             <>
               Now an issue, {todo.issue?.ref} in {projectLabel(todo.issue?.project ?? THIS_PROJECT.value)}
+              {todo.issue && isNewProject(todo.issue.project) && ', a new project'}
             </>
           }
           actions={
@@ -389,7 +456,9 @@ export function ScopePanel({ todo, onAnswer, onClose, conversation }: { todo: To
         </Property>
         {todo.place !== 'decide' && (
           <Property label="Claude’s pick" className="items-start">
-            <span className="min-w-0 text-caption text-text-secondary">{pickSentence(todo.pick).replace(/^Claude would /, '')}</span>
+            <span className="min-w-0 text-caption text-text-secondary">
+              {pickSentence(todo.pick)} {todo.pick.why}
+            </span>
           </Property>
         )}
       </section>

@@ -12,8 +12,9 @@ This is drawn on Ship as it is on production today (the Issues tab of a project,
 
 | Story | What it shows |
 | --- | --- |
-| 1. Issues tab | The issues, then **Scope to decide**: one line each, newest first. Under each title is Claude's pick as a sentence, and at its end **Accept** puts it there. Beside it are the issue it came up in and when. Later and Not doing are folded underneath, with their counts. |
-| 2. A line opened | Click a line and it opens on the right, as a Journal entry does. You see what was seen, Claude's pick with **Accept**, and the other answers. The project picker starts on the project Claude picked. |
+| 1. Issues tab | The issues, then **Scope to decide**: one line each, newest first. The chip after each title (→) says where Claude would put it: this project, another project of the team, a new follow-up project, Later or Not doing. Claude's reason is under the title, and **Accept** at the end puts it there. **Found in** is the issue it came up in (hover for when). Later and Not doing are folded underneath, with their counts. |
+| 2. A line opened | Click a line and it opens on the right, as a Journal entry does. You see what was seen, Claude's suggestion with **Accept**, and the other answers. The project picker starts on the project Claude picked, and its **New project…** opens Ship's own New project dialog. |
+| 7b. Accepted into a new follow-up project | Claude suggested a project that does not exist yet ("Later carried"). Accept makes it, Planned, in this team, with the To-do as its first issue. |
 | 3–4. Later, Not doing | A kept or a turned-down To-do, opened. It says who answered it and when, and you can make it an issue or put it back. |
 | 5. A kept line marked Done | A small thing someone simply did. It leaves Later, and Undo keeps it again. |
 | 6. A line put back | Back in Scope to decide, saying who put it back. |
@@ -46,9 +47,11 @@ Every control is one Ship or the kit already has: the list section, the list row
 - **No toast after an answer.** The line moves to its list, and the panel says what happened.
 - **Accept is the one primary button.** The other answers stay plain, so agreeing is the easy path and disagreeing is still one click.
 
-## Open: where Claude's pick lives
+- **Accept on a new follow-up project makes the project at once**, with Claude's name for it. To name it yourself, open the line and pick **New project…**.
 
-For Accept to work, Ship must read Claude's pick as data, not as a sentence. Whether that is a field on the To-do or a suggestion any app can show and accept is a protocol question, asked separately.
+## Underneath
+
+Claude's pick is a suggestion any app can show and a person accepts, not a field only Ship reads (your call, 4 December). It is shaped in its own record before the build.
 
 ## For Katerina
 

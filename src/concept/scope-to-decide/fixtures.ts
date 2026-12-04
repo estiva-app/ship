@@ -61,8 +61,9 @@ export type Place = 'decide' | 'later' | 'not' | 'done' | 'issue'
 
 /** Where Claude would put it, said as a sentence in its note: never a button. */
 export interface Pick {
-  to: 'issue' | 'later' | 'not'
-  /** With `issue`: the project, when not this one. */
+  /** `new-project`: a follow-up project Claude would start, this To-do its first issue. */
+  to: 'issue' | 'new-project' | 'later' | 'not'
+  /** With `issue`: the project, when not this one. With `new-project`: its name. */
   project?: string
   why: string
 }
@@ -152,7 +153,7 @@ export const TODOS: Todo[] = [
     { ref: 'ATO-4', step: 'landing' },
     'Leaf reads a converted file’s comments twice on open',
     'Leaf reads the comments once by address from the team list, then again once the live read gives the file’s forms.',
-    { to: 'later', why: 'A second read, not a wrong one; it belongs to the next speed round, and nothing in this project needs it.' },
+    { to: 'later', why: 'A second read, not a wrong one; nothing in this project needs it.' },
   ),
   todo(
     't-comment',
@@ -160,7 +161,7 @@ export const TODOS: Todo[] = [
     { ref: 'ATO-6', step: 'closing' },
     'Claude cannot answer on a To-do',
     '`ship comment` refuses a To-do’s address (“No issue matches”), so Claude cannot reply in a To-do’s conversation.',
-    { to: 'later', why: 'Nobody has asked Claude anything on a To-do yet; it matters once To-dos carry between projects.' },
+    { to: 'new-project', project: 'Later carried', why: 'Carrying To-dos between projects needs Claude to answer on one; it starts that follow-up.' },
   ),
   todo(
     't-leafbutton',

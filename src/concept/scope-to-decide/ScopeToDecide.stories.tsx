@@ -45,6 +45,11 @@ const KEYS: Record<string, string> = { ato: 'ATO', scope: 'SCO', transform: 'TRA
 /** How a press moves a To-do: to its list, an issue, or back; each signed as Miky, now. */
 function answered(todo: Todo, answer: Answer, issues: IssuesTableRow[]): Todo {
   const now = { by: MIKY.key, byAt: SECONDS_NOW }
+  if (answer.to === 'new-project') {
+    // A follow-up project, Planned, in this team, with the To-do as its first issue.
+    const key = answer.name.split(/\s+/).map((w) => w[0] ?? '').join('').toUpperCase().slice(0, 4) || 'NEW'
+    return { ...todo, ...now, place: 'issue', was: todo.place, issue: { ref: `${key}-1`, project: answer.name } }
+  }
   if (answer.to === 'issue') {
     const n = answer.project === THIS_PROJECT.value ? issues.length + 1 : 2
     return { ...todo, ...now, place: 'issue', was: todo.place, issue: { ref: `${KEYS[answer.project] ?? 'NEW'}-${n}`, project: answer.project } }
@@ -160,6 +165,12 @@ export const PutBack: Story = { name: '6. A line put back', render: () => <Scope
 export const MadeAnIssueElsewhere: Story = {
   name: '7. Made an issue, in another project',
   render: () => <ScopePage todos={TODOS.map((t) => (t.id === 't-icon' ? { ...t, place: 'issue' as const, by: MIKY.key, byAt: SECONDS_NOW - 60, issue: { ref: 'SCO-2', project: 'scope' } } : t))} open="t-icon" />,
+}
+
+/** Accepted into a follow-up project Claude suggested: the project is made (Planned, this team) with the To-do as its first issue. */
+export const MadeAFollowUp: Story = {
+  name: '7b. Accepted into a new follow-up project',
+  render: () => <ScopePage todos={TODOS.map((t) => (t.id === 't-comment' ? { ...t, place: 'issue' as const, was: 'decide' as const, by: MIKY.key, byAt: SECONDS_NOW - 60, issue: { ref: 'LC-1', project: 'Later carried' } } : t))} open="t-comment" />,
 }
 
 /** Everything answered: Scope to decide says so in one line; Later and Not doing keep their counts. */
