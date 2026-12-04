@@ -31,6 +31,27 @@ export function isWholeListRead(filter: Record<string, unknown>): boolean {
 }
 
 /**
+ * A list read of files by `#d` by anyone, asked for all it holds: interop's read of every topic asks each topic so.
+ * `Relay.queryAll` cannot settle one from a batched page and asks each again alone, which was a hundred requests on
+ * every open of Ship's Topics as Miky (SPD-6, 4 Dec), a third of the relay's minute. A name is held by a few authors,
+ * so one answer at the page ceiling holds it all: `queryAll` asks them together and pages only one that fills it.
+ */
+function anyoneListRead(filter: Record<string, unknown>): boolean {
+  const ds = filter['#d']
+  if (filter.fields !== 'newest' || filter.authors !== undefined || !Array.isArray(ds) || ds.length === 0) return false
+  return ds.length <= ANYONE_FILES && filter.limit === undefined && filter.until === undefined && filter.since === undefined && !('search' in filter)
+}
+/** At most this many names in one such list, so the files it holds stay far below the page ceiling. */
+const ANYONE_FILES = 10
+
+/** The first records of `filter`'s files in an answer: what the relay's `limit` counts in a list read. */
+function firstRecords(filter: Record<string, unknown>, events: SignedEvent[]): number {
+  const kinds = filter.kinds as number[] | undefined
+  const ds = new Set(filter['#d'] as string[])
+  return events.filter((event) => (!kinds || kinds.includes(event.kind)) && ds.has(event.tags.find((tag) => tag[0] === 'd')?.[1] ?? '')).length
+}
+
+/**
  * A list of files named by `#d`: one document's or one issue's fields, a few hundred bytes. Asked plainly it goes out
  * merged with the screen's other reads; caught up, each was a comparison of its own on the socket, and a topic's 83
  * documents waited 20 s for Ship's share of the allowance (SPD-6, production, 3 Dec).
@@ -112,10 +133,15 @@ export class ListReadRelay extends Relay {
   }
 
   override async query(filters: Record<string, unknown>[]): Promise<SignedEvent[]> {
+    return this.isPage(filters) ? super.query(filters) : this.answered(filters)
+  }
+
+  /** A caller's own read, not a page: caught up from the copy where it can be. */
+  private async answered(filters: Record<string, unknown>[]): Promise<SignedEvent[]> {
     // One file named by `#d` is asked plainly, beside the rest caught up; several are caught up with it.
     const named = filesNamed(filters) > 1 ? [] : filters.filter(filesByD)
     const compared = filters.filter((filter) => !named.includes(filter))
-    if (this.catchUp && !this.isPage(filters) && compared.length && !filters.some((filter) => 'search' in filter)) {
+    if (this.catchUp && compared.length && !filters.some((filter) => 'search' in filter)) {
       const caughtUp = await this.catchUp(compared, (asking) => this.plainly(asking))
       if (caughtUp && !named.length) return caughtUp
       if (caughtUp) {
@@ -170,11 +196,24 @@ export class ListReadRelay extends Relay {
     return events
   }
 
+  /**
+   * Lists of files by anyone, asked together at the page ceiling (`anyoneListRead`): caught up from the copy as any
+   * screen read is, or asked in one request. A list whose files fill the page is paged to its end on its own.
+   */
+  private async anyoneWhole(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
+    const asked = filters.map((filter) => ({ ...filter, limit: RELAY_PAGE_CEILING }))
+    const events = await this.answered(asked)
+    const full = filters.filter((_, at) => firstRecords(asked[at]!, events) >= RELAY_PAGE_CEILING)
+    return full.length ? [...events, ...(await this.pagedToTheEnd(full, options))] : events
+  }
+
   override async queryAll(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
     const lists = filters.filter(isWholeListRead)
-    const paged = filters.filter((filter) => !isWholeListRead(filter))
+    const anyone = filters.filter(anyoneListRead)
+    const paged = filters.filter((filter) => !isWholeListRead(filter) && !anyoneListRead(filter))
     const reads: Promise<SignedEvent[]>[] = []
     for (let at = 0; at < lists.length; at += MAX_FILTERS_PER_QUERY) reads.push(this.query(lists.slice(at, at + MAX_FILTERS_PER_QUERY)))
+    for (let at = 0; at < anyone.length; at += MAX_FILTERS_PER_QUERY) reads.push(this.anyoneWhole(anyone.slice(at, at + MAX_FILTERS_PER_QUERY), options))
     const together = paged.filter(wholeable)
     const caughtUp = await this.caughtUpWhole(together)
     if (caughtUp) reads.push(Promise.resolve(caughtUp))

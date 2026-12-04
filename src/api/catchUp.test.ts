@@ -384,6 +384,26 @@ describe("a reopen of Ship's issue list (SPD-6)", () => {
     expect(asked.flat()).not.toContainEqual(listing[1])
   })
 
+  it('reads every topic by its name, by anyone, in one request, not one request a topic as Ship\'s Topics did', async () => {
+    const storage = memorySnapshotStorage()
+    const topics = Array.from({ length: 40 }, (_, i) => event(30840, [['d', `t${i}`]], NOW - 20_000 + i, i % 2 ? ME : 'b'.repeat(64)))
+    onRelay.push(...topics)
+    const each = topics.map((_, i) => ({ kinds: [30840], '#d': [`t${i}`], fields: 'newest' }))
+    const relay = await pageLoad(storage)
+
+    expect((await relay.queryAll(each)).map((e) => e.id).sort()).toEqual(topics.map((e) => e.id).sort())
+    expect(asked).toHaveLength(1)
+  })
+
+  it('pages a name a thousand authors hold to its end, as one answer cannot hold it', async () => {
+    const storage = memorySnapshotStorage()
+    const held = Array.from({ length: 1_005 }, (_, i) => event(30840, [['d', 'shared']], NOW - 20_000 + i, i.toString(16).padStart(64, 'c')))
+    onRelay.push(...held)
+    const relay = await pageLoad(storage)
+
+    expect(await relay.queryAll([{ kinds: [30840], '#d': ['shared'], fields: 'newest' }])).toHaveLength(1_005)
+  })
+
   it('catches a list of several pages up with one comparison, as Miky\'s issues are two pages', async () => {
     const storage = memorySnapshotStorage()
     const paged = { kinds: [30851], limit: 10, fields: 'newest' }
