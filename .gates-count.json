@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repo": "ship",
-  "generatedAt": "2026-12-01T11:14:01.270Z",
+  "generatedAt": "2026-12-04T08:04:58.340Z",
   "rules": {
     "estiva/no-raw-element": {
       "errors": 0,
@@ -36,7 +36,7 @@
     "estiva/no-copied-look": {
       "errors": 0,
       "warnings": 0,
-      "escapes": 5
+      "escapes": 7
     },
     "estiva/no-field-outside-a-form": {
       "errors": 0,
