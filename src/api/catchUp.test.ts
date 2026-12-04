@@ -395,6 +395,27 @@ describe("a reopen of Ship's issue list (SPD-6)", () => {
     expect(asked).toHaveLength(1)
   })
 
+  it('compares every topic read by name on a reopen instead of asking them again, a topic deleted meanwhile gone', async () => {
+    const storage = memorySnapshotStorage()
+    const topics = Array.from({ length: 12 }, (_, i) => event(30840, [['d', `t${i}`]], NOW - 20_000 + i))
+    onRelay.push(...topics)
+    const each = topics.map((_, i) => ({ kinds: [30840], '#d': [`t${i}`], fields: 'newest' }))
+    const first = await pageLoad(storage)
+    await first.queryAll(each)
+    await settle()
+    deleted.add(topics[5]!.id)
+    vi.setSystemTime((NOW + 3_600) * 1000)
+    asked = []
+    compared = []
+    const relay = await pageLoad(storage)
+
+    const got = (await relay.queryAll(each)).map((e) => e.id)
+    expect(got).toHaveLength(11)
+    expect(got).not.toContain(topics[5]!.id)
+    expect(compared.length).toBeGreaterThan(0)
+    expect(asked.flat().filter((filter) => Array.isArray(filter['#d']))).toEqual([])
+  })
+
   it('pages a name a thousand authors hold to its end, as one answer cannot hold it', async () => {
     const storage = memorySnapshotStorage()
     const held = Array.from({ length: 1_005 }, (_, i) => event(30840, [['d', 'shared']], NOW - 20_000 + i, i.toString(16).padStart(64, 'c')))

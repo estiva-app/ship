@@ -43,6 +43,11 @@ function anyoneListRead(filter: Record<string, unknown>): boolean {
 }
 /** At most this many names in one such list, so the files it holds stay far below the page ceiling. */
 const ANYONE_FILES = 10
+/**
+ * A list holding this many first records is paged to its end all the same: the relay leaves deleted files out after
+ * counting `limit`, and may clamp below the ceiling, so a cut page can come back short of it. Ten names hold far fewer.
+ */
+const ANYONE_FULL = 100
 
 /** The first records of `filter`'s files in an answer: what the relay's `limit` counts in a list read. */
 function firstRecords(filter: Record<string, unknown>, events: SignedEvent[]): number {
@@ -133,15 +138,10 @@ export class ListReadRelay extends Relay {
   }
 
   override async query(filters: Record<string, unknown>[]): Promise<SignedEvent[]> {
-    return this.isPage(filters) ? super.query(filters) : this.answered(filters)
-  }
-
-  /** A caller's own read, not a page: caught up from the copy where it can be. */
-  private async answered(filters: Record<string, unknown>[]): Promise<SignedEvent[]> {
     // One file named by `#d` is asked plainly, beside the rest caught up; several are caught up with it.
     const named = filesNamed(filters) > 1 ? [] : filters.filter(filesByD)
     const compared = filters.filter((filter) => !named.includes(filter))
-    if (this.catchUp && compared.length && !filters.some((filter) => 'search' in filter)) {
+    if (this.catchUp && !this.isPage(filters) && compared.length && !filters.some((filter) => 'search' in filter)) {
       const caughtUp = await this.catchUp(compared, (asking) => this.plainly(asking))
       if (caughtUp && !named.length) return caughtUp
       if (caughtUp) {
@@ -197,13 +197,17 @@ export class ListReadRelay extends Relay {
   }
 
   /**
-   * Lists of files by anyone, asked together at the page ceiling (`anyoneListRead`): caught up from the copy as any
-   * screen read is, or asked in one request. A list whose files fill the page is paged to its end on its own.
+   * Lists of files by anyone (`anyoneListRead`), together: caught up from the copy, which holds each whole from the
+   * last time, or asked in one request at the page ceiling. One name alone is asked, never a comparison of its own.
+   * A list whose first records come near the page is paged to its end on its own.
    */
   private async anyoneWhole(filters: Record<string, unknown>[], options?: QueryAllOptions): Promise<SignedEvent[]> {
-    const asked = filters.map((filter) => ({ ...filter, limit: RELAY_PAGE_CEILING }))
-    const events = await this.answered(asked)
-    const full = filters.filter((_, at) => firstRecords(asked[at]!, events) >= RELAY_PAGE_CEILING)
+    const atCeiling = (asking: Record<string, unknown>[]) => asking.map((filter) => (anyoneListRead(filter) ? { ...filter, limit: RELAY_PAGE_CEILING } : filter))
+    const caughtUp = this.catchUp && filesNamed(filters) > 1 ? await this.catchUp(filters, (asking) => this.plainly(atCeiling(asking))) : null
+    const events = caughtUp ?? (await super.query(atCeiling(filters)))
+    const full = filters.filter((filter) => firstRecords(filter, events) >= ANYONE_FULL)
+    // The rest are whole: kept so, as `pagedToTheEnd` keeps a list it paged to its end.
+    for (const filter of filters) if (!full.includes(filter)) this.onWhole?.(filter, events)
     return full.length ? [...events, ...(await this.pagedToTheEnd(full, options))] : events
   }
 
