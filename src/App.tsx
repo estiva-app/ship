@@ -273,7 +273,7 @@ function Shell() {
               <CrashOnPurpose />
               {/* Waiting out the person's minute (busy) is still loading: the page's shape, not a blank page (SHI-61). */}
               <DrawnFromCopy.Provider value={!!fromCopy}>
-                <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />
+                <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />
               </DrawnFromCopy.Provider>
             </ErrorBoundary>
           </ThreadsContext.Provider>
@@ -320,7 +320,7 @@ function opens(route: Route, state: WorkspaceState | null): boolean {
 }
 
 /** Which page the route names; an inbound reference shows nothing until it resolves. */
-function Page({ route, state, loading, directory, teams, folders, archives, say, refresh }: { route: Route; state: WorkspaceState | null; loading: boolean; directory: DirectoryView; teams: FolderSummary[] | undefined; folders: FolderSummary[] | undefined; archives: Archives | undefined; say: Say; refresh: (folders?: string[]) => Promise<void> }) {
+function Page({ route, state, loading, partial, directory, teams, folders, archives, say, refresh }: { route: Route; state: WorkspaceState | null; loading: boolean; partial: boolean; directory: DirectoryView; teams: FolderSummary[] | undefined; folders: FolderSummary[] | undefined; archives: Archives | undefined; say: Say; refresh: (folders?: string[]) => Promise<void> }) {
   // Topics reads its topics beside the workspace, not after it: the page itself waits for both. A topic's page
   // draws from the read Topics already holds, and reads only when there is none (SHIPS-4).
   useEffect(() => {
@@ -360,7 +360,7 @@ function Page({ route, state, loading, directory, teams, folders, archives, say,
     case 'issues':
       return <IssuesPage key={route.folder} state={state} directory={directory} teams={teams} archives={archives} folder={route.folder} say={say} refresh={refresh} />
     case 'project':
-      return <ProjectPage state={state} directory={directory} teams={teams} archives={archives} d={route.d} view={route.view} tab={route.tab ?? 'overview'} entry={route.entry} say={say} refresh={refresh} />
+      return <ProjectPage state={state} partial={partial} directory={directory} teams={teams} archives={archives} d={route.d} view={route.view} tab={route.tab ?? 'overview'} entry={route.entry} say={say} refresh={refresh} />
     case 'issue':
       return <IssuePage state={state} directory={directory} teams={teams} archives={archives} d={route.d} say={say} refresh={refresh} />
     default:
