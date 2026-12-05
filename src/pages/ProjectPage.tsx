@@ -84,7 +84,7 @@ import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
 import { JournalEntryColumn, TodoNotPlaced } from '@/components/JournalEntryColumn'
 import { ScopeToDecide, todoStanding } from '@/components/ScopeToDecide'
-import { useScope } from '@/api/useScope'
+import { placeOf as scopePlaceOf, useScope } from '@/api/useScope'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
 import { hrefForIssue, rowFor } from './IssuesPage'
 import { MoveProject } from '@/components/MoveProject'
@@ -737,7 +737,9 @@ export function ProjectPage({
   // Scope to decide (SCO-5): the To-dos the Journal's read holds, and the suggestions waiting on them. A person is a key
   // whose profile does not say bot; one whose profile has not arrived yet counts as one, since an agent never answers
   // a To-do here and a person's Later should not flicker back into Scope to decide while the names load.
-  const isPerson = useCallback((key: string) => directory.personOf(key).bot !== true, [directory])
+  // A person is a key whose profile was read and does not say bot; an unknown key answers nothing, as in the agent's reader
+  // (record a-suggestion-is-a-signed-statement…: "only a person answers").
+  const isPerson = useCallback((key: string) => directory.personOf(key).bot === false, [directory])
   const parentGone = useCallback(
     (address: string) => {
       const other = state.projects.find((p) => p.addr === address)
@@ -750,7 +752,7 @@ export function ProjectPage({
   const foundIn = useCallback(
     (about: string) => {
       const issue = state.issues.find((i) => i.id === about)
-      return issue ? { ref: issue.ref ?? issue.id.slice(0, 8), title: issue.title } : undefined
+      return issue ? { ref: issue.ref ?? issue.id.slice(0, 8), title: issue.title, href: href({ name: 'issue', d: issue.id, slug: issue.title }) } : undefined
     },
     [state.issues],
   )
@@ -761,6 +763,12 @@ export function ProjectPage({
     return other && entryId ? { project: { title: other.title, href: href({ name: 'project', d: other.id, slug: other.title, view: 'table', tab: 'issues', entry: entryId }) } } : {}
   }
   const scopeLine = scope.state === 'ready' && todo ? [...scope.lists.decide.flatMap((g) => g.lines), ...scope.lists.later, ...scope.lists.not].find((l) => l.todo.d === todo.d) : undefined
+  // Where the opened To-do stands; one a person marked done is drawn as a plain Journal entry, listed nowhere.
+  const todoPlace = todo ? (scopeLine?.place ?? scopePlaceOf(todo, isPerson)) : undefined
+  const todoShown =
+    todo && todoPlace && todoPlace !== 'done'
+      ? todoStanding(scopeLine ?? { todo, place: todoPlace }, { project: project?.addr ?? '', projectTitle, foundIn, nameOf: directory.nameOf, pending: scope.state !== 'ready' })
+      : undefined
   const openEntry = (next: string | undefined) => project && go({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', ...(next ? { entry: next } : {}) })
   // Accept, ✕, a status, a replacement, an entry written by hand (THE-27): each read back by the Journal's next read.
   const journalActions = useJournalActions(say, journal.retry, journal)
@@ -1005,7 +1013,7 @@ export function ProjectPage({
                 say={say}
                 refresh={refresh}
                 onClose={() => go({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues' })}
-                todo={todoStanding(scopeLine ?? { todo, place: 'decide' }, { project: project.addr, projectTitle, foundIn, nameOf: directory.nameOf })}
+                {...(todoShown ? { todo: todoShown } : {})}
               />
             ) : lookup?.state === 'elsewhere' || lookup?.state === 'unreadable' ? (
               <TodoNotPlaced

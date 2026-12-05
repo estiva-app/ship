@@ -3,6 +3,7 @@ import { KIND_SUGGESTION, suggestionsFor, todoPlaceOf, type TodoPlace } from '@e
 import type { SignedEvent } from '@estiva-app/protocol'
 import { relay } from './store'
 import type { JournalEntry, JournalRead } from './useJournal'
+import { useRefresh } from '../lib/useRefresh'
 
 /**
  * Scope to decide (SCO-5): a project's To-dos on its Issues tab, placed by where they stand and grouped by the
@@ -62,7 +63,8 @@ export function placeOf(todo: JournalEntry, isPerson: (key: string) => boolean):
   const byPerson = todo.statusBy !== undefined && isPerson(todo.statusBy)
   switch (todo.status) {
     case 'resolved':
-      return 'done'
+      // Done is a person's answer too: an agent's Resolved leaves it waiting, as the agent's own reader has it.
+      return byPerson ? 'done' : 'decide'
     case 'open':
       return byPerson ? 'later' : 'decide'
     case 'rejected':
@@ -154,7 +156,8 @@ export function useScope(
   const todos = useMemo(() => (journal.state === 'ready' ? (journal.todos ?? []) : []), [journal])
   // Read again when a To-do or one of its fields changed: a status or a form answers a suggestion.
   const key = todos.map((t) => `${t.d}:${[...(t.heads?.values() ?? [])].sort().join('.')}`).join(',')
-  const [read, setRead] = useState<{ key: string; events: SignedEvent[] } | { key: string; failed: true }>()
+  // A read keeps the To-dos it was made for: a new To-do waits for its suggestions before it is placed, not under No suggestion.
+  const [read, setRead] = useState<{ key: string; events: SignedEvent[]; todos: JournalEntry[] } | { key: string; failed: true }>()
   const latest = useRef(0)
   const held = useRef(todos)
   useEffect(() => {
@@ -163,9 +166,10 @@ export function useScope(
   const load = useCallback(() => {
     if (journal.state !== 'ready') return
     const n = ++latest.current
-    readSuggestions(held.current)
+    const asked = held.current
+    readSuggestions(asked)
       .then((events) => {
-        if (n === latest.current) setRead({ key, events })
+        if (n === latest.current) setRead({ key, events, todos: asked })
       })
       .catch((error: unknown) => {
         console.warn('[scope] could not read the suggestions', error)
@@ -174,14 +178,18 @@ export function useScope(
       })
   }, [journal.state, key])
   useEffect(() => load(), [load])
+  // A suggestion recorded, or turned down, while the page is open changes no To-do: read again on Ship's refresh too.
+  useRefresh(() => {
+    if (held.current.length > 0) load()
+  })
   const { project, isPerson, parentGone } = options
   const retry = useCallback(() => {
     if (journal.state === 'error') journal.retry()
     else load()
   }, [journal, load])
   const lists = useMemo(
-    () => (read && 'events' in read && project ? scopeLists(todos, read.events, { project, isPerson, parentGone }) : undefined),
-    [read, todos, project, isPerson, parentGone],
+    () => (read && 'events' in read && project ? scopeLists(read.todos, read.events, { project, isPerson, parentGone }) : undefined),
+    [read, project, isPerson, parentGone],
   )
   if (journal.state === 'error') return { state: 'error', retry }
   if (journal.state === 'loading' || !read) return { state: 'loading', retry }

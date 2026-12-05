@@ -125,4 +125,10 @@ describe('scopeLists', () => {
     expect(out.not.map((l) => l.todo.d)).toEqual(['refused'])
     expect(out.decide.flatMap((g) => g.lines.map((l) => l.todo.d))).toEqual(['agent-kept'])
   })
+
+  it('keeps a To-do an agent marked Resolved waiting: only a person’s Resolved takes it off the lists', () => {
+    const agentDone = todo('agent-done', 100, { status: 'resolved', statusBy: CLAUDE })
+    const out = lists([agentDone], [])
+    expect(out.decide.flatMap((g) => g.lines.map((l) => l.todo.d))).toEqual(['agent-done'])
+  })
 })

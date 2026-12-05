@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { IconSquareCheck } from '@tabler/icons-react'
-import { CollapsibleSection, ListSection, ListTable, ListTableRow, MetaText, SectionHeader, WithTooltip, type ListTableColumn } from '@estiva-app/ui'
+import { CollapsibleSection, Link, ListSection, ListTable, ListTableRow, MetaText, SectionHeader, WithTooltip, type ListTableColumn } from '@estiva-app/ui'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import type { TodoStanding } from '@/components/JournalEntryColumn'
@@ -19,7 +19,7 @@ import type { TodoPlace } from '@estiva-app/interop'
  */
 
 /** The issue a To-do came up in, when it is about one of this project's issues; none when it is about the project. */
-export type FoundIn = { ref: string; title: string } | undefined
+export type FoundIn = { ref: string; title: string; href?: string } | undefined
 
 export interface ScopeToDecideProps {
   read: ScopeRead & { retry: () => void }
@@ -183,7 +183,20 @@ export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle }: S
  */
 export function todoStanding(
   line: ScopeLine,
-  { project, projectTitle, foundIn, nameOf }: { project: string; projectTitle: (address: string) => string | undefined; foundIn: ScopeToDecideProps['foundIn']; nameOf: (pubkey: string) => string },
+  {
+    project,
+    projectTitle,
+    foundIn,
+    nameOf,
+    pending = false,
+  }: {
+    project: string
+    projectTitle: (address: string) => string | undefined
+    foundIn: ScopeToDecideProps['foundIn']
+    nameOf: (pubkey: string) => string
+    /** The suggestions are still being read: say nothing about them yet. */
+    pending?: boolean
+  },
 ): TodoStanding {
   const { todo, suggestion } = line
   const said = (s: ScopeSuggestion) => `${placeSentence(s.place, project, projectTitle)}${s.reason ? ` ${s.reason}` : ''}`
@@ -191,21 +204,36 @@ export function todoStanding(
   const body =
     line.place !== 'decide' ? (
       by && <span className="text-caption text-text-muted">{by}</span>
-    ) : (
+    ) : suggestion?.waiting ? (
       <span className="text-caption text-text-secondary">
-        {suggestion?.waiting ? (
-          <>
-            {nameOf(suggestion.by)} suggests: <span className="text-text-primary">{placeSentence(suggestion.place, project, projectTitle)}</span>
-            {suggestion.reason ? ` ${suggestion.reason}` : ''}
-          </>
-        ) : (
-          'Nobody has suggested where it goes yet.'
-        )}
+        {nameOf(suggestion.by)} suggests: <span className="text-text-primary">{placeSentence(suggestion.place, project, projectTitle)}</span>
+        {suggestion.reason ? ` ${suggestion.reason}` : ''}
       </span>
+    ) : pending ? undefined : (
+      // A declined or lapsed suggestion is not shown again (SCO-8's Decision), so this says none waits, not that none was made.
+      <span className="text-caption text-text-secondary">No suggestion waits on it.</span>
     )
   const found = foundIn(todo.about)
   const details = [
-    ...(found ? [{ label: 'Found in', value: `${found.ref}${found.title ? ` · ${found.title}` : ''}` }] : []),
+    // Found in links to the issue, with where it came up (the To-do's why) under it, as story 2 draws it.
+    ...(found || todo.why
+      ? [
+          {
+            label: 'Found in',
+            value: (
+              <span className="flex flex-col">
+                {found &&
+                  (found.href ? (
+                    <Link variant="underlined" {...linkTo(found.href)}>{`${found.ref}${found.title ? ` · ${found.title}` : ''}`}</Link>
+                  ) : (
+                    `${found.ref}${found.title ? ` · ${found.title}` : ''}`
+                  ))}
+                {todo.why && <span className="text-text-muted">{todo.why}</span>}
+              </span>
+            ),
+          },
+        ]
+      : []),
     // Answered: what was suggested stays on record (record a-suggestion-is-a-signed-statement…).
     ...(line.place !== 'decide' && suggestion ? [{ label: `${nameOf(suggestion.by)} suggested`, value: said(suggestion) }] : []),
   ]

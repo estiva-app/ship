@@ -112,9 +112,19 @@ describe('an opened To-do', () => {
     expect(document.body.textContent).toContain('Claude suggests: Make it an issue in this project. Because of a')
   })
 
-  it('says nobody has suggested where it goes when none waits', () => {
+  it('says no suggestion waits on it when none waits, and says nothing while the suggestions are still read', () => {
     render(<>{todoStanding(LISTS.decide[2]!.lines[0]!, opts).body}</>)
-    expect(screen.getByText('Nobody has suggested where it goes yet.')).toBeTruthy()
+    expect(screen.getByText('No suggestion waits on it.')).toBeTruthy()
+    expect(todoStanding(LISTS.decide[2]!.lines[0]!, { ...opts, pending: true }).body).toBeUndefined()
+  })
+
+  it('links Found in to the issue, with where it came up under it', () => {
+    const line = { todo: todo('f', 'Found while reviewing', { why: 'Review of ship#511' }), place: 'decide' as const }
+    const found = () => ({ ref: 'SCO-4', title: 'A To-do kept for Later', href: '/issue/sco-4' })
+    const { details } = todoStanding(line, { ...opts, foundIn: found })
+    render(<>{details?.find((d) => d.label === 'Found in')?.value}</>)
+    expect(screen.getByRole('link', { name: 'SCO-4 · A To-do kept for Later' }).getAttribute('href')).toBe('/issue/sco-4')
+    expect(screen.getByText('Review of ship#511')).toBeTruthy()
   })
 
   it('says who kept it for Later', () => {

@@ -12,7 +12,7 @@ import { useHistoryFold } from '@/api/useFileChanges'
 import { Select } from '@/components/ui/Select'
 import { AcceptReject, statusLine } from '@/components/JournalList'
 import { JournalWordChip } from '@/components/JournalWordChip'
-import { linkTo, navigateTo } from '@/router'
+import { linkTo } from '@/router'
 import type { WorkspaceState } from '@/api'
 import { loadQuery } from '@/api/foreign'
 import type { DirectoryView } from '@/api/useDirectory'
@@ -367,7 +367,7 @@ export function TodoNotPlaced({
             <span className="text-caption text-text-secondary">It waits in that project’s Scope to decide, so it is answered there.</span>
           </JournalNotice>
           <span className="flex">
-            <Button size="small" variant="outlined" onClick={() => navigateTo(elsewhere.project!.href)}>
+            <Button size="small" variant="outlined" {...linkTo(elsewhere.project.href)}>
               Open it in {elsewhere.project.title}
             </Button>
           </span>
@@ -447,7 +447,7 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
           <Divider />
         </section>
       )}
-      {(entry.why || setBy || replaces.length > 0 || !!todo?.details?.length) && (
+      {((entry.why && !todo) || setBy || replaces.length > 0 || !!todo?.details?.length) && (
         <section className="flex flex-col gap-2" aria-label="Details">
           {/* The heading's own 8px outdented, so its word stands on the text's edge (the prototype's sections). */}
           <SectionHeader title="Details" hover="none" className="-mx-2" />
@@ -456,7 +456,8 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
               <span className="min-w-0 text-caption text-text-secondary">{value}</span>
             </Property>
           ))}
-          {entry.why && (
+          {/* A To-do's why says where it came up, drawn under Found in (SCO-5). */}
+          {entry.why && !todo && (
             <Property label="Why" className="items-start">
               <span className="min-w-0 text-caption text-text-secondary">{entry.why}</span>
             </Property>
