@@ -68,6 +68,27 @@ describe('an opened entry’s byline', () => {
   })
 })
 
+describe('an opened To-do’s Details (SCO-6)', () => {
+  it('names who kept it for Later in its notice only, never again under Details as a bare status word', () => {
+    const kept: JournalEntry = { ...decision(ANA), word: 'todo', status: 'open', statusBy: RAVI, statusAt: Math.floor(Date.now() / 1000) - 60 }
+    render(
+      <JournalEntryPanel
+        entry={kept}
+        nameOf={nameOf}
+        text={null}
+        history={{ open: false, onOpenChange: () => undefined, pending: false, entries: [] }}
+        commentCount={0}
+        conversation={({ lead }) => <div>{lead}</div>}
+        onClose={() => undefined}
+        todo={{ place: 'later', body: <span>By Ravi Mehta</span>, details: [{ label: 'Found in', value: 'THE-31' }] }}
+      />,
+    )
+    const details = screen.getByRole('region', { name: 'Details' })
+    expect(details.textContent).toContain('Found in')
+    expect(details.textContent).not.toMatch(/open|Ravi Mehta/)
+  })
+})
+
 describe('an opened entry’s comments', () => {
   it('say "No comments yet." under its Comments when there are none', () => {
     render(
