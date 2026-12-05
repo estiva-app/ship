@@ -1,10 +1,13 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { buildDecline, buildSuggestion, suggestionOf, todoAnswer, type TodoPlace } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 
 vi.mock('./store', () => ({ relay: { queryAll: vi.fn() } }))
 
-import { cannotTakeIn, scopeLists } from './useScope'
+import { renderHook, waitFor } from '@testing-library/react'
+import { relay } from './store'
+import { cannotTakeIn, scopeLists, useScope } from './useScope'
 import type { JournalEntry } from './useJournal'
 
 /*
@@ -56,6 +59,23 @@ const decline = (s: SignedEvent, by: string, at: number): SignedEvent => signed(
 
 const lists = (todos: JournalEntry[], events: SignedEvent[]) => scopeLists(todos, events, { project: PROJECT, isPerson, parentGone })
 const headings = (todos: JournalEntry[], events: SignedEvent[]) => lists(todos, events).decide.map((g) => [g.id, g.lines.map((l) => l.todo.d)])
+
+describe('useScope after an answer (SCO-6)', () => {
+  it('moves the answered line as soon as the Journal reads it back, before the suggestions are read again', async () => {
+    const queryAll = vi.mocked(relay.queryAll)
+    queryAll.mockResolvedValueOnce([])
+    const waitingOne = todo('a', 1)
+    const journal = (todos: JournalEntry[]) => ({ state: 'ready' as const, entries: [], todos, retry: () => undefined })
+    const opts = { project: PROJECT, isPerson, parentGone }
+    const { result, rerender } = renderHook(({ j }) => useScope(j, opts), { initialProps: { j: journal([waitingOne]) } })
+    await waitFor(() => expect(result.current.state).toBe('ready'))
+    // The next suggestions read never answers: only the Journal's read says the line was kept.
+    queryAll.mockReturnValue(new Promise(() => undefined))
+    rerender({ j: journal([{ ...waitingOne, status: 'open', statusBy: MIKY, statusAt: 2, heads: new Map([['status', 'change-1']]) }]) })
+    const read = result.current
+    expect(read.state === 'ready' && [read.lists.decide.length, read.lists.later.map((l) => l.todo.d)]).toEqual([0, ['a']])
+  })
+})
 
 describe('scopeLists', () => {
   it('groups waiting To-dos by the move suggested, in the story’s order, newest first in each group', () => {

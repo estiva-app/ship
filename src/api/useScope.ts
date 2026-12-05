@@ -206,10 +206,17 @@ export function useScope(
   })
   const { project, isPerson, parentGone } = options
   const retry = load
-  const lists = useMemo(
-    () => (read && 'events' in read && project ? scopeLists(read.todos, read.events, { project, isPerson, parentGone }) : undefined),
-    [read, project, isPerson, parentGone],
-  )
+  // Placed by the Journal's To-dos now, among those the last read covered: an answer moves its line as soon as the
+  // Journal reads it back, not after the suggestions are read again (SCO-6), while a new To-do still waits for its own.
+  const lists = useMemo(() => {
+    if (!read || !('events' in read) || !project) return undefined
+    const covered = new Set(read.todos.map((t) => t.d))
+    return scopeLists(
+      todos.filter((t) => covered.has(t.d)),
+      read.events,
+      { project, isPerson, parentGone },
+    )
+  }, [read, todos, project, isPerson, parentGone])
   // Until the Journal is read, whether the project has To-dos at all is unknown, and most have none: nothing is drawn,
   // neither a loading list nor, when that read failed, an error (the Journal tab says so, with its Try again). The error
   // here is for the suggestions, once there are To-dos to place.

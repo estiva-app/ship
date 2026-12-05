@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { IconCircleX, IconClock, IconHourglass, IconLink, IconReplace, IconX } from '@tabler/icons-react'
+import { IconCircleCheck, IconCircleX, IconClock, IconHourglass, IconLink, IconReplace, IconX } from '@tabler/icons-react'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
@@ -45,16 +45,26 @@ function deciderOptions(entry: JournalEntry, people: readonly WorkspacePerson[],
   return options
 }
 
-/** A notice at the top of an opened entry, the story's HighlightNotice: what waits on you, or what replaced it. */
-function JournalNotice({ icon, title, children, action }: { icon: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
-  return (
-    <Card fill="inset" className="flex items-start gap-3 p-3">
+/**
+ * A notice at the top of an opened entry, the story's HighlightNotice: what waits on you, or what replaced it. One
+ * `action` sits beside it; several `actions` (a To-do's answers, SCO-6) go under it, since three do not fit a 384px line.
+ */
+function JournalNotice({ icon, title, children, action, actions }: { icon: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode; actions?: ReactNode }) {
+  const head = (
+    <>
       <span className="mt-0.5 flex shrink-0 text-text-muted">{icon}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-body-2-strong text-text-primary">{title}</span>
         {children}
       </span>
       {action && <span className="-my-0.5 flex shrink-0 items-center">{action}</span>}
+    </>
+  )
+  if (!actions) return <Card fill="inset" className="flex items-start gap-3 p-3">{head}</Card>
+  return (
+    <Card fill="inset" className="flex flex-col gap-3 p-3">
+      <span className="flex items-start gap-3">{head}</span>
+      <span className="flex flex-wrap items-center gap-2 pl-7">{actions}</span>
     </Card>
   )
 }
@@ -321,9 +331,11 @@ export interface JournalEntryPanelProps {
 
 /** A To-do's place in Scope to decide, as its opened column says it (the approved story's panel). */
 export interface TodoStanding {
-  place: 'decide' | 'later' | 'not'
+  place: 'decide' | 'later' | 'not' | 'done'
   /** Under the notice's title: the suggestion while it waits, who answered it once answered. */
   body?: ReactNode
+  /** Under the notice: the answers you may give from here (SCO-6); absent where you may not. */
+  actions?: ReactNode
   details?: { label: string; value: ReactNode }[]
 }
 
@@ -331,6 +343,7 @@ const TODO_NOTICE: Record<TodoStanding['place'], { icon: ReactNode; title: strin
   decide: { icon: <IconHourglass size={16} stroke={1.5} />, title: 'Waiting for your answer' },
   later: { icon: <IconClock size={16} stroke={1.5} />, title: 'Kept for Later' },
   not: { icon: <IconCircleX size={16} stroke={1.5} />, title: 'Not doing' },
+  done: { icon: <IconCircleCheck size={16} stroke={1.5} />, title: 'Done' },
 }
 
 /**
@@ -433,7 +446,7 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
       {todo && (
         <section className="flex flex-col gap-6" aria-label="Notice">
           <Divider />
-          <JournalNotice icon={TODO_NOTICE[todo.place].icon} title={TODO_NOTICE[todo.place].title}>
+          <JournalNotice icon={TODO_NOTICE[todo.place].icon} title={TODO_NOTICE[todo.place].title} {...(todo.actions ? { actions: todo.actions } : {})}>
             {todo.body}
           </JournalNotice>
           <Divider />
@@ -543,7 +556,7 @@ export function JournalEntryColumn({
   const text = useEntryText(entry)
   // Its History, folded and read only while open, as an issue's (THE-26: a corrected decider shows who corrected it).
   const historyFold = useHistoryFold(entry.address)
-  const history = historyFold.changes ? journalHistory(historyFold.changes, directory.nameOf, directory.personOf) : []
+  const history = historyFold.changes ? journalHistory(historyFold.changes, directory.nameOf, directory.personOf, entry.word) : []
   // A change read back (yours or anyone's) re-reads an open History, so the line it adds shows without folding it.
   const { again } = historyFold
   const standing = `${entry.status}|${entry.decider ?? ''}|${entry.word ?? ''}|${entry.title}`

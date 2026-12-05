@@ -3,7 +3,7 @@
  * checked on the signed events that reach the relay, and read back the way the Journal reads them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { filesOf } from '@estiva-app/interop'
+import { buildDecline, buildSuggestion, filesOf, suggestionOf, suggestionsFor, todoAnswer, type TodoPlace } from '@estiva-app/interop'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 
 const ME = 'a'.repeat(64)
@@ -52,7 +52,7 @@ vi.mock('./store', () => ({
 vi.mock('./foreign', () => ({ loadQuery: () => query }))
 
 const { setJournalDecider, setJournalStatus, writeJournalEntry } = await import('./journalWrites')
-const { entryOf } = await import('./useJournal')
+const { entryOf, todoOf } = await import('./useJournal')
 
 /** Claude's own call about an issue, filed in the issue's team, as the agent records it: Proposed, nobody's status yet. */
 function claudesCall(d = D): SignedEvent[] {
@@ -86,6 +86,80 @@ describe('answering an entry that waits', () => {
     await setJournalStatus(entryFor(), 'accepted')
     expect(mine()[0].tags).toContainEqual(['stage', 'status', 'accepted'])
     expect(readBack()).toMatchObject({ status: 'accepted', statusBy: ME })
+  })
+})
+
+describe('answering a To-do (SCO-6)', () => {
+  /** Claude's suggestion that this To-do be kept, or turned down, as the agent records it: based on no status change yet. */
+  const suggestion = (place: TodoPlace): SignedEvent => {
+    const built = buildSuggestion({
+      pubkey: CLAUDE,
+      file: { address: `30852:${CLAUDE}:${D}`, id: D, type: 'osnova.highlight', team: ISSUE_TEAM },
+      answer: todoAnswer(place, { statusHead: '', formHead: '' }),
+      reason: 'nobody needs it yet',
+      createdAtMs: 1_795_970_002_000,
+    })
+    if (typeof built === 'string') throw new Error(built)
+    return { ...built, id: (++n).toString(16).padStart(64, '0'), sig: '0'.repeat(128) } as SignedEvent
+  }
+  // Claude's call, worded a To-do, as the agent parks one.
+  beforeEach(() => {
+    relayEvents[0] = { ...relayEvents[0]!, tags: relayEvents[0]!.tags.map((t) => (t[0] === 'set' && t[1] === 'word' ? ['set', 'word', 'todo'] : t)) }
+  })
+  /** What the suggestion reads as now, read as Scope to decide reads it, to a reader for whom only this session's signer answers. */
+  const todoBack = () => todoOf(filesOf(relayEvents).find((f) => f.address.endsWith(D))!, new Set([ISSUE, PROJECT]))!
+  const stateOf = (s: SignedEvent) => {
+    const entry = todoBack()
+    const [read] = suggestionsFor({ id: D, team: ISSUE_TEAM }, { events: relayEvents, heads: entry.heads ?? new Map(), ...(entry.first ? { first: entry.first } : {}), mayAnswer: (k) => k === ME })
+    expect(read?.suggestion.id).toBe(s.id)
+    return read!.state.state
+  }
+
+  it('kept for Later and marked Done are written at their stages, accepted and done', async () => {
+    await setJournalStatus(entryFor(), 'open')
+    await setJournalStatus(entryFor(), 'resolved')
+    expect(mine().map((e) => [tag(e, 'value'), e.tags.find((t) => t[0] === 'stage')?.[2]])).toEqual([
+      ['open', 'accepted'],
+      ['resolved', 'done'],
+    ])
+    expect(todoBack()).toMatchObject({ status: 'resolved', statusBy: ME })
+  })
+
+  it('keeping a To-do Claude suggested keeping names that suggestion, so it reads accepted, not lapsed', async () => {
+    const keep = suggestion({ to: 'keep' })
+    relayEvents.push(keep)
+    expect(stateOf(keep)).toBe('waiting')
+    await setJournalStatus(entryFor(), 'open', '', { suggestion: keep.id, marker: 'accepts' })
+    expect(stateOf(keep)).toBe('accepted')
+    expect(todoBack()).toMatchObject({ status: 'open', statusBy: ME })
+  })
+
+  it('another answer than the one suggested names it as passed over, so the no is signed and kept', async () => {
+    const keep = suggestion({ to: 'keep' })
+    relayEvents.push(keep)
+    await setJournalStatus(entryFor(), 'rejected', '', { suggestion: keep.id, marker: 'declines' })
+    expect(stateOf(keep)).toBe('declined')
+    expect(todoBack()).toMatchObject({ status: 'rejected', statusBy: ME })
+  })
+
+  it('never accepts a suggestion someone turned down since the screen was read: the answer names nothing', async () => {
+    const keep = suggestion({ to: 'keep' })
+    // Turned down in another tab, signed by the same person, after this screen was read.
+    const no = buildDecline({ pubkey: ME, suggestion: suggestionOf(keep)!, createdAtMs: 1_795_970_003_000 })
+    relayEvents.push(keep, { ...no, id: (++n).toString(16).padStart(64, '0'), sig: '0'.repeat(128) } as SignedEvent)
+    await setJournalStatus(entryFor(), 'open', '', { suggestion: keep.id, marker: 'accepts' })
+    const [change] = mine().filter((e) => e.kind === 1851)
+    expect(tag(change!, 'value')).toBe('open')
+    expect(change!.tags.some((t) => t.includes(keep.id))).toBe(false)
+    expect(stateOf(keep)).toBe('declined')
+  })
+
+  it('a different answer than the one suggested names nothing, and the suggestion lapses', async () => {
+    const keep = suggestion({ to: 'keep' })
+    relayEvents.push(keep)
+    await setJournalStatus(entryFor(), 'rejected')
+    expect(mine()[0]!.tags.some((t) => t.includes(keep.id))).toBe(false)
+    expect(stateOf(keep)).toBe('lapsed')
   })
 })
 

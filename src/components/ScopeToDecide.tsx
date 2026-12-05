@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { IconSquareCheck } from '@tabler/icons-react'
-import { CollapsibleSection, Link, ListSection, ListTable, ListTableRow, MetaText, SectionHeader, WithTooltip, type ListTableColumn } from '@estiva-app/ui'
+import { IconDotsVertical, IconSquareCheck } from '@tabler/icons-react'
+import { Button, CollapsibleSection, IconButton, Link, ListSection, ListTable, ListTableRow, Menu, MenuItem, MenuSeparator, MetaText, SectionHeader, WithTooltip, type ListTableColumn } from '@estiva-app/ui'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import type { TodoStanding } from '@/components/JournalEntryColumn'
@@ -15,7 +15,8 @@ import type { TodoPlace } from '@estiva-app/interop'
  * then Later and Not doing, folded with their counts. Nothing at all while the project has no To-dos. A line opens
  * beside the list, as a Journal entry does.
  *
- * This draws and reads: Accept, Accept all and the other answers come with the issues after it.
+ * Later, Not doing, Done and Put back are answered here (SCO-6); Accept, Accept all and Make it an issue come with the
+ * issues after it.
  */
 
 /** The issue a To-do came up in, when it is about one of this project's issues; none when it is about the project. */
@@ -31,6 +32,32 @@ export interface ScopeToDecideProps {
   foundIn: (about: string) => FoundIn
   /** A project's title by its address, for "Add to <project>"; undefined when this reader does not hold it. */
   projectTitle: (address: string) => string | undefined
+  /** The answers you may give (SCO-6); absent where nobody may write. */
+  answers?: TodoAnswers
+}
+
+/** A person's answer to a To-do from Ship (SCO-6): keep it for Later, mark it Not doing or Done, or put it back. */
+export type TodoMove = 'later' | 'not' | 'done' | 'back'
+
+/** What a person may do to the To-dos here; absent where nobody may write (a deleted or archived project). */
+export interface TodoAnswers {
+  answer: (line: ScopeLine, move: TodoMove) => void
+  /** A move is out for this To-do (by its address): its buttons wait until the read that shows it. */
+  busy: (address: string) => boolean
+}
+
+/**
+ * The status a move writes (record a-to-do-stays-a-simple-to-do…: Later is Open, Not doing Rejected, Done Resolved, put
+ * back Proposed), and how it answers the suggestion waiting on the To-do: the very move it proposes accepts it (keeping
+ * one Claude suggested keeping is that suggestion's yes), and any other answer names it as passed over, so the no is
+ * signed and kept rather than read as unseen (record a-suggestion-is-a-signed-statement…).
+ */
+export function moveOf(line: ScopeLine, move: TodoMove): { status: string; answers?: { suggestion: string; marker: 'accepts' | 'declines' } } {
+  const status = { later: 'open', not: 'rejected', done: 'resolved', back: 'proposed' }[move]
+  const waiting = line.place === 'decide' && line.suggestion?.waiting ? line.suggestion : undefined
+  if (!waiting) return { status }
+  const same = (move === 'later' && waiting.place.to === 'keep') || (move === 'not' && waiting.place.to === 'turn-down')
+  return { status, answers: { suggestion: waiting.id, marker: same ? 'accepts' : 'declines' } }
 }
 
 /** A suggestion in words, for the opened line (the story's panel): what it would do, as a sentence. */
@@ -84,8 +111,30 @@ function FoundCell({ line, foundIn }: { line: ScopeLine; foundIn: ScopeToDecideP
   )
 }
 
+/**
+ * An answered line's ⋮ (the story's LineMenu, stories 3 and 4): Done for a kept one, and Put back, for a person who
+ * already knows. Making it an issue joins it with the issues after this one.
+ */
+function LineMenu({ line, answers }: { line: ScopeLine; answers: TodoAnswers }) {
+  const title = line.todo.title || 'Untitled To-do'
+  return (
+    <Menu
+      align="right"
+      trigger={
+        <IconButton variant="muted" tooltip="Answer" aria-label={`Answer “${title}”`} disabled={answers.busy(line.todo.address)}>
+          <IconDotsVertical size={16} stroke={1.5} />
+        </IconButton>
+      }
+    >
+      {line.place === 'later' && <MenuItem label="Done" onClick={() => answers.answer(line, 'done')} />}
+      {line.place === 'later' && <MenuSeparator />}
+      <MenuItem label="Put back" description="To Scope to decide" onClick={() => answers.answer(line, 'back')} />
+    </Menu>
+  )
+}
+
 /** One To-do as a list row: its title, Claude's reason under it while it waits, where it came up, and when. */
-function TodoRow({ line, href, foundIn }: { line: ScopeLine; href: string; foundIn: ScopeToDecideProps['foundIn'] }) {
+function TodoRow({ line, href, foundIn, answers }: { line: ScopeLine; href: string; foundIn: ScopeToDecideProps['foundIn']; answers?: TodoAnswers }) {
   const reason: ScopeSuggestion | undefined = line.place === 'decide' && line.suggestion?.waiting ? line.suggestion : undefined
   return (
     <ListTableRow
@@ -100,16 +149,33 @@ function TodoRow({ line, href, foundIn }: { line: ScopeLine; href: string; found
           {agoOrDate(line.todo.createdAt)}
         </MetaText>,
       ]}
+      // Answered: its ⋮. A waiting line's end is Accept, which comes with the issues after this one.
+      {...(answers && line.place !== 'decide' ? { end: <LineMenu line={line} answers={answers} /> } : {})}
       data-todo={line.todo.d}
     />
   )
 }
 
-function Rows({ label, lines, headings, hrefOf, foundIn }: { label: string; lines: ScopeLine[]; headings: boolean; hrefOf: ScopeToDecideProps['hrefOf']; foundIn: ScopeToDecideProps['foundIn'] }) {
+function Rows({
+  label,
+  lines,
+  headings,
+  hrefOf,
+  foundIn,
+  answers,
+}: {
+  label: string
+  lines: ScopeLine[]
+  headings: boolean
+  hrefOf: ScopeToDecideProps['hrefOf']
+  foundIn: ScopeToDecideProps['foundIn']
+  /** Given for Later and Not doing: each row ends in its ⋮. */
+  answers?: TodoAnswers
+}) {
   return (
-    <ListTable aria-label={label} nameLabel="To-do" columns={COLUMNS} headings={headings}>
+    <ListTable aria-label={label} nameLabel="To-do" columns={COLUMNS} headings={headings} {...(answers ? { end: true } : {})}>
       {lines.map((line) => (
-        <TodoRow key={line.todo.address} line={line} href={hrefOf(line.todo.d)} foundIn={foundIn} />
+        <TodoRow key={line.todo.address} line={line} href={hrefOf(line.todo.d)} foundIn={foundIn} {...(answers ? { answers } : {})} />
       ))}
     </ListTable>
   )
@@ -120,7 +186,7 @@ function Section({ children }: { children: ReactNode }) {
 }
 
 /** A project's To-dos under its issues: Scope to decide grouped by Claude's suggestion, then Later and Not doing folded. */
-export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle }: ScopeToDecideProps) {
+export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle, answers }: ScopeToDecideProps) {
   if (read.state === 'idle') return null
   if (read.state === 'loading')
     return (
@@ -165,12 +231,12 @@ export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle }: S
       </ListSection>
       {later.length > 0 && (
         <CollapsibleSection title="Later" count={later.length} defaultOpen={false} storageKey="ship-scope-later" {...holds(later)}>
-          <Rows label="Later" lines={later} headings={false} hrefOf={hrefOf} foundIn={foundIn} />
+          <Rows label="Later" lines={later} headings={false} hrefOf={hrefOf} foundIn={foundIn} {...(answers ? { answers } : {})} />
         </CollapsibleSection>
       )}
       {not.length > 0 && (
         <CollapsibleSection title="Not doing" count={not.length} defaultOpen={false} storageKey="ship-scope-not" {...holds(not)}>
-          <Rows label="Not doing" lines={not} headings={false} hrefOf={hrefOf} foundIn={foundIn} />
+          <Rows label="Not doing" lines={not} headings={false} hrefOf={hrefOf} foundIn={foundIn} {...(answers ? { answers } : {})} />
         </CollapsibleSection>
       )}
     </div>
@@ -180,7 +246,7 @@ export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle }: S
 /**
  * Where an opened To-do stands, for its column (the story's "A line opened", "Later", "Not doing"): waiting with the
  * suggestion and its reason, or kept or turned down by whom and when; its Details say where it was found and, once
- * answered, what was suggested. No answers here yet: they come with the issues after this one.
+ * answered, what was suggested; and, given `answers`, the buttons under its notice (SCO-6).
  */
 export function todoStanding(
   line: ScopeLine,
@@ -190,6 +256,7 @@ export function todoStanding(
     foundIn,
     nameOf,
     pending = false,
+    answers,
   }: {
     project: string
     projectTitle: (address: string) => string | undefined
@@ -197,15 +264,17 @@ export function todoStanding(
     nameOf: (pubkey: string) => string
     /** The suggestions are still being read: say nothing about them yet. */
     pending?: boolean
+    /** The answers you may give (SCO-6); absent where nobody may write. */
+    answers?: TodoAnswers
   },
 ): TodoStanding {
   const { todo, suggestion } = line
   const said = (s: ScopeSuggestion) => `${placeSentence(s.place, project, projectTitle)}${s.reason ? ` ${s.reason}` : ''}`
   const by = todo.statusBy && todo.statusAt ? `By ${nameOf(todo.statusBy)} · ${agoOrDate(todo.statusAt)}` : undefined
-  const body =
-    line.place !== 'decide' ? (
-      by && <span className="text-caption text-text-muted">{by}</span>
-    ) : suggestion?.waiting ? (
+  // Put back, it says who did, as every answer does (story 6). Only a change sets statusBy: a new To-do has none.
+  const putBack = line.place === 'decide' && todo.status === 'proposed' && by ? <span className="text-caption text-text-muted">{by.replace(/^By/, 'Put back by')}</span> : undefined
+  const waiting =
+    suggestion?.waiting ? (
       <span className="text-caption text-text-secondary">
         {nameOf(suggestion.by)} suggests: <span className="text-text-primary">{placeSentence(suggestion.place, project, projectTitle)}</span>
         {suggestion.reason ? ` ${suggestion.reason}` : ''}
@@ -214,6 +283,15 @@ export function todoStanding(
       // A declined or lapsed suggestion is not shown again (SCO-8's Decision), so this says none waits, not that none was made.
       <span className="text-caption text-text-secondary">No suggestion waits on it.</span>
     )
+  const body =
+    line.place !== 'decide' ? (
+      by && <span className="text-caption text-text-muted">{by}</span>
+    ) : waiting || putBack ? (
+      <>
+        {waiting}
+        {putBack}
+      </>
+    ) : undefined
   const found = foundIn(todo.about)
   const details = [
     // Found in links to the issue, with where it came up (the To-do's why) under it, as story 2 draws it.
@@ -238,5 +316,30 @@ export function todoStanding(
     // Answered: what was suggested stays on record (record a-suggestion-is-a-signed-statement…).
     ...(line.place !== 'decide' && suggestion ? [{ label: `${nameOf(suggestion.by)} suggested`, value: said(suggestion) }] : []),
   ]
-  return { place: line.place === 'later' || line.place === 'not' ? line.place : 'decide', body, ...(details.length ? { details } : {}) }
+  const actions = answers ? <TodoButtons line={line} answers={answers} /> : undefined
+  return { place: line.place, body, ...(actions ? { actions } : {}), ...(details.length ? { details } : {}) }
+}
+
+/**
+ * The answers under an opened To-do's notice (stories 2–5): Later and Not doing while it waits; Done and Put back once
+ * kept; Put back once turned down; Undo once done, which keeps it again. Accept and Make it an issue come with the
+ * issues after this one; until Accept does, Later and Not doing show whatever Claude suggested (SCO-6 kickoff).
+ */
+function TodoButtons({ line, answers }: { line: ScopeLine; answers: TodoAnswers }) {
+  const busy = answers.busy(line.todo.address)
+  const button = (move: TodoMove, label: string, variant: 'outlined' | 'muted') => (
+    <Button key={move} size="small" variant={variant} disabled={busy} onClick={() => answers.answer(line, move)}>
+      {label}
+    </Button>
+  )
+  switch (line.place) {
+    case 'decide':
+      return [button('later', 'Later', 'outlined'), button('not', 'Not doing', 'outlined')]
+    case 'later':
+      return [button('done', 'Done', 'outlined'), button('back', 'Put back', 'muted')]
+    case 'not':
+      return button('back', 'Put back', 'muted')
+    case 'done':
+      return button('later', 'Undo', 'muted')
+  }
 }
