@@ -1,5 +1,6 @@
 import { openFile, writeChange, writeChanges, type FieldWrite } from '@estiva-app/interop'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
+import { failureReason } from './failureReason'
 import { loadQuery } from './foreign'
 import { relay, signer } from './store'
 import { HIGHLIGHT_KIND, HIGHLIGHT_TYPE, type JournalEntry } from './useJournal'
@@ -86,7 +87,7 @@ export async function setJournalDecider(entry: Pick<JournalEntry, 'address' | 'd
     publish,
     query,
     current,
-  }).catch((error: unknown) => ({ ok: false as const, refused: String(error instanceof Error ? error.message : error) }))
+  }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
   return written.ok ? { ok: true } : { ok: false, reason: refusedOf(written as { ok: boolean; refused?: string }) }
 }
 
@@ -108,8 +109,8 @@ export async function setJournalStatus(entry: Pick<JournalEntry, 'address' | 'd'
   const only = fields[0]
   const written =
     fields.length === 1
-      ? await writeChange({ ...only, build: (input) => build({ ...input, field: only.field }), sign, publish, query, current }).catch((error: unknown) => ({ ok: false as const, refused: String(error instanceof Error ? error.message : error) }))
-      : await writeChanges({ fields, build, sign, publish, query, current }).catch((error: unknown) => ({ ok: false as const, refused: String(error instanceof Error ? error.message : error) }))
+      ? await writeChange({ ...only, build: (input) => build({ ...input, field: only.field }), sign, publish, query, current }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
+      : await writeChanges({ fields, build, sign, publish, query, current }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
   return written.ok ? { ok: true } : { ok: false, reason: refusedOf(written as { ok: boolean; refused?: string }) }
 }
 
@@ -141,7 +142,7 @@ export async function writeJournalEntry(args: { word: 'update' | 'decision'; tit
   }
   if (args.text.trim()) {
     const text = await writeChange({ field: 'description', value: args.text, prev: root.id, build: (input) => changeOf(file, { ...input, field: 'description' }), sign, publish, query, current: none }).catch(
-      (error: unknown) => ({ ok: false as const, refused: String(error instanceof Error ? error.message : error) }),
+      (error: unknown) => ({ ok: false as const, refused: failureReason(error) }),
     )
     if (!text.ok) return undo(refusedOf(text as { ok: boolean; refused?: string }))
   }
@@ -153,7 +154,7 @@ export async function writeJournalEntry(args: { word: 'update' | 'decision'; tit
   const more = (input: FieldWrite) => (input.field === 'about' ? [['o', input.value]] : input.field === 'decider' ? [['p', input.value]] : extraOf(input.field, input.value))
   const rest = await writeChanges({ fields, build: (input) => changeOf(file, input, more(input)), sign, publish, query, current: none }).catch((error: unknown) => ({
     ok: false as const,
-    refused: String(error instanceof Error ? error.message : error),
+    refused: failureReason(error),
   }))
   return rest.ok ? { ok: true } : undo(refusedOf(rest as { ok: boolean; refused?: string }))
 }

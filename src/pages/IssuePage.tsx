@@ -80,7 +80,10 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
       if (!issue) return
       const note =
         field === 'status' ? `Status → ${value}` : field === 'assignee' ? (value ? 'Assign' : 'Unassign') : `Move to ${state.projects.find((p) => p.addr === value)?.title ?? 'No project'}`
-      void act(note, () => setIssueField(issue, field as 'status' | 'assignee' | 'project', value, note, undefined), say, () => refresh([issue.folder]))
+      // A failure names the field in the person's words, not the stored value (EST-7).
+      const notSaved = (reason: string) =>
+        `${field === 'status' ? 'Status' : field === 'assignee' ? 'Assignee' : 'Project'} not saved: ${reason}`
+      void act(note, () => setIssueField(issue, field as 'status' | 'assignee' | 'project', value, note, undefined), say, () => refresh([issue.folder]), notSaved)
     },
     () => {
       if (!issue) return undefined

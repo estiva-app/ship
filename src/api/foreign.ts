@@ -17,6 +17,7 @@
 import { changeTypeOf, pointerToAddress, referenceToPointer, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
 import type { CreatableKindRead, LauncherApplied, LauncherApply } from '@estiva-app/launcher'
 import type { AddressPointer } from '@estiva-app/protocol'
+import { failureReason } from './failureReason'
 import {
   buildActionEvents,
   createFile,
@@ -475,7 +476,7 @@ export async function applyCardAction(args: { reference: string; actionId: strin
     },
     query,
     current: async (asked) => (await openFile(query, at, { text: false }))?.fields[asked]?.event,
-  }).catch((error: unknown) => ({ ok: false as const, refused: error instanceof Error ? error.message : String(error) }))
+  }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
   if (written.ok) return { ok: true }
   return { ok: false, reason: 'refused' in written ? written.refused : 'Someone changed this at the same time. Try again.' }
 }
@@ -1017,7 +1018,7 @@ export async function applyCreation(args: LauncherApply): Promise<LauncherApplie
     // A throw after the record went out (signing the text, say) still made the file: never "not created", or a second
     // Create makes a second one.
     created: rootOut,
-    refused: error instanceof Error ? error.message : String(error),
+    refused: failureReason(error),
   }))
   if (!made.ok && !made.created) return refuse(made.refused)
   const created = `${kind}:${pubkey}:${newId}`
@@ -1026,7 +1027,7 @@ export async function applyCreation(args: LauncherApply): Promise<LauncherApplie
     const followed = await signer
       .sign(command)
       .then((signed) => relay.publish(signed))
-      .catch((error: unknown) => ({ ok: false, reason: error instanceof Error ? error.message : String(error) }))
+      .catch((error: unknown) => ({ ok: false, reason: failureReason(error) }))
     if (!followed.ok) return { ok: true, created, ...(made.ok ? {} : { textNotSaved: true }), incomplete: followed.reason ?? 'The team did not list it.' }
   }
   return made.ok ? { ok: true, created } : { ok: true, created, textNotSaved: true }

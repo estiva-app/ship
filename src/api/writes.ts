@@ -4,17 +4,8 @@ import { MAX_MENTIONED_PEOPLE, boxLinksOf, embedsToEdit, embedsToSend, namedBefo
 import { linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
 import type { FileText } from '@estiva-app/conversation'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
-import { SignerNoAnswer } from '@estiva-app/identity'
-
-/**
- * What a failed write says. Estiva ID not answering (EST-7) reads as plain
- * words, never the error's own text, which can carry an HTTP status.
- */
-export function failureReason(error: unknown): string {
-  if (error instanceof SignerNoAnswer) return 'Estiva ID did not answer. Try again.'
-  if (error instanceof Error) return error.message
-  return String(error)
-}
+import { failureReason } from './failureReason'
+export { failureReason }
 import { readState } from '../nostr/read'
 import { type Conversation } from '../nostr/conversations'
 import { type Issue, type Project } from '../nostr/files'
