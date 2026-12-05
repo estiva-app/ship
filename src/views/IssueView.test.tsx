@@ -288,16 +288,20 @@ describe('the summary on an issue’s and a project’s page (SUM-4)', () => {
 
   it('writes a change straight back to the old summary, before the page has caught up with the first save', async () => {
     // The page's summary stays SUMMARY: the store has not refreshed after the first save.
-    const onSummarize = vi.fn().mockResolvedValue(true)
+    let answer: (ok: true) => void = () => {}
+    const onSummarize = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<true>((r) => (answer = r)))
+      .mockResolvedValue(true)
     await writer({ summary: SUMMARY, onSummarize })
     await rewrite(box(), 'A first try.')
     await press(box(), 'Enter')
     await waitFor(() => expect(onSummarize).toHaveBeenCalledWith('A first try.'))
-    // The first save settles before the next is typed, as it does for a person: the box counts it saved only once its
-    // answer is in, and a change typed before that is measured against the older text (it failed under load).
-    await act(async () => {
-      await onSummarize.mock.results.at(-1)?.value
-    })
+    // A person's order, held rather than left to timing: Enter takes the caret into the description on the next
+    // frame, long before the relay answers, and only then does the first save settle. Left to timing, that frame
+    // sometimes came after the answer, and the box then took the page's older summary as newer (CI, 5 Dec).
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Description' })))
+    await act(async () => answer(true))
     await rewrite(box(), SUMMARY)
     await press(box(), 'Enter')
     await waitFor(() => expect(onSummarize).toHaveBeenLastCalledWith(SUMMARY))
