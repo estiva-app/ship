@@ -484,7 +484,7 @@ function useCanonicalPath(route: Route) {
  * Back should not bounce off a route that immediately redirects again.
  */
 function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceState | null) {
-  const [pendingEntry, setPendingEntry] = useState<{ about: string; d: string }>()
+  const [pendingEntry, setPendingEntry] = useState<{ about: string; d: string; todo?: true }>()
   /* Bumped to ask a busy relay again. Tied to the link it is for, so another
      link starts at 0 without a reset that would run the read twice. */
   const [attempt, setAttempt] = useState<{ naddr: string; n: number } | null>(null)
@@ -518,7 +518,7 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
           return replace(HOME)
         }
         // A Journal entry opens beside its project's Journal (THE-28): which project, once the workspace has it.
-        if (found.kind === 'entry') return setPendingEntry({ about: found.about, d })
+        if (found.kind === 'entry') return setPendingEntry({ about: found.about, d, ...(found.todo ? { todo: true as const } : {}) })
         replace(found.kind === 'project' ? { name: 'project', d, view: 'table' } : { name: 'issue', d })
       })
       .catch((reason: unknown) => {
@@ -550,14 +550,15 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
   }, [naddr, say, clear, n])
   useEffect(() => {
     if (!pendingEntry || !state) return
-    const { about, d } = pendingEntry
+    const { about, d, todo } = pendingEntry
     const projectAddr = state.issues.find((issue) => issue.id === about)?.projectAddr
     const project = state.projects.find((p) => p.id === about) ?? state.projects.find((p) => p.addr === projectAddr)
     if (!project) {
       say('Could not find the project that entry is about — you may not have access to its team.', 'error', 'not-resolved')
       replace(HOME)
     } else {
-      replace({ name: 'project', d: project.id, view: 'table', tab: 'journal', entry: d })
+      // A To-do beside its project's Issues tab, in Scope to decide (SCO-5); a Journal entry beside the Journal.
+      replace({ name: 'project', d: project.id, view: 'table', tab: todo ? 'issues' : 'journal', entry: d })
     }
     dispatchEvent(new HashChangeEvent('hashchange'))
   }, [pendingEntry, state, say])
