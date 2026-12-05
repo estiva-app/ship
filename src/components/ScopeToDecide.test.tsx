@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JournalEntry } from '@/api/useJournal'
 import type { ScopeLine, ScopeLists } from '@/api/useScope'
-import { ScopeToDecide, todoStanding } from './ScopeToDecide'
+import { moveOf, ScopeToDecide, todoStanding } from './ScopeToDecide'
 
 const CLAUDE = 'c'.repeat(64)
 const MIKY = 'a'.repeat(64)
@@ -154,6 +154,18 @@ describe('an opened To-do', () => {
     expect(labels(done)).toEqual(['Undo'])
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(answers.answer).toHaveBeenCalledWith(done, 'later')
+  })
+
+  it('writes Later as Open, Not doing as Rejected, Done as Resolved and Put back as Proposed, accepting only the very move suggested', () => {
+    const keep = LISTS.decide[1]!.lines[0]!
+    const here = LISTS.decide[0]!.lines[0]!
+    expect(moveOf(keep, 'later')).toEqual({ status: 'open', accepts: 's-c' })
+    expect(moveOf(keep, 'not')).toEqual({ status: 'rejected' })
+    expect(moveOf(waiting(todo('t', 'Turn down'), { to: 'turn-down' }), 'not')).toEqual({ status: 'rejected', accepts: 's-t' })
+    expect(moveOf(here, 'later')).toEqual({ status: 'open' })
+    expect(moveOf({ ...keep, suggestion: { ...keep.suggestion!, waiting: false } }, 'later')).toEqual({ status: 'open' })
+    expect(moveOf(LISTS.later[0]!, 'done')).toEqual({ status: 'resolved' })
+    expect(moveOf(LISTS.later[0]!, 'back')).toEqual({ status: 'proposed' })
   })
 
   it('draws no answers for someone who may not give one, and holds them while one is out', () => {
