@@ -4,6 +4,17 @@ import { MAX_MENTIONED_PEOPLE, boxLinksOf, embedsToEdit, embedsToSend, namedBefo
 import { linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
 import type { FileText } from '@estiva-app/conversation'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
+import { SignerNoAnswer } from '@estiva-app/identity'
+
+/**
+ * What a failed write says. Estiva ID not answering (EST-7) reads as plain
+ * words, never the error's own text, which can carry an HTTP status.
+ */
+export function failureReason(error: unknown): string {
+  if (error instanceof SignerNoAnswer) return 'Estiva ID did not answer. Try again.'
+  if (error instanceof Error) return error.message
+  return String(error)
+}
 import { readState } from '../nostr/read'
 import { type Conversation } from '../nostr/conversations'
 import { type Issue, type Project } from '../nostr/files'
@@ -75,7 +86,7 @@ async function publish(action: () => Promise<PublishResult>): Promise<WriteResul
     const result = await action()
     return result.ok ? { ok: true } : refused(result.reason)
   } catch (error) {
-    return refused(error instanceof Error ? error.message : String(error))
+    return refused(failureReason(error))
   }
 }
 
@@ -197,7 +208,7 @@ export async function createProject(draft: { title: string; description: string;
     if (placed && !placed.ok) return { ok: true, addr, unlisted: placed.reason ?? 'no reason given' }
     return { ok: true, addr }
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) }
+    return { ok: false, reason: failureReason(error) }
   }
 }
 
@@ -269,7 +280,7 @@ async function writeInOrder(file: OrderedFile, field: string, value: string, not
     const base = { value: edited ?? '', ...(from?.format ? { format: from.format } : {}) }
     return { ok: false, reason: 'asks', asks: textAsksOf(base, theirs ?? { value: '' }, { value, ...(contentFormat ? { format: contentFormat } : {}) }, result.asks) }
   } catch (error) {
-    return refused(error instanceof Error ? error.message : String(error))
+    return refused(failureReason(error))
   }
 }
 
@@ -330,7 +341,7 @@ export async function archiveFolder(folder: { id: string; channel: string }, arc
     const result = await store.archiveFolder({ folder: folder.id, channel: folder.channel, archived, resolution })
     return result.ok ? { ok: true } : refused(result.reason)
   } catch (error) {
-    return refused(error instanceof Error ? error.message : String(error))
+    return refused(failureReason(error))
   }
 }
 
@@ -460,7 +471,7 @@ export async function createFolder(name: string): Promise<{ ok: true; id: string
     if (refusedAt === 0) return { ok: false, reason: result.reason ?? 'no reason given' }
     return { ok: true, id, unlisted: result.reason ?? 'no reason given' }
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) }
+    return { ok: false, reason: failureReason(error) }
   }
 }
 
@@ -475,7 +486,7 @@ export async function renameFolder(folder: { id: string }, name: string): Promis
     const result = await store.renameFolder({ folder: folder.id, name })
     return result.ok ? { ok: true } : refused(result.reason)
   } catch (error) {
-    return refused(error instanceof Error ? error.message : String(error))
+    return refused(failureReason(error))
   }
 }
 
@@ -566,7 +577,7 @@ export async function createIssue(project: Project, visible: Visible, draft: { t
     if (created.ok || created.created) claimedHere.add(created.address)
     return { ...createdOf(created, folder, draft.title, project.addr), folder }
   } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : String(error) }
+    return { ok: false, reason: failureReason(error) }
   }
 }
 
@@ -804,7 +815,7 @@ export async function assignMissingRefs(project: Project, visible: Visible): Pro
   try {
     numbering = await withDeleted(visible)
   } catch (error) {
-    return [refused(error instanceof Error ? error.message : String(error))]
+    return [refused(failureReason(error))]
   }
   const key = await keyFor(project, numbering)
   const assigned = numbering.issues.map((issue) => issue.ref)
