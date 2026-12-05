@@ -636,7 +636,8 @@ describe('Issue page — one issue from the fold', () => {
     vi.mocked(setIssueField).mockResolvedValue({ ok: false, reason: 'relay said no' })
     fireEvent.click(main.getByRole('combobox', { name: 'Status' }))
     await userEvent.click(screen.getByRole('option', { name: 'Cancelled' }))
-    expect(await screen.findByText(/Status → cancelled rejected — relay said no/)).toBeInTheDocument()
+    // Said as the field, not its stored value (EST-7).
+    expect(await screen.findByText(/Status not saved: relay said no/)).toBeInTheDocument()
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(main.getByRole('combobox', { name: 'Status' })).toHaveTextContent('In Progress')
   })
