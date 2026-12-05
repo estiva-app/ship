@@ -28,9 +28,9 @@ export function useJournalActions(say: Say, reread: () => void, read: JournalRea
     written.current.clear()
     for (const address of released) hold(address, false)
   }, [entries])
-  const setStatus = async (entry: JournalEntry, status: string, replacement?: string): Promise<JournalWrite> => {
+  const setStatus = async (entry: JournalEntry, status: string, replacement?: string, accepts?: string): Promise<JournalWrite> => {
     hold(entry.address, true)
-    const result = await setJournalStatus(entry, status, replacement)
+    const result = await setJournalStatus(entry, status, replacement, accepts)
     if (result.ok) {
       written.current.add(entry.address)
       reread()

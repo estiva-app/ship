@@ -83,7 +83,7 @@ import { ProjectJournal } from '@/components/JournalList'
 import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
 import { JournalEntryColumn, TodoNotPlaced } from '@/components/JournalEntryColumn'
-import { ScopeToDecide, todoStanding } from '@/components/ScopeToDecide'
+import { moveOf, ScopeToDecide, todoStanding, type TodoAnswers } from '@/components/ScopeToDecide'
 import { cannotTakeIn, placeOf as scopePlaceOf, useScope } from '@/api/useScope'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
 import { hrefForIssue, rowFor } from './IssuesPage'
@@ -761,15 +761,34 @@ export function ProjectPage({
     return other && entryId ? { project: { title: other.title, href: href({ name: 'project', d: other.id, slug: other.title, view: 'table', tab: 'issues', entry: entryId }) } } : {}
   }
   const scopeLine = scope.state === 'ready' && todo ? [...scope.lists.decide.flatMap((g) => g.lines), ...scope.lists.later, ...scope.lists.not].find((l) => l.todo.d === todo.d) : undefined
-  // Where the opened To-do stands; one a person marked done is drawn as a plain Journal entry, listed nowhere.
   const todoPlace = todo ? (scopeLine?.place ?? scopePlaceOf(todo, isPerson)) : undefined
-  const todoShown =
-    todo && todoPlace && todoPlace !== 'done'
-      ? todoStanding(scopeLine ?? { todo, place: todoPlace }, { project: project?.addr ?? '', projectTitle, foundIn, nameOf: directory.nameOf, pending: scope.state !== 'ready' })
-      : undefined
   const openEntry = (next: string | undefined) => project && go({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', ...(next ? { entry: next } : {}) })
   // Accept, ✕, a status, a replacement, an entry written by hand (THE-27): each read back by the Journal's next read.
   const journalActions = useJournalActions(say, journal.retry, journal)
+  // A person's answer to a To-do (SCO-6), signed as them and read back by the Journal's next read; none on a deleted
+  // or archived project, where nothing is written. In our workspace only a person answers, and Ship is a person's app.
+  const todoAnswers: TodoAnswers | undefined =
+    project && !project.deleted && !archives?.ofProject(project.addr)
+      ? {
+          answer: (line, move) => {
+            const { status, accepts } = moveOf(line, move)
+            void journalActions.setStatus(line.todo, status, undefined, accepts)
+          },
+          busy: (address) => journalActions.answering.has(address),
+        }
+      : undefined
+  // Where the opened To-do stands, with its answers: a person's Done reads Done, with Undo (story 5).
+  const todoShown =
+    todo && todoPlace
+      ? todoStanding(scopeLine ?? { todo, place: todoPlace }, {
+          project: project?.addr ?? '',
+          projectTitle,
+          foundIn,
+          nameOf: directory.nameOf,
+          pending: scope.state !== 'ready',
+          ...(todoAnswers ? { answers: todoAnswers } : {}),
+        })
+      : undefined
   // An entry opened beside the Journal takes the comments' place: while it is open they are not on screen, so not seen.
   const commentsShown = side.comments.shown && !(entry && tab === 'journal') && !(entryId && tab === 'issues' && (todo || lookup?.state === 'elsewhere' || lookup?.state === 'unreadable'))
   const [shownThreads, onThreadShown] = useShownThreads()
@@ -998,12 +1017,13 @@ export function ProjectPage({
             hrefOf={(d) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues', entry: d })}
             foundIn={foundIn}
             projectTitle={projectTitle}
+            {...(todoAnswers ? { answers: todoAnswers } : {})}
           />
         }
         entryColumn={
           tab === 'issues' && entryId ? (
             todo ? (
-              // A To-do opened beside Scope to decide (SCO-5): where it stands in place of a status, read only for now.
+              // A To-do opened beside Scope to decide (SCO-5): where it stands in place of a status, with its answers (SCO-6).
               <JournalEntryColumn
                 entry={todo}
                 state={state}

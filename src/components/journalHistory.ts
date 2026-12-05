@@ -14,8 +14,16 @@ function settingsOf(change: SignedEvent): { field: string; value: string }[] {
   return field && value !== undefined ? [{ field, value }] : []
 }
 
+/**
+ * A To-do's status said as the move Ship's lists make of it (SCO-6): Later and Not doing are Ship's names for kept and
+ * turned down, so its History says the move, never a bare status word.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-to-do-stays-a-simple-to-do-kept-or-turned-down-on-a-highlights-statuses-and-later-is-ships-name.md
+ */
+const TODO_MOVES: Record<string, string> = { open: 'kept it for Later', rejected: 'marked it Not doing', resolved: 'marked it Done', proposed: 'put it back' }
+
 /** One setting in words, or nothing for a field a person does not read here (what it is about, the replacement's id). */
-function sentenceOf(field: string, value: string, nameOf: (pubkey: string) => string): string | undefined {
+function sentenceOf(field: string, value: string, nameOf: (pubkey: string) => string, word?: string): string | undefined {
+  if (field === 'status' && word === 'todo' && TODO_MOVES[value]) return TODO_MOVES[value]
   if (field === 'status') return `set status to ${STATUS_WORDS[value] ?? value}`
   if (field === 'decider') return value ? `said ${nameOf(value)} decided it` : 'cleared who decided it'
   if (field === 'title') return `renamed it to “${value}”`
@@ -29,11 +37,17 @@ function sentenceOf(field: string, value: string, nameOf: (pubkey: string) => st
  * decision put in someone's name, and their correction of it, can both be seen. One line a change, in words; the
  * several fields one change sets read as one line ("set status to Accepted and said Miky decided it").
  */
-export function journalHistory(changes: readonly SignedEvent[], nameOf: (pubkey: string) => string, personOf: (pubkey: string) => Person): HistoryEntry[] {
+export function journalHistory(
+  changes: readonly SignedEvent[],
+  nameOf: (pubkey: string) => string,
+  personOf: (pubkey: string) => Person,
+  /** The entry's word now: a To-do's status reads as the move (SCO-6). */
+  word?: string,
+): HistoryEntry[] {
   const out: HistoryEntry[] = []
   for (const change of changes) {
     const words = settingsOf(change)
-      .map((s) => sentenceOf(s.field, s.value, nameOf))
+      .map((s) => sentenceOf(s.field, s.value, nameOf, word))
       .filter((w): w is string => !!w)
     if (!words.length) continue
     const person = personOf(change.pubkey)

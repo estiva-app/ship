@@ -1,4 +1,4 @@
-import { openFile, writeChange, writeChanges, type FieldWrite } from '@estiva-app/interop'
+import { answering, openFile, writeChange, writeChanges, type FieldWrite } from '@estiva-app/interop'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 import { failureReason } from './failureReason'
 import { loadQuery } from './foreign'
@@ -17,7 +17,7 @@ import { HIGHLIGHT_KIND, HIGHLIGHT_TYPE, type JournalEntry } from './useJournal'
 const FILE_CHANGE = 1851
 
 /** Each status's stage, from TYPES.md's table: a reader counts by the stage, so `rejected` is written at `dropped`. */
-export const STAGE_OF: Record<string, string> = { proposed: 'proposed', accepted: 'accepted', rejected: 'dropped', superseded: 'superseded' }
+export const STAGE_OF: Record<string, string> = { proposed: 'proposed', accepted: 'accepted', open: 'accepted', resolved: 'done', rejected: 'dropped', superseded: 'superseded' }
 
 export type JournalWrite = { ok: true } | { ok: false; reason: string }
 
@@ -95,7 +95,17 @@ export async function setJournalDecider(entry: Pick<JournalEntry, 'address' | 'd
  * Set an entry's status, and while doing so its replacement: Superseded names the decision that replaced it, and any
  * other status clears a replacement it had, in the same change, so the link and the status are never apart.
  */
-export async function setJournalStatus(entry: Pick<JournalEntry, 'address' | 'd' | 'team' | 'author'>, status: string, replacement = ''): Promise<JournalWrite> {
+export async function setJournalStatus(
+  entry: Pick<JournalEntry, 'address' | 'd' | 'team' | 'author'>,
+  status: string,
+  replacement = '',
+  /**
+   * The suggestion this answer is (SCO-6): a To-do kept for Later, or marked Not doing, where that is the move a
+   * suggestion waiting on it proposes. The change names it, so it reads accepted rather than lapsed (SPEC §6.16).
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-suggestion-is-a-signed-statement-beside-the-item-and-an-accept-is-one-change-that-names-it.md
+   */
+  accepts?: string,
+): Promise<JournalWrite> {
   const query = loadQuery()
   const at = { kind: HIGHLIGHT_KIND, pubkey: entry.author, d: entry.d }
   const opened = await openFile(query, at, { text: false }).catch(() => undefined)
@@ -105,7 +115,10 @@ export async function setJournalStatus(entry: Pick<JournalEntry, 'address' | 'd'
   const hadReplacement = Boolean(opened.fields.replacement?.value)
   if (status === 'superseded' || hadReplacement) fields.push({ field: 'replacement', value: status === 'superseded' ? replacement : '', prev: prevOf('replacement') })
   const current = async (field: string) => (await openFile(query, at, { text: false }))?.fields[field]?.event
-  const build = (input: FieldWrite & { createdAtMs: number }) => changeOf(entry, input, extraOf(input.field, input.value))
+  const build = (input: FieldWrite & { createdAtMs: number }) => {
+    const change = changeOf(entry, input, extraOf(input.field, input.value))
+    return accepts && input.field === 'status' ? answering(change, accepts, 'accepts') : change
+  }
   const only = fields[0]
   const written =
     fields.length === 1

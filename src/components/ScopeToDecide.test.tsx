@@ -49,7 +49,11 @@ const props = {
   projectTitle: () => undefined,
 }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  // A folded list remembers being opened: each test starts with Later and Not doing shut.
+  localStorage.clear()
+})
 
 describe('Scope to decide', () => {
   it('lists the waiting To-dos under a heading per move, No suggestion last, each with Claude’s reason and where it was found', () => {
@@ -63,6 +67,15 @@ describe('Scope to decide', () => {
     expect(first.textContent).toContain('SCO-4')
     // The line nobody suggested a place for has no reason under it.
     expect(within(section).getByRole('table', { name: 'No suggestion' }).textContent).not.toContain('Because of')
+  })
+
+  it('ends a Later line in its ⋮, whose Done and Put back answer that line', () => {
+    const answers = { answer: vi.fn(), busy: () => false }
+    render(<ScopeToDecide read={{ state: 'ready', lists: LISTS, retry: () => undefined }} openId="e" {...props} answers={answers} />)
+    expect(screen.queryAllByRole('button', { name: /^Answer “/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Answer “Kept one”'])
+    fireEvent.click(screen.getByRole('button', { name: 'Answer “Kept one”' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Put back/ }))
+    expect(answers.answer).toHaveBeenCalledWith(LISTS.later[0], 'back')
   })
 
   it('draws no Accept or Accept all while nothing here answers a To-do', () => {
@@ -125,6 +138,38 @@ describe('an opened To-do', () => {
     render(<>{details?.find((d) => d.label === 'Found in')?.value}</>)
     expect(screen.getByRole('link', { name: 'SCO-4 · A To-do kept for Later' }).getAttribute('href')).toBe('/issue/sco-4')
     expect(screen.getByText('Review of ship#511')).toBeTruthy()
+  })
+
+  it('offers Later and Not doing while it waits, Done and Put back once kept, Put back once turned down, Undo once done', () => {
+    const answers = { answer: vi.fn(), busy: () => false }
+    const labels = (line: ScopeLine) => {
+      cleanup()
+      render(<>{todoStanding(line, { ...opts, answers }).actions}</>)
+      return screen.queryAllByRole('button').map((b) => b.textContent)
+    }
+    expect(labels(LISTS.decide[0]!.lines[0]!)).toEqual(['Later', 'Not doing'])
+    expect(labels(LISTS.later[0]!)).toEqual(['Done', 'Put back'])
+    expect(labels({ todo: todo('n', 'Turned down', { status: 'rejected', statusBy: MIKY, statusAt: at(5) }), place: 'not' })).toEqual(['Put back'])
+    const done = { todo: todo('o', 'Done one', { status: 'resolved', statusBy: MIKY, statusAt: at(6) }), place: 'done' as const }
+    expect(labels(done)).toEqual(['Undo'])
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(answers.answer).toHaveBeenCalledWith(done, 'later')
+  })
+
+  it('draws no answers for someone who may not give one, and holds them while one is out', () => {
+    expect(todoStanding(LISTS.later[0]!, opts).actions).toBeUndefined()
+    render(<>{todoStanding(LISTS.later[0]!, { ...opts, answers: { answer: vi.fn(), busy: () => true } }).actions}</>)
+    expect(screen.getAllByRole('button').every((b) => (b as HTMLButtonElement).disabled)).toBe(true)
+  })
+
+  it('reads Done with who marked it, and Put back with who put it back', () => {
+    const done = todoStanding({ todo: todo('o', 'Done one', { status: 'resolved', statusBy: MIKY, statusAt: at(6) }), place: 'done' }, opts)
+    expect(done.place).toBe('done')
+    render(<>{done.body}</>)
+    expect(document.body.textContent).toContain('By Miky')
+    cleanup()
+    render(<>{todoStanding({ todo: todo('p', 'Back again', { statusBy: MIKY, statusAt: at(7) }), place: 'decide' }, opts).body}</>)
+    expect(document.body.textContent).toContain('No suggestion waits on it.Put back by Miky')
   })
 
   it('says who kept it for Later', () => {
