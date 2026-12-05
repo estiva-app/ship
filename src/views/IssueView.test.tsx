@@ -300,7 +300,7 @@ describe('the summary on an issue’s and a project’s page (SUM-4)', () => {
     // A person's order, held rather than left to timing: Enter takes the caret into the description on the next
     // frame, long before the relay answers, and only then does the first save settle. Left to timing, that frame
     // sometimes came after the answer, and the box then took the page's older summary as newer (CI, 5 Dec).
-    await waitFor(() => expect(document.activeElement).not.toBe(box()))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Description' })))
     await act(async () => answer(true))
     await rewrite(box(), SUMMARY)
     await press(box(), 'Enter')
