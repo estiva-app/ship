@@ -10,6 +10,7 @@
 import type { Embed, FileTimes, Imeta, NostrTag, PartPointer, PublishResult, Relay } from '@estiva-app/protocol'
 import { MAX_FILTERS_PER_QUERY, RELAY_PAGE_CEILING, partsOf } from '@estiva-app/protocol'
 import type { Signer } from './signer'
+import { failureReason } from '../api/failureReason'
 import {
   buildCreateChannel,
   type SignedEvent,
@@ -1588,7 +1589,7 @@ export class Store {
         },
         query,
         current: async (asked) => (await openFile(query, pointer, { text: false }))?.fields[asked]?.event,
-      }).catch((error: unknown) => ({ ok: false as const, refused: error instanceof Error ? error.message : String(error) }))
+      }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
       if (written.ok) return { ok: true }
       return { ok: false, reason: 'refused' in written ? written.refused : 'The topic changed at the same time. Try again.' }
     }

@@ -27,6 +27,7 @@ import { archiveProject, createFolder, createIssue, createProject, editMessage, 
 import { addrToNaddr, Relay, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
 import { Store } from '../nostr/store'
 import { SignerTokenExpired, type Signer } from '../nostr/signer'
+import { SignerNoAnswer } from '@estiva-app/identity'
 
 const s = store as unknown as Record<string, ReturnType<typeof vi.fn>>
 const PK = 'ab'.repeat(32)
@@ -61,6 +62,11 @@ describe('accepted is authoritative — only ok is read', () => {
   it('a thrown request is a failure with its message, never a success', async () => {
     s.writeField.mockRejectedValue(new Error('network down'))
     expect(await setIssueField(ISSUE, 'assignee', 'k', 'Assign')).toEqual({ ok: false, reason: 'network down' })
+  })
+
+  it('a sign Estiva ID did not answer says so in plain words, never with an HTTP status (EST-7)', async () => {
+    s.writeField.mockRejectedValue(new SignerNoAnswer(503))
+    expect(await setIssueField(ISSUE, 'status', 'done', 'Status → done')).toEqual({ ok: false, reason: 'Estiva ID did not answer. Try again.' })
   })
 })
 
