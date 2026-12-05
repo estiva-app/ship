@@ -167,7 +167,13 @@ const NONE: ScopeLists = { decide: [], later: [], not: [] }
  */
 export function useScope(
   journal: JournalRead & { retry: () => void },
-  options: { project: string | undefined; isPerson: (key: string) => boolean; parentGone: (address: string, team: string) => boolean },
+  options: {
+    project: string | undefined
+    isPerson: (key: string) => boolean
+    parentGone: (address: string, team: string) => boolean
+    /** false while Ship holds only this project: the lines wait, loading, rather than lapse a suggestion to another. */
+    projectsKnown?: boolean
+  },
 ): ScopeRead & { retry: () => void } {
   const todos = useMemo(() => (journal.state === 'ready' ? (journal.todos ?? []) : []), [journal])
   // Read again when a To-do or one of its fields changed: a status or a form answers a suggestion.
@@ -211,5 +217,7 @@ export function useScope(
   if (!todos.length) return { state: 'ready', lists: NONE, retry }
   if (!read) return { state: 'loading', retry }
   if ('failed' in read && read.key === key) return { state: 'error', retry }
+  // Only this project is held while Ship's whole read runs: a suggestion to another one would lapse, then come back.
+  if (options.projectsKnown === false) return { state: 'loading', retry }
   return lists ? { state: 'ready', lists, retry } : { state: 'loading', retry }
 }

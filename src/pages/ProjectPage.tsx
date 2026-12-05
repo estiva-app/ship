@@ -563,6 +563,7 @@ export async function copyText(text: string, done: string, prompt: string, say: 
  */
 export function ProjectPage({
   state,
+  partial = false,
   directory,
   teams,
   archives,
@@ -574,6 +575,8 @@ export function ProjectPage({
   refresh,
 }: {
   state: WorkspaceState
+  /** `state` is only this project while the whole read runs (APP-4): nothing that judges other projects reads it yet. */
+  partial?: boolean
   directory: DirectoryView
   /** What is archived, and what with — FOL-46. */
   archives: Archives
@@ -741,7 +744,8 @@ export function ProjectPage({
   // (record a-suggestion-is-a-signed-statement…: "only a person answers").
   const isPerson = useCallback((key: string) => directory.personOf(key).bot === false, [directory])
   const parentGone = useMemo(() => cannotTakeIn(state.projects), [state.projects])
-  const scope = useScope(journal, { project: project?.addr, isPerson, parentGone })
+  // Whether a suggested project can take a To-do needs the other projects: placed once the whole read has landed.
+  const scope = useScope(journal, { project: project?.addr, isPerson, parentGone, projectsKnown: !partial })
   const projectTitle = useCallback((address: string) => state.projects.find((p) => p.addr === address)?.title, [state.projects])
   const foundIn = useCallback(
     (about: string) => {
