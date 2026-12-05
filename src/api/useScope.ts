@@ -143,7 +143,10 @@ export function scopeLists(
   }
 }
 
-export type ScopeRead = { state: 'loading' } | { state: 'error' } | { state: 'ready'; lists: ScopeLists }
+/** `idle`: the Journal is still read, so whether the project has To-dos at all is not known yet; nothing is drawn. */
+export type ScopeRead = { state: 'idle' } | { state: 'loading' } | { state: 'error' } | { state: 'ready'; lists: ScopeLists }
+
+const NONE: ScopeLists = { decide: [], later: [], not: [] }
 
 /**
  * Scope to decide for one project, from its Journal read: the suggestions are read once its To-dos are, and again
@@ -183,16 +186,17 @@ export function useScope(
     if (held.current.length > 0) load()
   })
   const { project, isPerson, parentGone } = options
-  const retry = useCallback(() => {
-    if (journal.state === 'error') journal.retry()
-    else load()
-  }, [journal, load])
+  const retry = load
   const lists = useMemo(
     () => (read && 'events' in read && project ? scopeLists(read.todos, read.events, { project, isPerson, parentGone }) : undefined),
     [read, project, isPerson, parentGone],
   )
-  if (journal.state === 'error') return { state: 'error', retry }
-  if (journal.state === 'loading' || !read) return { state: 'loading', retry }
+  // Until the Journal is read, whether the project has To-dos at all is unknown, and most have none: nothing is drawn,
+  // neither a loading list nor, when that read failed, an error (the Journal tab says so, with its Try again). The error
+  // here is for the suggestions, once there are To-dos to place.
+  if (journal.state !== 'ready') return { state: 'idle', retry }
+  if (!todos.length) return { state: 'ready', lists: NONE, retry }
+  if (!read) return { state: 'loading', retry }
   if ('failed' in read && read.key === key) return { state: 'error', retry }
   return lists ? { state: 'ready', lists, retry } : { state: 'loading', retry }
 }

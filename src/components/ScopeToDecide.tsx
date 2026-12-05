@@ -121,6 +121,7 @@ function Section({ children }: { children: ReactNode }) {
 
 /** A project's To-dos under its issues: Scope to decide grouped by Claude's suggestion, then Later and Not doing folded. */
 export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle }: ScopeToDecideProps) {
+  if (read.state === 'idle') return null
   if (read.state === 'loading')
     return (
       <div className="flex flex-col gap-6 pt-4" data-scope>
