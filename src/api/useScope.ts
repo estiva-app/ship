@@ -103,18 +103,19 @@ const RANK: Record<GroupKey['to'], number> = { here: 0, project: 1, 'new-project
  * The three lists, newest first: Scope to decide grouped by the suggestion waiting on each line (this project, each
  * other project, each new one, Later, Not doing, then none), and Later and Not doing as they are.
  *
- * `project` is this project's address; `parentGone` says a project a suggestion names can no longer take a To-do
- * (deleted, archived, another team), which lapses that suggestion.
+ * `project` is this project's address; `parentGone` (`cannotTakeIn`) says a project a suggestion names can no longer take a To-do of
+ * `team` (deleted, archived, or in another team than the To-do's: a convert never changes the team), which lapses
+ * that suggestion.
  */
 export function scopeLists(
   todos: readonly JournalEntry[],
   events: readonly SignedEvent[],
-  { project, isPerson, parentGone }: { project: string; isPerson: (key: string) => boolean; parentGone: (address: string) => boolean },
+  { project, isPerson, parentGone }: { project: string; isPerson: (key: string) => boolean; parentGone: (address: string, team: string) => boolean },
 ): ScopeLists {
   const lines: ScopeLine[] = todos.map((todo) => {
     const read = suggestionsFor(
       { id: todo.d, team: todo.team },
-      { events, heads: todo.heads ?? new Map(), ...(todo.first ? { first: todo.first } : {}), mayAnswer: isPerson, parentGone },
+      { events, heads: todo.heads ?? new Map(), ...(todo.first ? { first: todo.first } : {}), mayAnswer: isPerson, parentGone: (address) => parentGone(address, todo.team) },
     )
     const all = read
       .map(({ suggestion, state }) => {
@@ -143,6 +144,18 @@ export function scopeLists(
   }
 }
 
+/**
+ * Whether a project a suggestion names cannot take a To-do of `team`, among the projects this reader holds: not held
+ * (deleted, or not readable here), archived, deleted, or in another team than the To-do's. It is measured against the
+ * To-do's own team, as interop reads it (a convert never changes the team), not against the project being looked at.
+ */
+export const cannotTakeIn =
+  (projects: readonly { addr: string; archived?: boolean; deleted?: unknown; contentFolder: string }[]) =>
+  (address: string, team: string): boolean => {
+    const other = projects.find((p) => p.addr === address)
+    return !other || !!other.archived || !!other.deleted || other.contentFolder !== team
+  }
+
 /** `idle`: the Journal is still read, so whether the project has To-dos at all is not known yet; nothing is drawn. */
 export type ScopeRead = { state: 'idle' } | { state: 'loading' } | { state: 'error' } | { state: 'ready'; lists: ScopeLists }
 
@@ -154,7 +167,7 @@ const NONE: ScopeLists = { decide: [], later: [], not: [] }
  */
 export function useScope(
   journal: JournalRead & { retry: () => void },
-  options: { project: string | undefined; isPerson: (key: string) => boolean; parentGone: (address: string) => boolean },
+  options: { project: string | undefined; isPerson: (key: string) => boolean; parentGone: (address: string, team: string) => boolean },
 ): ScopeRead & { retry: () => void } {
   const todos = useMemo(() => (journal.state === 'ready' ? (journal.todos ?? []) : []), [journal])
   // Read again when a To-do or one of its fields changed: a status or a form answers a suggestion.
