@@ -9,7 +9,7 @@ import { MAX_LINKS_PER_MESSAGE } from '@/lib/linksNamingCards'
 import type { AttachmentIndex, EditIndex } from '@/api'
 import { signedIn } from '@/auth/estivaId'
 import { useReopenHeld } from '@/auth/heldTyping'
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { DrawnFromCopy, useHeldPick } from './useHeldPick'
 import { useUnfinished } from './creating'
 import { useFormHere } from '@/launcher/forms'
@@ -82,7 +82,9 @@ import { useJournal, useJournalNew, useTodo } from '@/api/useJournal'
 import { ProjectJournal } from '@/components/JournalList'
 import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
-import { JournalEntryColumn } from '@/components/JournalEntryColumn'
+import { JournalEntryColumn, TodoNotPlaced } from '@/components/JournalEntryColumn'
+import { ScopeToDecide, todoStanding } from '@/components/ScopeToDecide'
+import { useScope } from '@/api/useScope'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
 import { hrefForIssue, rowFor } from './IssuesPage'
 import { MoveProject } from '@/components/MoveProject'
@@ -727,14 +729,43 @@ export function ProjectPage({
   const isNewEntry = useJournalNew(project?.id, tab === 'journal' && journal.state === 'ready')
   // The open entry is the URL's (Miky, 29 Nov: an entry's link opens it here), so it can be copied, reloaded and linked.
   const listedEntry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
-  // A To-do's link opens it here too, beside its project, though no Journal lists it (ATO-4; Miky, at its kickoff).
-  const todo = useTodo(journal.state === 'ready' && entryId && !listedEntry ? entryId : undefined, journalAbouts)
+  // A To-do opens beside the Issues tab, where Scope to decide lists it (SCO-5); by its link, beside its project (ATO-4).
+  const listedTodo = journal.state === 'ready' && entryId ? journal.todos?.find((e) => e.d === entryId) : undefined
+  const lookup = useTodo(journal.state === 'ready' && entryId && !listedEntry && !listedTodo ? entryId : undefined, journalAbouts)
+  const todo = listedTodo ?? (lookup?.state === 'found' ? lookup.entry : undefined)
   const entry = listedEntry ?? (journal.state === 'ready' ? todo : undefined)
+  // Scope to decide (SCO-5): the To-dos the Journal's read holds, and the suggestions waiting on them. A person is a key
+  // whose profile does not say bot; one whose profile has not arrived yet counts as one, since an agent never answers
+  // a To-do here and a person's Later should not flicker back into Scope to decide while the names load.
+  const isPerson = useCallback((key: string) => directory.personOf(key).bot !== true, [directory])
+  const parentGone = useCallback(
+    (address: string) => {
+      const other = state.projects.find((p) => p.addr === address)
+      return !other || other.archived || !!other.deleted || other.contentFolder !== project?.contentFolder
+    },
+    [state.projects, project?.contentFolder],
+  )
+  const scope = useScope(journal, { project: project?.addr, isPerson, parentGone })
+  const projectTitle = useCallback((address: string) => state.projects.find((p) => p.addr === address)?.title, [state.projects])
+  const foundIn = useCallback(
+    (about: string) => {
+      const issue = state.issues.find((i) => i.id === about)
+      return issue ? { ref: issue.ref ?? issue.id.slice(0, 8), title: issue.title } : undefined
+    },
+    [state.issues],
+  )
+  // The project a To-do about another file waits in, where this reader holds it: its own Issues tab, the To-do beside it.
+  const elsewhereProject = (about: string): { project?: { title: string; href: string } } => {
+    const projectAddr = state.issues.find((i) => i.id === about)?.projectAddr
+    const other = state.projects.find((p) => p.id === about) ?? state.projects.find((p) => p.addr === projectAddr)
+    return other && entryId ? { project: { title: other.title, href: href({ name: 'project', d: other.id, slug: other.title, view: 'table', tab: 'issues', entry: entryId }) } } : {}
+  }
+  const scopeLine = scope.state === 'ready' && todo ? [...scope.lists.decide.flatMap((g) => g.lines), ...scope.lists.later, ...scope.lists.not].find((l) => l.todo.d === todo.d) : undefined
   const openEntry = (next: string | undefined) => project && go({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', ...(next ? { entry: next } : {}) })
   // Accept, ✕, a status, a replacement, an entry written by hand (THE-27): each read back by the Journal's next read.
   const journalActions = useJournalActions(say, journal.retry, journal)
   // An entry opened beside the Journal takes the comments' place: while it is open they are not on screen, so not seen.
-  const commentsShown = side.comments.shown && !(entry && tab === 'journal')
+  const commentsShown = side.comments.shown && !(entry && tab === 'journal') && !(entryId && tab === 'issues' && (todo || lookup?.state === 'elsewhere' || lookup?.state === 'unreadable'))
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
   // Only while the column is shown, where the feed is drawn: hidden, nothing is read (66b31c4b, Miky 2026-10-06).
@@ -954,8 +985,36 @@ export function ProjectPage({
           />
         }
         journalNew={tab !== 'journal' && journal.state === 'ready' && journal.entries.some(isNewEntry)}
+        scope={
+          <ScopeToDecide
+            read={scope}
+            {...(entryId ? { openId: entryId } : {})}
+            hrefOf={(d) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues', entry: d })}
+            foundIn={foundIn}
+            projectTitle={projectTitle}
+          />
+        }
         entryColumn={
-          entry && tab === 'journal' ? (
+          tab === 'issues' && entryId ? (
+            todo ? (
+              // A To-do opened beside Scope to decide (SCO-5): where it stands in place of a status, read only for now.
+              <JournalEntryColumn
+                entry={todo}
+                state={state}
+                directory={directory}
+                say={say}
+                refresh={refresh}
+                onClose={() => go({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues' })}
+                todo={todoStanding(scopeLine ?? { todo, place: 'decide' }, { project: project.addr, projectTitle, foundIn, nameOf: directory.nameOf })}
+              />
+            ) : lookup?.state === 'elsewhere' || lookup?.state === 'unreadable' ? (
+              <TodoNotPlaced
+                nameOf={directory.nameOf}
+                onClose={() => go({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues' })}
+                {...(lookup.state === 'elsewhere' ? { elsewhere: { ...lookup, ...elsewhereProject(lookup.about) } } : {})}
+              />
+            ) : undefined
+          ) : entry && tab === 'journal' ? (
             <JournalEntryColumn
               entry={entry}
               entries={journal.state === 'ready' ? journal.entries : []}

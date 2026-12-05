@@ -43,7 +43,7 @@ describe('readJournal', () => {
     const copy = highlight(OTHER, 'A copy by someone else')
     queryAll.mockResolvedValue([real[1]])
     listFiles.mockResolvedValue(filesOf([...real, ...copy]))
-    const entries = await readJournal([PROJECT])
+    const { entries } = await readJournal([PROJECT])
     expect(entries.map((e) => [e.author, e.title])).toEqual([[CLAUDE, 'The real one']])
   })
 })

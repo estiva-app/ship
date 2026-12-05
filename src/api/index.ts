@@ -258,7 +258,7 @@ export const me: string = signer.pubkey
  */
 export async function resolveInbound(
   naddr: string,
-): Promise<{ addr: string; kind: 'project' | 'issue' } | { addr: string; kind: 'entry'; about: string } | null> {
+): Promise<{ addr: string; kind: 'project' | 'issue' } | { addr: string; kind: 'entry'; about: string; todo?: true } | null> {
   const linked = naddrToAddr(naddr)
   const found = await store.resolveObject(linked)
   if (!found) return null
@@ -275,7 +275,9 @@ export async function resolveInbound(
   // names that project.
   if (addr.startsWith(`${HIGHLIGHT_KIND}:`)) {
     const about = file?.fields.about?.value
-    return about ? { addr, kind: 'entry', about } : null
+    // A To-do opens beside the Issues tab, in Scope to decide (SCO-5); an entry beside the Journal.
+    const word = file?.fields.word?.value ?? file?.root.tags.find((t) => t[0] === 'set' && t[1] === 'word')?.[2]
+    return about ? { addr, kind: 'entry', about, ...(word === 'todo' ? { todo: true } : {}) } : null
   }
   return addr.startsWith(`${KIND.ISSUE}:`) ? { addr, kind: 'issue' } : null
 }

@@ -44,6 +44,12 @@ export interface JournalEntry {
   createdAt: number
   /** Every address it has had, its own first, for a To-do turned back from an issue (§6.15, ATO-4). */
   forms?: string[]
+  /**
+   * A To-do's current change for each field, and its first record's id: what its suggestions are read against
+   * (SPEC §6.16), since a suggestion lapses once the field it would change has changed since.
+   */
+  heads?: ReadonlyMap<string, string>
+  first?: string
 }
 
 export const HIGHLIGHT_KIND = 30852
@@ -109,21 +115,47 @@ export function entryAddressesOf(changes: readonly SignedEvent[]): string[] {
   return [...addresses]
 }
 
-/** Read every Journal entry about `abouts`, newest first. */
-export async function readJournal(abouts: readonly string[]): Promise<JournalEntry[]> {
-  if (!abouts.length) return []
+/** A To-do as Scope to decide reads it: its entry, with its heads for its suggestions; undefined once it became something else. */
+export function todoOf(file: FileFields, abouts: ReadonlySet<string>): JournalEntry | undefined {
+  // Converted since (§6.15): it is an issue now, listed with the issues, not here.
+  const form = file.fields.form?.value
+  if (form && form !== file.address) return undefined
+  const entry = entryOf(file, abouts, TODO_WORDS)
+  if (!entry) return undefined
+  return {
+    ...entry,
+    heads: new Map(Object.entries(file.fields).flatMap(([field, held]) => (held ? [[field, held.event.id] as [string, string]] : []))),
+    ...(file.root.id ? { first: file.root.id } : {}),
+  }
+}
+
+/** What one read of a Journal holds: its Decisions and Updates, and the To-dos about the same files (SCO-5). */
+export interface JournalContents {
+  entries: JournalEntry[]
+  todos: JournalEntry[]
+}
+
+const newestFirst = (a: JournalEntry, b: JournalEntry) => b.createdAt - a.createdAt || a.address.localeCompare(b.address)
+
+/**
+ * Read every Journal entry about `abouts`, and every To-do about them, newest first. One read for both: the changes
+ * that set what a highlight is about name To-dos as they name entries, and the files read are the same (SCO-5; the
+ * architecture page "Scope to decide in Ship").
+ */
+export async function readJournal(abouts: readonly string[]): Promise<JournalContents> {
+  if (!abouts.length) return { entries: [], todos: [] }
   const changes = (await relay.queryAll([aboutChangesFilter(abouts)] as never)) as SignedEvent[]
   // At most the newest MAX_ENTRIES named: a flood of changes naming made-up entries cannot make the one read too big to send.
   const addresses = entryAddressesOf([...changes].sort((a, b) => b.created_at - a.created_at)).slice(0, MAX_ENTRIES)
-  if (!addresses.length) return []
+  if (!addresses.length) return { entries: [], todos: [] }
   const files = await listFiles(loadQuery(), { kinds: [HIGHLIGHT_KIND], '#d': addresses.map((a) => a.split(':')[2]) })
   const wanted = new Set(abouts)
   const named = new Set(addresses)
-  return files
-    .filter((file) => named.has(file.address))
-    .map((file) => entryOf(file, wanted))
-    .filter((entry): entry is JournalEntry => entry !== undefined)
-    .sort((a, b) => b.createdAt - a.createdAt || a.address.localeCompare(b.address))
+  const ours = files.filter((file) => named.has(file.address))
+  return {
+    entries: ours.map((file) => entryOf(file, wanted)).filter((entry): entry is JournalEntry => entry !== undefined).sort(newestFirst),
+    todos: ours.map((file) => todoOf(file, wanted)).filter((entry): entry is JournalEntry => entry !== undefined).sort(newestFirst),
+  }
 }
 
 /**
@@ -131,17 +163,32 @@ export async function readJournal(abouts: readonly string[]): Promise<JournalEnt
  * and not in the Journal list), read by its id; undefined when it is not a To-do about one of `abouts`, or no longer a
  * To-do: a file converted since opens as what it became (§6.15).
  */
-export async function readTodo(d: string, abouts: readonly string[]): Promise<JournalEntry | undefined> {
-  if (!abouts.length) return undefined
+export async function readTodo(d: string, abouts: readonly string[]): Promise<TodoLookup> {
+  if (!abouts.length) return { state: 'none' }
   const [file] = (await listFiles(loadQuery(), { kinds: [HIGHLIGHT_KIND], '#d': [d] })).filter((f) => f.address.startsWith(`${HIGHLIGHT_KIND}:`))
-  if (!file) return undefined
+  // Nothing this reader can read by that id: deleted, or in a team they are not in (SCO-5: the column says so).
+  if (!file) return { state: 'unreadable' }
   const form = file.fields.form?.value
-  if (form && form !== file.address) return undefined
-  const entry = entryOf(file, new Set(abouts), TODO_WORDS)
+  if (form && form !== file.address) return { state: 'none' }
+  const entry = todoOf(file, new Set(abouts))
+  if (!entry) {
+    // A To-do about a file outside this project: it waits in that project's Scope to decide (SCO-5).
+    const about = file.fields.about?.value
+    const word = file.fields.word?.value ?? file.root.tags.find((t) => t[0] === 'set' && t[1] === 'word')?.[2]
+    if (word !== 'todo' || !about) return { state: 'none' }
+    return { state: 'elsewhere', about, title: file.fields.title?.value ?? file.root.tags.find((t) => t[0] === 'set' && t[1] === 'title')?.[2] ?? '', author: file.root.pubkey, createdAt: file.root.created_at }
+  }
   const forms = formsOf(file.address, file.events.map((event) => ({ event })))
-  return entry && forms ? { ...entry, forms } : entry
+  return { state: 'found', entry: forms ? { ...entry, forms } : entry }
 }
 const TODO_WORDS: ReadonlySet<string> = new Set(['todo'])
+
+/** What a To-do's link names, read beside a project: the To-do, one about another file, or nothing this reader can read. */
+export type TodoLookup =
+  | { state: 'found'; entry: JournalEntry }
+  | { state: 'elsewhere'; about: string; title: string; author: string; createdAt: number }
+  | { state: 'unreadable' }
+  | { state: 'none' }
 
 /** The words a Journal draws (TYPES.md): one first look is kept for each (§11.1; Miky, THE-28 kickoff). */
 export const JOURNAL_WORDS: readonly JournalEntry['word'][] = ['decision', 'update']
@@ -173,7 +220,7 @@ export function useJournalNew(listId: string | undefined, looking: boolean): (en
   )
 }
 
-export type JournalRead ={ state: 'loading' } | { state: 'error' } | { state: 'ready'; entries: JournalEntry[] }
+export type JournalRead ={ state: 'loading' } | { state: 'error' } | { state: 'ready'; entries: JournalEntry[]; /** The To-dos about the same files (SCO-5); absent where none are read. */ todos?: JournalEntry[] }
 
 /**
  * The Journal entries about `abouts` (a project's id and its issues' ids, or one issue's), read after the page has
@@ -194,8 +241,8 @@ export function useJournal(abouts: readonly string[] | null): JournalRead & { re
     }
     const n = ++latest.current
     readJournal(list)
-      .then((entries) => {
-        if (n === latest.current) setRead({ key, read: { state: 'ready', entries } })
+      .then(({ entries, todos }) => {
+        if (n === latest.current) setRead({ key, read: { state: 'ready', entries, todos } })
       })
       .catch((error: unknown) => {
         console.warn('[journal] could not read the entries', error)
@@ -210,16 +257,19 @@ export function useJournal(abouts: readonly string[] | null): JournalRead & { re
   return { ...(read?.key === key ? read.read : { state: 'loading' }), retry: load }
 }
 
-/** The To-do `d` names, read once it is not among the Journal's entries (ATO-4); undefined until read, or when none. */
-export function useTodo(d: string | undefined, abouts: readonly string[] | null): JournalEntry | undefined {
+/**
+ * The To-do `d` names, read once it is not among the Journal's entries or the project's To-dos (ATO-4, SCO-5);
+ * undefined until read.
+ */
+export function useTodo(d: string | undefined, abouts: readonly string[] | null): TodoLookup | undefined {
   const key = d && abouts ? `${d}|${[...abouts].sort().join(',')}` : ''
-  const [read, setRead] = useState<{ key: string; entry: JournalEntry | undefined }>()
+  const [read, setRead] = useState<{ key: string; lookup: TodoLookup }>()
   useEffect(() => {
     if (!key || !d || !abouts || !signedIn()) return
     let live = true
     readTodo(d, abouts)
-      .then((entry) => {
-        if (live) setRead({ key, entry })
+      .then((lookup) => {
+        if (live) setRead({ key, lookup })
       })
       .catch((error: unknown) => console.warn('[journal] could not read the To-do', error))
     return () => {
@@ -227,5 +277,5 @@ export function useTodo(d: string | undefined, abouts: readonly string[] | null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is `d` and `abouts`
   }, [key])
-  return read?.key === key ? read.entry : undefined
+  return read?.key === key ? read.lookup : undefined
 }
