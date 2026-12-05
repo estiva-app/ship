@@ -84,7 +84,7 @@ import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
 import { JournalEntryColumn, TodoNotPlaced } from '@/components/JournalEntryColumn'
 import { ScopeToDecide, todoStanding } from '@/components/ScopeToDecide'
-import { placeOf as scopePlaceOf, useScope } from '@/api/useScope'
+import { cannotTakeIn, placeOf as scopePlaceOf, useScope } from '@/api/useScope'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
 import { hrefForIssue, rowFor } from './IssuesPage'
 import { MoveProject } from '@/components/MoveProject'
@@ -740,13 +740,7 @@ export function ProjectPage({
   // A person is a key whose profile was read and does not say bot; an unknown key answers nothing, as in the agent's reader
   // (record a-suggestion-is-a-signed-statement…: "only a person answers").
   const isPerson = useCallback((key: string) => directory.personOf(key).bot === false, [directory])
-  const parentGone = useCallback(
-    (address: string) => {
-      const other = state.projects.find((p) => p.addr === address)
-      return !other || other.archived || !!other.deleted || other.contentFolder !== project?.contentFolder
-    },
-    [state.projects, project?.contentFolder],
-  )
+  const parentGone = useMemo(() => cannotTakeIn(state.projects), [state.projects])
   const scope = useScope(journal, { project: project?.addr, isPerson, parentGone })
   const projectTitle = useCallback((address: string) => state.projects.find((p) => p.addr === address)?.title, [state.projects])
   const foundIn = useCallback(

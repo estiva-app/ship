@@ -4,7 +4,7 @@ import type { SignedEvent } from '@estiva-app/protocol'
 
 vi.mock('./store', () => ({ relay: { queryAll: vi.fn() } }))
 
-import { scopeLists } from './useScope'
+import { cannotTakeIn, scopeLists } from './useScope'
 import type { JournalEntry } from './useJournal'
 
 /*
@@ -108,6 +108,25 @@ describe('scopeLists', () => {
   it('lapses a suggestion for a project that can no longer take it, so the line waits with none', () => {
     const t = todo('gone', 100)
     expect(headings([t], [suggest(t, { to: 'issue', project: GONE }, 101)])).toEqual([['none', ['gone']]])
+  })
+
+  it('measures whether a project can take a To-do against the To-do’s team, not the project being looked at', () => {
+    // This project sits in an older Folder of its own; the project suggested is in the To-do's team.
+    const cannotTake = cannotTakeIn([
+      { addr: PROJECT, contentFolder: 'this-projects-own-folder' },
+      { addr: OTHER, contentFolder: TEAM },
+    ])
+    const ours = todo('ours', 100)
+    const theirs = todo('theirs', 100, { team: 'team-2' })
+    const out = scopeLists([ours, theirs], [suggest(ours, { to: 'issue', project: OTHER }, 101), suggest(theirs, { to: 'issue', project: OTHER }, 101)], {
+      project: PROJECT,
+      isPerson,
+      parentGone: cannotTake,
+    })
+    const groupOf = (d: string) => out.decide.find((g) => g.lines.some((l) => l.todo.d === d))?.id
+    expect(groupOf('ours')).not.toBe('none')
+    // A To-do from another team cannot become an issue here: a convert never changes the team.
+    expect(groupOf('theirs')).toBe('none')
   })
 
   it('groups by the newest waiting suggestion when several wait', () => {
