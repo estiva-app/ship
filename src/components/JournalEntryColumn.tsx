@@ -403,7 +403,8 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
   // other than its writer did ("Accepted · Ravi Mehta · 22h ago"; a replaced or turned-down one says it in its notice),
   // and the decisions it replaces, each a link.
   const replaces = entries.filter((e) => e.replacement === entry.d)
-  const setBy = entry.status === 'superseded' || entry.status === 'rejected' ? undefined : statusLine(entry, nameOf)?.match(/^(.+?) by (.+)$/)
+  // A To-do's notice says who kept it, marked it Done or put it back (SCO-6): no second line under Details.
+  const setBy = todo || entry.status === 'superseded' || entry.status === 'rejected' ? undefined : statusLine(entry, nameOf)?.match(/^(.+?) by (.+)$/)
   // Who wrote it, and who decided where that is someone else: one person is named once (the prototype's byline).
   const writer = nameOf(entry.author)
   const by = entry.word === 'decision' && entry.decider && entry.decider !== entry.author ? `Decided by ${nameOf(entry.decider)} · written by ${writer}` : `Written by ${writer}`
