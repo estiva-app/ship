@@ -3,7 +3,7 @@
  * checked on the signed events that reach the relay, and read back the way the Journal reads them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildSuggestion, filesOf, suggestionsFor, todoAnswer, type TodoPlace } from '@estiva-app/interop'
+import { buildDecline, buildSuggestion, filesOf, suggestionOf, suggestionsFor, todoAnswer, type TodoPlace } from '@estiva-app/interop'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 
 const ME = 'a'.repeat(64)
@@ -129,9 +129,29 @@ describe('answering a To-do (SCO-6)', () => {
     const keep = suggestion({ to: 'keep' })
     relayEvents.push(keep)
     expect(stateOf(keep)).toBe('waiting')
-    await setJournalStatus(entryFor(), 'open', '', keep.id)
+    await setJournalStatus(entryFor(), 'open', '', { suggestion: keep.id, marker: 'accepts' })
     expect(stateOf(keep)).toBe('accepted')
     expect(todoBack()).toMatchObject({ status: 'open', statusBy: ME })
+  })
+
+  it('another answer than the one suggested names it as passed over, so the no is signed and kept', async () => {
+    const keep = suggestion({ to: 'keep' })
+    relayEvents.push(keep)
+    await setJournalStatus(entryFor(), 'rejected', '', { suggestion: keep.id, marker: 'declines' })
+    expect(stateOf(keep)).toBe('declined')
+    expect(todoBack()).toMatchObject({ status: 'rejected', statusBy: ME })
+  })
+
+  it('never accepts a suggestion someone turned down since the screen was read: the answer names nothing', async () => {
+    const keep = suggestion({ to: 'keep' })
+    // Turned down in another tab, signed by the same person, after this screen was read.
+    const no = buildDecline({ pubkey: ME, suggestion: suggestionOf(keep)!, createdAtMs: 1_795_970_003_000 })
+    relayEvents.push(keep, { ...no, id: (++n).toString(16).padStart(64, '0'), sig: '0'.repeat(128) } as SignedEvent)
+    await setJournalStatus(entryFor(), 'open', '', { suggestion: keep.id, marker: 'accepts' })
+    const [change] = mine().filter((e) => e.kind === 1851)
+    expect(tag(change!, 'value')).toBe('open')
+    expect(change!.tags.some((t) => t.includes(keep.id))).toBe(false)
+    expect(stateOf(keep)).toBe('declined')
   })
 
   it('a different answer than the one suggested names nothing, and the suggestion lapses', async () => {

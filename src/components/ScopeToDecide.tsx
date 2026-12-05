@@ -48,14 +48,16 @@ export interface TodoAnswers {
 
 /**
  * The status a move writes (record a-to-do-stays-a-simple-to-do…: Later is Open, Not doing Rejected, Done Resolved, put
- * back Proposed), and the suggestion it accepts when it is the very move one waiting on the To-do proposes: keeping one
- * Claude suggested keeping is that suggestion's yes, not a different answer that lapses it.
+ * back Proposed), and how it answers the suggestion waiting on the To-do: the very move it proposes accepts it (keeping
+ * one Claude suggested keeping is that suggestion's yes), and any other answer names it as passed over, so the no is
+ * signed and kept rather than read as unseen (record a-suggestion-is-a-signed-statement…).
  */
-export function moveOf(line: ScopeLine, move: TodoMove): { status: string; accepts?: string } {
+export function moveOf(line: ScopeLine, move: TodoMove): { status: string; answers?: { suggestion: string; marker: 'accepts' | 'declines' } } {
   const status = { later: 'open', not: 'rejected', done: 'resolved', back: 'proposed' }[move]
   const waiting = line.place === 'decide' && line.suggestion?.waiting ? line.suggestion : undefined
-  const same = waiting && ((move === 'later' && waiting.place.to === 'keep') || (move === 'not' && waiting.place.to === 'turn-down'))
-  return { status, ...(same ? { accepts: waiting.id } : {}) }
+  if (!waiting) return { status }
+  const same = (move === 'later' && waiting.place.to === 'keep') || (move === 'not' && waiting.place.to === 'turn-down')
+  return { status, answers: { suggestion: waiting.id, marker: same ? 'accepts' : 'declines' } }
 }
 
 /** A suggestion in words, for the opened line (the story's panel): what it would do, as a sentence. */

@@ -771,8 +771,8 @@ export function ProjectPage({
     project && !project.deleted && !archives?.ofProject(project.addr)
       ? {
           answer: (line, move) => {
-            const { status, accepts } = moveOf(line, move)
-            void journalActions.setStatus(line.todo, status, undefined, accepts)
+            const { status, answers } = moveOf(line, move)
+            void journalActions.setStatus(line.todo, status, undefined, answers)
           },
           busy: (address) => journalActions.answering.has(address),
         }
@@ -1046,6 +1046,8 @@ export function ProjectPage({
               entries={journal.state === 'ready' ? journal.entries : []}
               hrefOf={(other) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', entry: other.d })}
               {...(deleted || archive || entry.word === 'todo' ? {} : { actions: journalActions })}
+              // A To-do reached on the Journal tab reads as it does beside Scope to decide: its notice, never a status word.
+              {...(entry.word === 'todo' && todoShown ? { todo: todoShown } : {})}
               state={state}
               directory={directory}
               say={say}

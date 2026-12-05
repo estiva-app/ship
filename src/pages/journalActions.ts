@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { setJournalDecider, setJournalStatus, writeJournalEntry, type JournalWrite } from '@/api/journalWrites'
+import { setJournalDecider, setJournalStatus, writeJournalEntry, type JournalWrite, type SuggestionAnswer } from '@/api/journalWrites'
 import type { JournalEntry, JournalRead } from '@/api/useJournal'
 import type { Say } from './act'
 
@@ -28,9 +28,9 @@ export function useJournalActions(say: Say, reread: () => void, read: JournalRea
     written.current.clear()
     for (const address of released) hold(address, false)
   }, [entries])
-  const setStatus = async (entry: JournalEntry, status: string, replacement?: string, accepts?: string): Promise<JournalWrite> => {
+  const setStatus = async (entry: JournalEntry, status: string, replacement?: string, answers?: SuggestionAnswer): Promise<JournalWrite> => {
     hold(entry.address, true)
-    const result = await setJournalStatus(entry, status, replacement, accepts)
+    const result = await setJournalStatus(entry, status, replacement, answers)
     if (result.ok) {
       written.current.add(entry.address)
       reread()

@@ -159,10 +159,10 @@ describe('an opened To-do', () => {
   it('writes Later as Open, Not doing as Rejected, Done as Resolved and Put back as Proposed, accepting only the very move suggested', () => {
     const keep = LISTS.decide[1]!.lines[0]!
     const here = LISTS.decide[0]!.lines[0]!
-    expect(moveOf(keep, 'later')).toEqual({ status: 'open', accepts: 's-c' })
-    expect(moveOf(keep, 'not')).toEqual({ status: 'rejected' })
-    expect(moveOf(waiting(todo('t', 'Turn down'), { to: 'turn-down' }), 'not')).toEqual({ status: 'rejected', accepts: 's-t' })
-    expect(moveOf(here, 'later')).toEqual({ status: 'open' })
+    expect(moveOf(keep, 'later')).toEqual({ status: 'open', answers: { suggestion: 's-c', marker: 'accepts' } })
+    expect(moveOf(keep, 'not')).toEqual({ status: 'rejected', answers: { suggestion: 's-c', marker: 'declines' } })
+    expect(moveOf(waiting(todo('t', 'Turn down'), { to: 'turn-down' }), 'not')).toEqual({ status: 'rejected', answers: { suggestion: 's-t', marker: 'accepts' } })
+    expect(moveOf(here, 'later')).toEqual({ status: 'open', answers: { suggestion: 's-a', marker: 'declines' } })
     expect(moveOf({ ...keep, suggestion: { ...keep.suggestion!, waiting: false } }, 'later')).toEqual({ status: 'open' })
     expect(moveOf(LISTS.later[0]!, 'done')).toEqual({ status: 'resolved' })
     expect(moveOf(LISTS.later[0]!, 'back')).toEqual({ status: 'proposed' })

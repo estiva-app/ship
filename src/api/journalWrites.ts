@@ -1,4 +1,4 @@
-import { answering, openFile, writeChange, writeChanges, type FieldWrite } from '@estiva-app/interop'
+import { answering, openFile, suggestionsFor, writeChange, writeChanges, type FieldWrite, type SuggestionMarker } from '@estiva-app/interop'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 import { failureReason } from './failureReason'
 import { loadQuery } from './foreign'
@@ -91,6 +91,35 @@ export async function setJournalDecider(entry: Pick<JournalEntry, 'address' | 'd
   return written.ok ? { ok: true } : { ok: false, reason: refusedOf(written as { ok: boolean; refused?: string }) }
 }
 
+/** A suggestion an answer settles, and how: its yes, or a different answer that passes it over (SPEC §6.16). */
+export type SuggestionAnswer = { suggestion: string; marker: SuggestionMarker }
+
+const KIND_SUGGESTION_EVENT = 1853
+const KIND_ASSERTION = 9101
+
+/**
+ * Whether a suggestion still waits on the file as the relay has it now: read with what answers it and the file's own
+ * heads, by interop's reader, so an answer or a later change anyone made since the screen was read is seen.
+ */
+async function stillWaiting(
+  query: ReturnType<typeof loadQuery>,
+  entry: Pick<JournalEntry, 'd' | 'team'>,
+  opened: { root: { id: string }; fields: Record<string, { id: string } | undefined> },
+  id: string,
+): Promise<boolean> {
+  try {
+    const suggestions = ((await query([{ kinds: [KIND_SUGGESTION_EVENT], '#O': [entry.d] }] as never)) as SignedEvent[]).filter((e) => e.kind === KIND_SUGGESTION_EVENT)
+    if (!suggestions.some((e) => e.id === id)) return false
+    const answers = (await query([{ kinds: [FILE_CHANGE, KIND_ASSERTION], '#e': suggestions.map((e) => e.id) }] as never)) as SignedEvent[]
+    const heads = new Map(Object.entries(opened.fields).flatMap(([field, held]) => (held ? [[field, held.id] as [string, string]] : [])))
+    const read = suggestionsFor({ id: entry.d, team: entry.team }, { events: [...suggestions, ...answers], heads, first: opened.root.id })
+    return read.find((r) => r.suggestion.id === id)?.state.state === 'waiting'
+  } catch {
+    // Not known to wait: the answer is still written, naming nothing, and the suggestion lapses.
+    return false
+  }
+}
+
 /**
  * Set an entry's status, and while doing so its replacement: Superseded names the decision that replaced it, and any
  * other status clears a replacement it had, in the same change, so the link and the status are never apart.
@@ -100,11 +129,12 @@ export async function setJournalStatus(
   status: string,
   replacement = '',
   /**
-   * The suggestion this answer is (SCO-6): a To-do kept for Later, or marked Not doing, where that is the move a
-   * suggestion waiting on it proposes. The change names it, so it reads accepted rather than lapsed (SPEC §6.16).
+   * The suggestion this answer settles (SCO-6): accepted when the move is the one it proposes, declined when it is
+   * another. The change names it, so it reads answered by you rather than lapsed (SPEC §6.16). It is named only while
+   * it still waits as the relay has it now: a screen read before someone else answered it never overwrites that answer.
    * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-suggestion-is-a-signed-statement-beside-the-item-and-an-accept-is-one-change-that-names-it.md
    */
-  accepts?: string,
+  answers?: SuggestionAnswer,
 ): Promise<JournalWrite> {
   const query = loadQuery()
   const at = { kind: HIGHLIGHT_KIND, pubkey: entry.author, d: entry.d }
@@ -115,9 +145,10 @@ export async function setJournalStatus(
   const hadReplacement = Boolean(opened.fields.replacement?.value)
   if (status === 'superseded' || hadReplacement) fields.push({ field: 'replacement', value: status === 'superseded' ? replacement : '', prev: prevOf('replacement') })
   const current = async (field: string) => (await openFile(query, at, { text: false }))?.fields[field]?.event
+  const named = answers && (await stillWaiting(query, entry, opened, answers.suggestion)) ? answers : undefined
   const build = (input: FieldWrite & { createdAtMs: number }) => {
     const change = changeOf(entry, input, extraOf(input.field, input.value))
-    return accepts && input.field === 'status' ? answering(change, accepts, 'accepts') : change
+    return named && input.field === 'status' ? answering(change, named.suggestion, named.marker) : change
   }
   const only = fields[0]
   const written =
