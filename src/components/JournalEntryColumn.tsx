@@ -402,13 +402,14 @@ export function TodoMadeAnIssue({
   onUndo,
   busy = false,
 }: {
-  made: { title: string; ref?: string; project?: string; issueHref: string; by?: string; at?: number }
+  /** `newProject`: the project was made for it just now (story 7b: "…, a new project"). */
+  made: { title: string; ref?: string; project?: string; newProject?: boolean; issueHref: string; by?: string; at?: number }
   onClose: () => void
   /** Absent where you may not change it (a deleted or archived project). */
   onUndo?: () => void
   busy?: boolean
 }) {
-  const where = [made.ref, made.project ? `in ${made.project}` : undefined].filter(Boolean).join(' ')
+  const where = [made.ref, made.project ? `in ${made.project}${made.newProject ? ', a new project' : ''}` : undefined].filter(Boolean).join(' ')
   return (
     <div className="flex w-96 min-h-0 shrink-0 flex-col gap-4 border-l border-border-default p-4" data-todo-made-an-issue>
       <span className="flex items-center justify-between">

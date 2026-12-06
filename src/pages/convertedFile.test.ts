@@ -115,6 +115,30 @@ describe('a person makes Claude’s To-do an issue (SCO-7)', () => {
     expect(lines).toEqual(['QA-1 moved it to Issues page', 'QA-1 made it an issue', 'Claude put it under Issues page'])
   })
 
+  it('an issue someone wrote, made a To-do by another member and back, still reads as written by its writer', () => {
+    const Z = '1e2d3c4b-5a69-4788-9a0b-1c2d3e4f5a6b'
+    const MALLORY = 'e'.repeat(64)
+    const theirs = `30851:${CLAUDE}:${Z}`
+    const planted = `30852:${MALLORY}:${Z}`
+    const wrote = event(30851, [['d', Z], ['title', 'Real issue']], { pubkey: CLAUDE })
+    const added = event(30852, [['d', Z]], { pubkey: MALLORY })
+    const away = event(1851, [['a', theirs], ['O', Z], ['K', 'osnova.issue'], ['set', 'form', planted, wrote.id]], { pubkey: MALLORY })
+    const back = event(1851, [['a', planted], ['O', Z], ['K', 'osnova.highlight'], ['set', 'form', theirs, added.id]], { pubkey: MALLORY })
+    const issue = readState([wrote, added, away, back]).issues.find((i) => i.id === Z)!
+    expect(issue.author).toBe(CLAUDE)
+  })
+
+  it('a rename written inside the convert keeps its line beside "made it an issue"', () => {
+    // Its title as a change before (one written with the To-do is not a change, so History cannot say what it was).
+    const titled = event(1851, [['a', theirTodo], ['O', Y], ['K', 'osnova.highlight'], ['set', 'title', 'Show the empty state', written.id]], { pubkey: CLAUDE })
+    const renamed = { ...made, id: 'f'.repeat(64), created_at: titled.created_at + 1, tags: made.tags.map((t) => (t[1] === 'title' ? ['set', 'title', 'Draw the empty state', titled.id] : t)) } as SignedEvent
+    const state = readState([project, written, said, titled, form, renamed])
+    const issue = state.issues.find((i) => i.id === Y)!
+    const lines = historyFor(mine, withChangesOf(issue, state, [said, titled, renamed]), directory).map((entry) => entry.text)
+    expect(lines).toContain('renamed it from "Show the empty state" to "Draw the empty state"')
+    expect(lines).toContain('made it an issue')
+  })
+
   it('a later rename still says what it was renamed from', () => {
     const state = readState(all)
     const issue = state.issues.find((i) => i.id === Y)!

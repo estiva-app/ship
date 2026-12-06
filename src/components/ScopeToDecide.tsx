@@ -51,7 +51,8 @@ export interface TodoAnswers {
     here: { addr: string; title: string }
     projects: { value: string; label: string }[]
     make: (line: ScopeLine, project: string) => void
-    makeInNew: (line: ScopeLine) => void
+    /** New project… opens the dialog, with the name Claude suggested for a follow-up project when there is one. */
+    makeInNew: (line: ScopeLine, title?: string) => void
   }
   /** A move is out for this To-do (by its address): its buttons wait until the read that shows it. */
   busy: (address: string) => boolean
@@ -345,7 +346,7 @@ function TodoButtons({ line, answers }: { line: ScopeLine; answers: TodoAnswers 
     </Button>
   )
   // Make it an issue first, on its own line: the picker starts where Claude would put it, else in this project (story 2).
-  const make = answers.issue && line.place !== 'done' ? <MakeIssue key="issue" line={line} issue={answers.issue} busy={busy} /> : undefined
+  const make = answers.issue && line.place !== 'done' ? <MakeIssue key={`issue-${line.todo.address}`} line={line} issue={answers.issue} busy={busy} /> : undefined
   switch (line.place) {
     case 'decide':
       return [make, button('later', 'Later', 'outlined'), button('not', 'Not doing', 'outlined')]
@@ -359,20 +360,24 @@ function TodoButtons({ line, answers }: { line: ScopeLine; answers: TodoAnswers 
 }
 
 const NEW_PROJECT = '__new'
+const SUGGESTED_PROJECT = '__new-suggested'
 
 /**
  * Make it an issue, in [project] (SCO-7; the approved story's MakeIssue): the issue page's Project picker, limited to
  * the team, with New project… last, which opens Ship's own New project dialog. It starts on the project Claude
- * suggested when that suggestion waits, else on this project.
+ * suggested when that suggestion waits, else on this project; a follow-up project Claude suggested is listed by its
+ * name, and making it an issue there opens the dialog with that name (story 7b).
  */
 function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<TodoAnswers['issue']>; busy: boolean }) {
   const waiting = line.place === 'decide' && line.suggestion?.waiting ? line.suggestion.place : undefined
   const suggested = waiting?.to === 'issue' && issue.projects.some((p) => p.value === waiting.project) ? waiting.project : undefined
-  const [project, setProject] = useState(suggested ?? issue.here.addr)
+  const followUp = waiting?.to === 'new-project' ? waiting.title : undefined
+  const [project, setProject] = useState(suggested ?? (followUp ? SUGGESTED_PROJECT : issue.here.addr))
+  const make = () => (project === SUGGESTED_PROJECT ? issue.makeInNew(line, followUp) : issue.make(line, project))
   return (
     <span className="flex w-full min-w-0 items-center gap-2">
       <span className="flex shrink-0">
-        <Button size="small" variant="outlined" disabled={busy} onClick={() => issue.make(line, project)}>
+        <Button size="small" variant="outlined" disabled={busy} onClick={make}>
           Make it an issue
         </Button>
       </span>
@@ -380,11 +385,16 @@ function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<
       <span className="min-w-0 flex-1">
         <Select
           size="small"
+          fill="wash"
           value={project}
           onChange={(value) => (value === NEW_PROJECT ? issue.makeInNew(line) : setProject(value))}
           ariaLabel="Project"
           disabled={busy}
-          options={[...issue.projects, { value: NEW_PROJECT, label: 'New project…' }]}
+          options={[
+            ...issue.projects,
+            ...(followUp ? [{ value: SUGGESTED_PROJECT, label: `New project: ${followUp}` }] : []),
+            { value: NEW_PROJECT, label: 'New project…' },
+          ]}
         />
       </span>
     </span>
@@ -395,9 +405,10 @@ function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<
  * How making it an issue in `project` answers the suggestion waiting on it (SCO-7), as Later and Not doing do (SCO-6):
  * its yes when it proposed this very project, else a different answer that passes it over.
  */
-export function issueAnswerOf(line: ScopeLine, project: string): { suggestion: string; marker: 'accepts' | 'declines' } | undefined {
+export function issueAnswerOf(line: ScopeLine, project: { addr: string; title: string }): { suggestion: string; marker: 'accepts' | 'declines' } | undefined {
   const waiting = line.place === 'decide' && line.suggestion?.waiting ? line.suggestion : undefined
   if (!waiting) return undefined
-  const same = waiting.place.to === 'issue' && waiting.place.project === project
+  // A follow-up project made with the name Claude suggested is that suggestion's yes too (story 7b).
+  const same = (waiting.place.to === 'issue' && waiting.place.project === project.addr) || (waiting.place.to === 'new-project' && waiting.place.title.trim() === project.title.trim())
   return { suggestion: waiting.id, marker: same ? 'accepts' : 'declines' }
 }

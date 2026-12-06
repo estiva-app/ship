@@ -66,7 +66,10 @@ export function historyFor(addr: string, state: FolderState, directory: Director
       const previous = before.get(change.field)
       before.set(change.field, change.value)
       // Still what the field was, for the line of the next change to it; no line of its own.
-      if (converts.has(change.id) && MAPPED_BY_A_CONVERT.has(change.field)) return []
+      // A title or summary only when it says what the file already said: one changed inside a convert keeps its line.
+      // A status and a ref are always the other type's (each type has its own vocabulary and numbering).
+      const restated = change.field === 'status' || change.field === 'ref' || previous === undefined || previous === change.value
+      if (converts.has(change.id) && MAPPED_BY_A_CONVERT.has(change.field) && restated) return []
       // Who asked and why, beside the change (record an-agents-change-says-why-in-its-note): "Miky asked to make it an issue: …".
       // An agent's change must say why, and an archive's resolution is its why; a person's change from Ship carries
       // only the action's label ("Rename", "Status → done"), which the line already says, so it is left out.

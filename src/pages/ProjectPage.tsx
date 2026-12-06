@@ -739,7 +739,7 @@ export function ProjectPage({
   const listedEntry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
   // A To-do opens beside the Issues tab, where Scope to decide lists it (SCO-5); by its link, beside its project (ATO-4).
   const listedTodo = journal.state === 'ready' && entryId ? journal.todos?.find((e) => e.d === entryId) : undefined
-  const lookup = useTodo(journal.state === 'ready' && entryId && !listedEntry && !listedTodo ? entryId : undefined, journalAbouts, journal.state === 'ready' ? journal.todos : undefined)
+  const lookup = useTodo(journal.state === 'ready' && entryId && !listedEntry && !listedTodo ? entryId : undefined, journalAbouts, journal.state === 'ready' ? journal.todos?.map((t) => t.address).join() : undefined)
   const todo = listedTodo ?? (lookup?.state === 'found' ? lookup.entry : undefined)
   const entry = listedEntry ?? (journal.state === 'ready' ? todo : undefined)
   // Scope to decide (SCO-5): the To-dos the Journal's read holds, and the suggestions waiting on them. A person is a key
@@ -783,12 +783,14 @@ export function ProjectPage({
       return next
     })
   // The To-do a New project… was opened for: the project is made, then the To-do becomes its first issue (story 7b).
-  const [newProjectFor, setNewProjectFor] = useState<ScopeLine | null>(null)
+  const [newProjectFor, setNewProjectFor] = useState<{ line: ScopeLine; title?: string } | null>(null)
+  // The project made for a To-do here, so the panel says it is new ("…, a new project", story 7b).
+  const [madeProject, setMadeProject] = useState<string>()
   const unfinishedProject = useUnfinished('Project')
   const convert = async (line: ScopeLine, target: Project): Promise<boolean> => {
     holdConvert(line.todo.address, true)
     try {
-      const made = await makeTodoAnIssue(line.todo, target, state, issueAnswerOf(line, target.addr))
+      const made = await makeTodoAnIssue(line.todo, target, state, issueAnswerOf(line, target))
       if (!made.ok) {
         say(made.reason, 'error')
         return false
@@ -825,7 +827,7 @@ export function ProjectPage({
               const target = state.projects.find((p) => p.addr === addr)
               if (target) void convert(line, target)
             },
-            makeInNew: (line) => setNewProjectFor(line),
+            makeInNew: (line, title) => setNewProjectFor({ line, ...(title ? { title } : {}) }),
           },
         }
       : undefined
@@ -836,6 +838,7 @@ export function ProjectPage({
           title: lookup.title,
           ...(lookup.ref ? { ref: lookup.ref } : {}),
           ...(lookup.project ? { project: projectTitle(lookup.project) ?? 'a project you can’t see' } : {}),
+          ...(lookup.project && lookup.project === madeProject ? { newProject: true } : {}),
           issueHref: href({ name: 'issue', d: lookup.d, slug: lookup.title }),
           ...(lookup.by && lookup.at ? { by: lookup.by === me ? 'you' : directory.nameOf(lookup.by), at: lookup.at } : {}),
         }
@@ -1294,6 +1297,7 @@ export function ProjectPage({
         <NewProjectDialog
           teams={teams?.filter((t) => t.id === project.contentFolder).map((t) => ({ id: t.id, name: t.name ?? 'Untitled team', hasState: t.hasState }))}
           {...(project.contentFolder ? { team: project.contentFolder } : {})}
+          {...(newProjectFor.title ? { title: newProjectFor.title } : {})}
           suggestKey={(title) => suggestKey(title, takenKeys(state.projects, state.issues))}
           keyProblem={(key) => keyProblem(key, state.projects, state.issues)}
           onClose={() => {
@@ -1303,11 +1307,13 @@ export function ProjectPage({
           onCreate={async (draft) => {
             const result = await createProject(draft, unfinishedProject.held())
             if (!unfinishedProject.landed(result, say)) return false
-            const line = newProjectFor
+            const { line } = newProjectFor
             setNewProjectFor(null)
             // The new project as numbering needs it: its address, its team and the key just written with it.
             const made = { addr: result.addr, id: result.addr.split(':')[2] ?? '', title: draft.title, key: draft.key, contentFolder: draft.team.folder, fields: {} } as unknown as Project
-            if (await convert(line, made)) say(`Project created, with this To-do as its first issue`)
+            setMadeProject(result.addr)
+            // The panel then says where it went, "…, a new project": no second message for the same thing.
+            await convert(line, made)
             return true
           }}
         />
