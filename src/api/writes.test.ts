@@ -23,7 +23,7 @@ vi.mock('./foreign', () => ({ readFolderListing: vi.fn(), loadQuery: () => async
 import { clockProblem } from './clock'
 import { readFolderListing } from './foreign'
 import { store } from './store'
-import { archiveProject, createFolder, createIssue, createProject, editMessage, moveProject, renameFolder, reply, setIssueField, setListedInTopic, setProjectField, startConversation } from './writes'
+import { archiveProject, createFolder, createIssue, createProject, editMessage, moveProject, refForIssueIn, renameFolder, reply, setIssueField, setListedInTopic, setProjectField, startConversation } from './writes'
 import { addrToNaddr, Relay, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
 import { Store } from '../nostr/store'
 import { SignerTokenExpired, type Signer } from '../nostr/signer'
@@ -91,6 +91,16 @@ describe('which Folder each write goes to', () => {
     const result = await createIssue(PROJECT, { projects: [PROJECT], issues: [ISSUE, { ...ISSUE, ref: 'REL-7' }, { ...ISSUE, ref: 'DES-9' }], deletedIssues: [{ ...ISSUE, addr: `30851:${PK}:gone`, ref: 'REL-9' }] }, { title: 'New', description: 'd' })
     expect(s.createIssueInOrder).toHaveBeenCalledWith(expect.objectContaining({ folder: 'content-folder', title: 'New', description: 'd', projectAddr: PROJECT.addr, ref: 'REL-10' }))
     expect(result).toEqual({ ok: true, addr: '30851:me:new', folder: 'content-folder' })
+  })
+
+  it('a To-do made an issue takes the next ref, deleted ones counted, and keeps the one it held under that key (SCO-7)', async () => {
+    s.deletedIssueEvents.mockResolvedValue([])
+    const visible = { projects: [PROJECT], issues: [ISSUE, { ...ISSUE, ref: 'REL-7' }], deletedIssues: [{ ...ISSUE, addr: `30851:${PK}:gone`, ref: 'REL-9' }] }
+    expect(await refForIssueIn(PROJECT, visible)).toBe('REL-10')
+    // Turned back and made an issue again in the same project: its number stays taken, so it keeps it.
+    expect(await refForIssueIn(PROJECT, visible, 'REL-4')).toBe('REL-4')
+    // Made an issue in another project once: that project's ref is not this one's.
+    expect(await refForIssueIn(PROJECT, visible, 'DES-4')).toBe('REL-10')
   })
 
 })

@@ -573,6 +573,18 @@ export async function createIssue(project: Project, visible: Visible, draft: { t
 }
 
 /**
+ * The ref an issue gets in `project`, numbered as {@link createIssue} numbers a new one (SHI-4), deleted issues
+ * counted. A ref it already holds under the project's key is kept: a ref stays taken (SPEC §6.15), so a To-do made an
+ * issue again, or turned back and made one again, keeps its number.
+ */
+export async function refForIssueIn(project: Project, visible: Visible, held?: string): Promise<string> {
+  const numbering = await withDeleted(visible)
+  const key = await keyFor(project, numbering)
+  if (held && keyOfRef(held) === key) return held
+  return nextRef(key, numbering.issues.map((one) => one.ref))
+}
+
+/**
  * A creation whose first record landed and whose text did not (SPEC §6.1):
  * the file exists without its words. The page keeps the person's words and
  * this, and Create again sends the rest with `finish`, never the record.

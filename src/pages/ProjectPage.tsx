@@ -82,9 +82,14 @@ import { useJournal, useJournalNew, useTodo } from '@/api/useJournal'
 import { ProjectJournal } from '@/components/JournalList'
 import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
-import { JournalEntryColumn, TodoNotPlaced } from '@/components/JournalEntryColumn'
-import { moveOf, ScopeToDecide, todoStanding, type TodoAnswers } from '@/components/ScopeToDecide'
-import { cannotTakeIn, placeOf as scopePlaceOf, useScope } from '@/api/useScope'
+import { JournalEntryColumn, TodoMadeAnIssue, TodoNotPlaced } from '@/components/JournalEntryColumn'
+import { issueAnswerOf, moveOf, ScopeToDecide, todoStanding, type TodoAnswers } from '@/components/ScopeToDecide'
+import { cannotTakeIn, placeOf as scopePlaceOf, useScope, type ScopeLine } from '@/api/useScope'
+import { makeTodoAnIssue, turnBackIntoTodo } from '@/api/journalWrites'
+import { createProject } from '@/api/writes'
+import { NewProjectDialog } from '@/components/NewProjectDialog'
+import { keyProblem, suggestKey, takenKeys } from '@/nostr/keys'
+import type { Project } from '@/nostr/files'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
 import { hrefForIssue, rowFor } from './IssuesPage'
 import { MoveProject } from '@/components/MoveProject'
@@ -734,7 +739,7 @@ export function ProjectPage({
   const listedEntry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
   // A To-do opens beside the Issues tab, where Scope to decide lists it (SCO-5); by its link, beside its project (ATO-4).
   const listedTodo = journal.state === 'ready' && entryId ? journal.todos?.find((e) => e.d === entryId) : undefined
-  const lookup = useTodo(journal.state === 'ready' && entryId && !listedEntry && !listedTodo ? entryId : undefined, journalAbouts)
+  const lookup = useTodo(journal.state === 'ready' && entryId && !listedEntry && !listedTodo ? entryId : undefined, journalAbouts, journal.state === 'ready' ? journal.todos?.map((t) => t.address).join() : undefined)
   const todo = listedTodo ?? (lookup?.state === 'found' ? lookup.entry : undefined)
   const entry = listedEntry ?? (journal.state === 'ready' ? todo : undefined)
   // Scope to decide (SCO-5): the To-dos the Journal's read holds, and the suggestions waiting on them. A person is a key
@@ -767,6 +772,46 @@ export function ProjectPage({
   const journalActions = useJournalActions(say, journal.retry, journal)
   // A person's answer to a To-do (SCO-6), signed as them and read back by the Journal's next read; none on a deleted
   // or archived project, where nothing is written. In our workspace only a person answers, and Ship is a person's app.
+  // Make it an issue (SCO-7): a To-do converts in place, signed as you, and the panel then says where it went. A To-do
+  // being converted, or turned back, waits as an answered one does, until the reads that show it have landed.
+  const [converting, setConverting] = useState<ReadonlySet<string>>(new Set())
+  const holdConvert = (address: string, on: boolean) =>
+    setConverting((held) => {
+      const next = new Set(held)
+      if (on) next.add(address)
+      else next.delete(address)
+      return next
+    })
+  // The To-do a New project… was opened for: the project is made, then the To-do becomes its first issue (story 7b).
+  const [newProjectFor, setNewProjectFor] = useState<{ line: ScopeLine; title?: string } | null>(null)
+  // The project made for a To-do here, so the panel says it is new ("…, a new project", story 7b).
+  const [madeProject, setMadeProject] = useState<string>()
+  const unfinishedProject = useUnfinished('Project')
+  const convert = async (line: ScopeLine, target: Project): Promise<boolean> => {
+    holdConvert(line.todo.address, true)
+    try {
+      const made = await makeTodoAnIssue(line.todo, target, state, issueAnswerOf(line, target))
+      if (!made.ok) {
+        say(made.reason, 'error')
+        return false
+      }
+      // The issue lists under its project at once, and Scope to decide drops it: both reads land before the buttons free.
+      await refresh([line.todo.team])
+      journal.retry()
+      return true
+    } finally {
+      holdConvert(line.todo.address, false)
+    }
+  }
+  // The team's projects an issue may go to (the issue page's Project picker, limited to the team: a convert never
+  // changes a file's team): none archived or deleted, and no "No project".
+  const teamProjects = useMemo(
+    () =>
+      project
+        ? state.projects.filter((p) => p.contentFolder === project.contentFolder && !p.deleted && !archives?.ofProject(p.addr)).map((p) => ({ value: p.addr, label: p.title }))
+        : [],
+    [project, state.projects, archives],
+  )
   const todoAnswers: TodoAnswers | undefined =
     project && !project.deleted && !archives?.ofProject(project.addr)
       ? {
@@ -774,7 +819,42 @@ export function ProjectPage({
             const { status, answers } = moveOf(line, move)
             void journalActions.setStatus(line.todo, status, undefined, answers)
           },
-          busy: (address) => journalActions.answering.has(address),
+          busy: (address) => journalActions.answering.has(address) || converting.has(address),
+          issue: {
+            here: { addr: project.addr, title: project.title },
+            projects: teamProjects,
+            make: (line, addr) => {
+              const target = state.projects.find((p) => p.addr === addr)
+              if (target) void convert(line, target)
+            },
+            makeInNew: (line, title) => setNewProjectFor({ line, ...(title ? { title } : {}) }),
+          },
+        }
+      : undefined
+  // A To-do made an issue since (SCO-7, story 7): where it went, with Undo, which turns it back with the status it had.
+  const madeAnIssue =
+    lookup?.state === 'converted'
+      ? {
+          title: lookup.title,
+          ...(lookup.ref ? { ref: lookup.ref } : {}),
+          ...(lookup.project ? { project: projectTitle(lookup.project) ?? 'a project you can’t see' } : {}),
+          ...(lookup.project && lookup.project === madeProject ? { newProject: true } : {}),
+          issueHref: href({ name: 'issue', d: lookup.d, slug: lookup.title }),
+          ...(lookup.by && lookup.at ? { by: lookup.by === me ? 'you' : directory.nameOf(lookup.by), at: lookup.at } : {}),
+        }
+      : undefined
+  const undoConvert =
+    lookup?.state === 'converted' && todoAnswers
+      ? async () => {
+          holdConvert(lookup.issue, true)
+          try {
+            const back = await turnBackIntoTodo({ d: lookup.d, team: lookup.team, issue: lookup.issue })
+            if (!back.ok) return say(back.reason, 'error')
+            await refresh([lookup.team])
+            journal.retry()
+          } finally {
+            holdConvert(lookup.issue, false)
+          }
         }
       : undefined
   // Where the opened To-do stands, with its answers: a person's Done reads Done, with Undo (story 5).
@@ -790,7 +870,7 @@ export function ProjectPage({
         })
       : undefined
   // An entry opened beside the Journal takes the comments' place: while it is open they are not on screen, so not seen.
-  const commentsShown = side.comments.shown && !(entry && tab === 'journal') && !(entryId && tab === 'issues' && (todo || lookup?.state === 'elsewhere' || lookup?.state === 'unreadable'))
+  const commentsShown = side.comments.shown && !(entry && tab === 'journal') && !(entryId && tab === 'issues' && (todo || lookup?.state === 'elsewhere' || lookup?.state === 'unreadable' || lookup?.state === 'converted'))
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
   // Only while the column is shown, where the feed is drawn: hidden, nothing is read (66b31c4b, Miky 2026-10-06).
@@ -1033,6 +1113,13 @@ export function ProjectPage({
                 onClose={() => go({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues' })}
                 {...(todoShown ? { todo: todoShown } : {})}
               />
+            ) : madeAnIssue && lookup?.state === 'converted' ? (
+              <TodoMadeAnIssue
+                made={madeAnIssue}
+                busy={converting.has(lookup.issue)}
+                onClose={() => go({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues' })}
+                {...(undoConvert ? { onUndo: () => void undoConvert() } : {})}
+              />
             ) : lookup?.state === 'elsewhere' || lookup?.state === 'unreadable' ? (
               <TodoNotPlaced
                 nameOf={directory.nameOf}
@@ -1199,6 +1286,34 @@ export function ProjectPage({
             if (!unfinished.landed(result, say)) return false
             await refresh([result.folder ?? project.contentFolder])
             say('Issue created')
+            return true
+          }}
+        />
+      )}
+
+      {newProjectFor && (
+        // New project… from a To-do (SCO-7, story 7b): Ship's own dialog, in this project's team only (a convert never
+        // changes a file's team); made, it is Planned, and the To-do becomes its first issue.
+        <NewProjectDialog
+          teams={teams?.filter((t) => t.id === project.contentFolder).map((t) => ({ id: t.id, name: t.name ?? 'Untitled team', hasState: t.hasState }))}
+          {...(project.contentFolder ? { team: project.contentFolder } : {})}
+          {...(newProjectFor.title ? { title: newProjectFor.title } : {})}
+          suggestKey={(title) => suggestKey(title, takenKeys(state.projects, state.issues))}
+          keyProblem={(key) => keyProblem(key, state.projects, state.issues)}
+          onClose={() => {
+            unfinishedProject.forget()
+            setNewProjectFor(null)
+          }}
+          onCreate={async (draft) => {
+            const result = await createProject(draft, unfinishedProject.held())
+            if (!unfinishedProject.landed(result, say)) return false
+            const { line } = newProjectFor
+            setNewProjectFor(null)
+            // The new project as numbering needs it: its address, its team and the key just written with it.
+            const made = { addr: result.addr, id: result.addr.split(':')[2] ?? '', title: draft.title, key: draft.key, contentFolder: draft.team.folder, fields: {} } as unknown as Project
+            setMadeProject(result.addr)
+            // The panel then says where it went, "…, a new project": no second message for the same thing.
+            await convert(line, made)
             return true
           }}
         />

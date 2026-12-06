@@ -50,8 +50,11 @@ vi.mock('./store', () => ({
   signer: { pubkey: 'a'.repeat(64), sign: async (event: UnsignedEvent) => ({ ...event, id: (++n).toString(16).padStart(64, '0'), sig: '0'.repeat(128) }) },
 }))
 vi.mock('./foreign', () => ({ loadQuery: () => query }))
+vi.mock('./clock', () => ({ clockProblem: async () => null }))
+// Numbering is writes.ts's own (SHI-4), tested there: here the next ref under the project's key is SCOPE-9.
+vi.mock('./writes', () => ({ refForIssueIn: async (_project: unknown, _visible: unknown, held?: string) => (held?.startsWith('SCOPE-') ? held : 'SCOPE-9') }))
 
-const { setJournalDecider, setJournalStatus, writeJournalEntry } = await import('./journalWrites')
+const { makeTodoAnIssue, setJournalDecider, setJournalStatus, turnBackIntoTodo, writeJournalEntry } = await import('./journalWrites')
 const { entryOf, todoOf } = await import('./useJournal')
 
 /** Claude's own call about an issue, filed in the issue's team, as the agent records it: Proposed, nobody's status yet. */
@@ -238,6 +241,94 @@ describe('writing an entry by hand', () => {
     const description = mine().find((e) => tag(e, 'field') === 'description')!
     expect(tag(description, 'value')).toBe('A *star* stays a star.')
     expect(description.tags.some((t) => t[0] === 'content-format')).toBe(false)
+  })
+})
+
+describe('making a To-do an issue (SCO-7)', () => {
+  const PROJECT_ADDR = `30850:${CLAUDE}:${PROJECT}`
+  const OTHER_ADDR = `30850:${CLAUDE}:${NEW}`
+  const project = (addr = PROJECT_ADDR) => ({ addr, key: 'SCOPE' }) as never
+  const visible = { projects: [], issues: [] }
+  // Claude's To-do about the project, as the agent parks one: written by Claude, Proposed, in the issue's team.
+  beforeEach(() => {
+    relayEvents[0] = { ...relayEvents[0]!, tags: relayEvents[0]!.tags.map((t) => (t[0] === 'set' && t[1] === 'word' ? ['set', 'word', 'todo'] : t)) }
+  })
+  /** The file as a reader folds it now: its current form, and each field's value. */
+  const fileNow = () => {
+    const file = filesOf(relayEvents).find((f) => tag(f.root, 'd') === D)!
+    return { address: file.address, ...Object.fromEntries(Object.entries(file.fields).map(([field, held]) => [field, held?.value])) }
+  }
+  const sets = (e: SignedEvent) => Object.fromEntries(e.tags.filter((t) => t[0] === 'set').map((t) => [t[1], t[2]]))
+
+  it('writes an empty issue form signed as you, then one change on the To-do that makes it a To do issue of the project', async () => {
+    expect(await makeTodoAnIssue(entryFor(), project(), visible)).toEqual({ ok: true, issue: `30851:${ME}:${D}` })
+    const [form, convert] = mine()
+    // The issue form: the To-do's id and team only, as the relay keeps a form (SPEC §6.15).
+    expect(form).toMatchObject({ kind: 30851, pubkey: ME, content: '' })
+    expect(form!.tags).toEqual([['d', D], ['h', ISSUE_TEAM]])
+    // One change, written on the To-do it leaves, setting every value an issue shows.
+    expect(convert).toMatchObject({ kind: 1851, pubkey: ME })
+    expect(tag(convert!, 'a')).toBe(`30852:${CLAUDE}:${D}`)
+    expect(tag(convert!, 'K')).toBe('osnova.highlight')
+    expect(sets(convert!)).toEqual({ form: `30851:${ME}:${D}`, title: 'Keep 5 min', status: 'todo', project: PROJECT_ADDR, ref: 'SCOPE-9' })
+    expect(convert!.tags).toContainEqual(['stage', 'status', 'open'])
+    expect(convert!.tags).toContainEqual(['A', PROJECT_ADDR])
+    expect(fileNow()).toMatchObject({ address: `30851:${ME}:${D}`, status: 'todo', project: PROJECT_ADDR, ref: 'SCOPE-9', title: 'Keep 5 min' })
+  })
+
+  it('in another project of the team, it is that project’s issue, still filed in the To-do’s team', async () => {
+    await makeTodoAnIssue(entryFor(), project(OTHER_ADDR), visible)
+    const convert = mine().find((e) => e.kind === 1851)!
+    expect(tag(convert, 'h')).toBe(ISSUE_TEAM)
+    expect(fileNow()).toMatchObject({ address: `30851:${ME}:${D}`, project: OTHER_ADDR })
+  })
+
+  it('Undo turns it back into the To-do, kept for Later as it was, with no second issue form', async () => {
+    await setJournalStatus(entryFor(), 'open')
+    await makeTodoAnIssue(entryFor(), project(), visible)
+    expect(await turnBackIntoTodo({ d: D, team: ISSUE_TEAM, issue: `30851:${ME}:${D}` })).toEqual({ ok: true, issue: `30851:${ME}:${D}` })
+    const back = mine().at(-1)!
+    expect(tag(back, 'a')).toBe(`30851:${ME}:${D}`)
+    expect(tag(back, 'K')).toBe('osnova.issue')
+    expect(sets(back)).toMatchObject({ form: `30852:${CLAUDE}:${D}`, status: 'open' })
+    expect(back.tags).toContainEqual(['stage', 'status', 'accepted'])
+    expect(fileNow()).toMatchObject({ address: `30852:${CLAUDE}:${D}`, status: 'open' })
+    // Made an issue again, it takes the form it had and keeps its ref, never a second one.
+    await makeTodoAnIssue(entryFor(), project(), visible)
+    expect(mine().filter((e) => e.kind === 30851)).toHaveLength(1)
+    expect(fileNow()).toMatchObject({ address: `30851:${ME}:${D}`, status: 'todo', ref: 'SCOPE-9' })
+  })
+
+  it('making it an issue in the project Claude suggested names that suggestion, so it reads accepted', async () => {
+    const built = buildSuggestion({
+      pubkey: CLAUDE,
+      file: { address: `30852:${CLAUDE}:${D}`, id: D, type: 'osnova.highlight', team: ISSUE_TEAM },
+      answer: todoAnswer({ to: 'issue', project: PROJECT_ADDR }, { statusHead: '', formHead: '' }),
+      reason: 'build it next',
+      createdAtMs: 1_795_970_002_000,
+    })
+    if (typeof built === 'string') throw new Error(built)
+    const suggested = { ...built, id: (++n).toString(16).padStart(64, '0'), sig: '0'.repeat(128) } as SignedEvent
+    relayEvents.push(suggested)
+    await makeTodoAnIssue(entryFor(), project(), visible, { suggestion: suggested.id, marker: 'accepts' })
+    const convert = mine().find((e) => e.kind === 1851)!
+    expect(convert.tags.some((t) => t.includes(suggested.id))).toBe(true)
+  })
+
+  it('a convert someone made first is theirs: the relay’s refusal is said in plain words, never written over', async () => {
+    await makeTodoAnIssue(entryFor(), project(), visible)
+    const before = mine().length
+    refuse = 'conflict: form follows ' + 'f'.repeat(64)
+    expect(await turnBackIntoTodo({ d: D, team: ISSUE_TEAM, issue: `30851:${ME}:${D}` })).toEqual({ ok: false, reason: 'Someone changed it at the same time. Reload to see where it is now.' })
+    refuse = undefined
+    expect(mine()).toHaveLength(before)
+  })
+
+  it('an issue already is not converted again', async () => {
+    await makeTodoAnIssue(entryFor(), project(), visible)
+    const before = mine().length
+    expect(await makeTodoAnIssue(entryFor(), project(), visible)).toEqual({ ok: false, reason: 'It is an issue already. Reload to see it.' })
+    expect(mine()).toHaveLength(before)
   })
 })
 
