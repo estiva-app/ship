@@ -816,20 +816,34 @@ export function ProjectPage({
   // Accept and Accept all (SCO-8): each line where its suggestion says, one signed answer per To-do, in turn; the lines
   // wait until Ship and the Journal have read them back, once, after the last. A line that fails is said, with how many
   // landed before it.
-  const accept = async (lines: ScopeLine[]) => {
-    if (!project) return
+  // One Accept at a time, and what earlier ones made (refs, follow-up projects) counted until Ship reads it back, so a
+  // second Accept pressed before then never numbers the same ref or makes a second project of one name.
+  const acceptQueue = useRef<Promise<void>>(Promise.resolve())
+  const acceptEarlier = useRef<{ refs: string[]; projects: Project[] }>({ refs: [], projects: [] })
+  const latestState = useRef(state)
+  latestState.current = state
+  const accept = (lines: ScopeLine[]) => {
     for (const line of lines) holdConvert(line.todo.address, true)
+    acceptQueue.current = acceptQueue.current.then(() => acceptNow(lines)).catch(() => undefined)
+  }
+  const acceptNow = async (lines: ScopeLine[]) => {
+    if (!project) return
     try {
       const team = project.contentFolder
+      // A team this reader has not read is not guessed: a follow-up project waits for it.
+      const hasState = teams?.find((t) => t.id === team)?.hasState
       const run = await acceptSuggestions(lines, {
-        team: { folder: team, ...(teams ? { hasState: teams.find((t) => t.id === team)?.hasState ?? false } : {}) },
-        visible: state,
+        team: { folder: team, ...(hasState !== undefined ? { hasState } : {}) },
+        visible: latestState.current,
+        me,
         answered: (line) => journalActions.wrote(line.todo.address),
+        earlier: acceptEarlier.current,
       })
       if (run.made.length) setMadeProject(run.made.at(-1))
       if (run.failed) {
         const title = run.failed.line.todo.title || 'Untitled To-do'
-        say(lines.length > 1 ? `${run.accepted} of ${lines.length} accepted. “${title}” wasn’t: ${run.failed.reason}` : run.failed.reason, 'error')
+        // A group says how far it got: the reason's own "nothing was changed" is about that To-do and the ones after it.
+        say(lines.length > 1 ? `${run.accepted} of ${lines.length} accepted; “${title}” and the ones after it weren’t. ${run.failed.reason.replace(', so nothing was changed', '')}` : run.failed.reason, 'error')
       }
       if (run.accepted || run.made.length) {
         await refresh([...new Set([team, ...lines.map((l) => l.todo.team)])])

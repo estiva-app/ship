@@ -99,8 +99,15 @@ export async function setJournalDecider(entry: Pick<JournalEntry, 'address' | 'd
   return written.ok ? { ok: true } : { ok: false, reason: refusedOf(written as { ok: boolean; refused?: string }) }
 }
 
-/** A suggestion an answer settles, and how: its yes, or a different answer that passes it over (SPEC §6.16). */
-export type SuggestionAnswer = { suggestion: string; marker: SuggestionMarker }
+/**
+ * A suggestion an answer settles, and how: its yes, or a different answer that passes it over (SPEC §6.16). `only`
+ * (Accept, SCO-8): the answer is the suggestion itself, so it is written only while the suggestion still waits; one
+ * answered or lapsed since the screen was read is no longer offered, and acting on it would undo that answer.
+ */
+export type SuggestionAnswer = { suggestion: string; marker: SuggestionMarker; only?: boolean }
+
+/** Accept on a suggestion someone answered since the screen was read: nothing is written. */
+export const ANSWERED_SINCE = 'Someone answered this To-do since the page was read, so nothing was changed. Reload to see it.'
 
 const KIND_SUGGESTION_EVENT = 1853
 const KIND_ASSERTION = 9101
@@ -154,6 +161,7 @@ export async function setJournalStatus(
   if (status === 'superseded' || hadReplacement) fields.push({ field: 'replacement', value: status === 'superseded' ? replacement : '', prev: prevOf('replacement') })
   const current = async (field: string) => (await openFile(query, at, { text: false }))?.fields[field]?.event
   const named = answers && (await stillWaiting(query, entry, opened, answers.suggestion)) ? answers : undefined
+  if (answers?.only && !named) return { ok: false, reason: ANSWERED_SINCE }
   const build = (input: FieldWrite & { createdAtMs: number }) => {
     const change = changeOf(entry, input, extraOf(input.field, input.value))
     return named && input.field === 'status' ? answering(change, named.suggestion, named.marker) : change
@@ -289,6 +297,8 @@ export async function makeTodoAnIssue(
   const forms = await formsById(query, todo.d, todo.team).catch(() => undefined)
   if (!opened || !forms) return { ok: false, reason: UNREAD }
   if (!opened.address.startsWith(`${HIGHLIGHT_KIND}:`)) return { ok: false, reason: 'It is an issue already. Reload to see it.' }
+  // Accept acts on the suggestion only while it waits: checked before anything is written, the issue form included.
+  if (answers?.only && !(await stillWaiting(query, todo, { root: opened.root, fields: opened.fields }, answers.suggestion))) return { ok: false, reason: ANSWERED_SINCE }
   const first = forms[0] ?? opened.root
   // The issue form it had, else a new one signed as you: the relay keeps one form of a type per file.
   const held = forms.find((form) => form.kind === ISSUE_KIND)

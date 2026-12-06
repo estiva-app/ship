@@ -49,6 +49,7 @@ vi.mock('./store', () => ({
 vi.mock('./foreign', () => ({ loadQuery: () => query }))
 vi.mock('./clock', () => ({ clockProblem: async () => null }))
 // Numbering as writes.ts numbers (SHI-4), from the refs the reader holds; a project made is recorded, not written.
+// writes.ts's own numbering and createProject are tested on the wire in writes.test.ts and creation.test.ts.
 const created: { title: string; key: string; team: { folder: string } }[] = []
 vi.mock('./writes', async () => {
   const { nextRef } = await import('../nostr/keys')
@@ -80,7 +81,7 @@ function parked(d: string, place: TodoPlace): ScopeLine {
 }
 
 const here = { addr: HERE, id: 'here', title: 'This project', key: 'SCOPE', contentFolder: TEAM, createdAt: 1_795_960_000, fields: {} }
-const run = (projects: object[] = [here]) => ({ team: { folder: TEAM, hasState: true }, visible: { projects, issues: [] } as never })
+const run = (projects: object[] = [here]) => ({ team: { folder: TEAM, hasState: true }, visible: { projects, issues: [] } as never, me: ME })
 /** Each To-do as a reader folds it now, and how its suggestion reads to that reader. */
 const now = (line: ScopeLine) => {
   const file = filesOf(relayEvents).find((f) => tag(f.root, 'd') === line.todo.d)!
@@ -131,11 +132,48 @@ describe('Accept and Accept all (SCO-8)', () => {
     expect(lines.map((l) => now(l).suggestion)).toEqual(['accepted', 'accepted'])
   })
 
-  it('a follow-up project of that title made since Claude suggested it takes the To-do, rather than a second one', async () => {
-    const earlier = { ...here, addr: MADE, id: 'made', title: 'Later carried', key: 'LATE', createdAt: SUGGESTED_AT / 1000 + 60 }
+  it('a follow-up project of that title you made since Claude suggested it takes the To-do, rather than a second one', async () => {
+    const earlier = { ...here, addr: MADE, id: 'made', author: ME, title: 'Later carried', key: 'LATE', createdAt: SUGGESTED_AT / 1000 + 60 }
     await acceptSuggestions([parked('f3', { to: 'new-project', title: 'Later carried' })], run([here, earlier]))
     expect(created).toEqual([])
     expect(tag(converts()[0]!, 'A')).toBe(MADE)
+  })
+
+  it('never files a To-do into someone else’s project of the suggested name: it makes the new project', async () => {
+    const theirs = { ...here, addr: `30850:${CLAUDE}:theirs`, id: 'theirs', author: CLAUDE, title: 'Later carried', key: 'LATE', createdAt: SUGGESTED_AT / 1000 + 60 }
+    await acceptSuggestions([parked('f4', { to: 'new-project', title: 'Later carried' })], run([here, theirs]))
+    expect(created).toHaveLength(1)
+    expect(tag(converts()[0]!, 'A')).toBe(MADE)
+  })
+
+  it('writes nothing for a To-do whose suggestion someone answered since the page was read, and says so', async () => {
+    const line = parked('x', { to: 'keep' })
+    // Turned down in another tab, after this screen was read: Katerina marked it Not doing.
+    const { buildDecline, suggestionOf } = await import('@estiva-app/interop')
+    const suggestion = relayEvents.at(-1)!
+    relayEvents.push({ ...buildDecline({ pubkey: ME, suggestion: suggestionOf(suggestion)!, createdAtMs: SUGGESTED_AT + 1000 }), id: id(), sig: '0'.repeat(128) } as SignedEvent)
+    const before = relayEvents.length
+    const result = await acceptSuggestions([line], run())
+    expect(result).toMatchObject({ accepted: 0, failed: { reason: expect.stringContaining('answered this To-do since') } })
+    expect(relayEvents).toHaveLength(before)
+    // The same for a convert: no issue form, no change.
+    const other = parked('y', { to: 'issue', project: HERE })
+    relayEvents.push({ ...buildDecline({ pubkey: ME, suggestion: suggestionOf(relayEvents.at(-1)!)!, createdAtMs: SUGGESTED_AT + 1000 }), id: id(), sig: '0'.repeat(128) } as SignedEvent)
+    const count = relayEvents.length
+    expect((await acceptSuggestions([other], run())).failed?.reason).toContain('answered this To-do since')
+    expect(relayEvents).toHaveLength(count)
+  })
+
+  it('a second Accept pressed before Ship reads the first back numbers after it and joins its follow-up project', async () => {
+    const earlier = { refs: [] as string[], projects: [] }
+    await acceptSuggestions([parked('s1', { to: 'issue', project: HERE }), parked('s2', { to: 'new-project', title: 'Later carried' })], { ...run(), earlier })
+    // The same screen, read before the first run landed: neither its issue nor its project is held yet.
+    await acceptSuggestions([parked('s3', { to: 'issue', project: HERE }), parked('s4', { to: 'new-project', title: 'Later carried' })], { ...run(), earlier })
+    expect(created).toHaveLength(1)
+    const into = (d: string) => converts().find((e) => e.tags.some((t) => t[0] === 'a' && t[1]!.endsWith(d)))!
+    expect([tag(into('s1'), 'A'), tag(into('s3'), 'A')]).toEqual([HERE, HERE])
+    expect([into('s1'), into('s3')].map((e) => e.tags.find((t) => t[1] === 'ref')?.[2])).toEqual(['SCOPE-1', 'SCOPE-2'])
+    expect(tag(into('s4'), 'A')).toBe(MADE)
   })
 
   it('stops at the first To-do that fails, says which, and writes nothing for the ones after it', async () => {
