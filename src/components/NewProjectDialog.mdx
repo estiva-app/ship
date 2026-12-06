@@ -1,0 +1,48 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Overlays/NewProjectDialog" />
+
+# NewProjectDialog
+
+Ship's New project dialog: a title, an optional summary and description, the
+team it is filed in, and its key, which follows the title until the person
+types one.
+
+**Seen in** *Pages*: the Projects page's New project, and a To-do's "Make it
+an issue in New project…" beside Scope to decide (SCO-7), where the project is
+made and the To-do becomes its first issue. Its stories are under
+[Overlays/Dialogs](?path=/story/overlays-dialogs--new-project).
+
+## When
+
+- **A person makes a project**: from the Projects page, in any team they may
+  write in.
+- **A To-do needs a project of its own**: opened from the To-do, limited to the
+  To-do's team (a convert never changes a file's team), and starting on the
+  name Claude suggested for a follow-up project when there is one (`title`).
+
+## When not
+
+- **A new issue**: `NewIssueDialog`.
+- **Moving a project to another team**: `MoveProject`.
+
+## How
+
+```tsx
+<NewProjectDialog
+  teams={teams}
+  team={project.contentFolder}
+  title={suggestedName}
+  suggestKey={(title) => suggestKey(title, takenKeys(state.projects, state.issues))}
+  keyProblem={(key) => keyProblem(key, state.projects, state.issues)}
+  onClose={close}
+  onCreate={async (draft) => (await createProject(draft)).ok}
+/>
+```
+
+## What it owns
+
+- The key: the shortest free one for the title until the person types their
+  own, and why a typed key cannot be used.
+- Its fields through a passkey trip (`holdKey`): what was typed comes back.
+- Staying open when `onCreate` resolves `false`, so the caller can say why.
