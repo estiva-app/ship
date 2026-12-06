@@ -138,7 +138,8 @@ function Shell() {
   const cardPeople = useMemo(() => workspacePeople(people, { profileOf }), [people, profileOf])
 
   useCanonicalPath(route)
-  useInbound(route, say, clear, state)
+  // Whole: the relay's own read of every team, not the device's copy nor the opened page's read alone.
+  useInbound(route, say, clear, state, !!state && !partial && !fromCopy)
   /* Read markers are debounced, so the last few of a session would be lost when
      the tab goes away. `visibilitychange` is the one mobile browsers reliably
      fire when a tab is backgrounded or killed (CRO-8). */
@@ -483,8 +484,8 @@ function useCanonicalPath(route: Route) {
  * right surface, or on the issue list with a reason. `replace`, not `go`:
  * Back should not bounce off a route that immediately redirects again.
  */
-function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceState | null) {
-  const [pendingEntry, setPendingEntry] = useState<{ about: string; d: string; todo?: true }>()
+function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceState | null, whole: boolean) {
+  const [pendingEntry, setPendingEntry] = useState<{ naddr: string; about: string; d: string; todo?: true }>()
   /* Bumped to ask a busy relay again. Tied to the link it is for, so another
      link starts at 0 without a reset that would run the read twice. */
   const [attempt, setAttempt] = useState<{ naddr: string; n: number } | null>(null)
@@ -518,7 +519,7 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
           return replace(HOME)
         }
         // A Journal entry opens beside its project's Journal (THE-28): which project, once the workspace has it.
-        if (found.kind === 'entry') return setPendingEntry({ about: found.about, d, ...(found.todo ? { todo: true as const } : {}) })
+        if (found.kind === 'entry') return setPendingEntry({ naddr, about: found.about, d, ...(found.todo ? { todo: true as const } : {}) })
         replace(found.kind === 'project' ? { name: 'project', d, view: 'table' } : { name: 'issue', d })
       })
       .catch((reason: unknown) => {
@@ -549,11 +550,16 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
     }
   }, [naddr, say, clear, n])
   useEffect(() => {
-    if (!pendingEntry || !state) return
+    /* Only while its own link is still the page (SHI-85): once it has landed, or the person has gone elsewhere, a
+       later change to the workspace would otherwise send them back to the entry. */
+    if (!pendingEntry || pendingEntry.naddr !== naddr || !state) return
     const { about, d, todo } = pendingEntry
     const projectAddr = state.issues.find((issue) => issue.id === about)?.projectAddr
     const project = state.projects.find((p) => p.id === about) ?? state.projects.find((p) => p.addr === projectAddr)
     if (!project) {
+      /* The device's copy, saved before the issue was made, or one page's own read does not hold it yet (SHI-85):
+         only the relay's whole read can say it is not there for this person. */
+      if (!whole) return
       say('Could not find the project that entry is about — you may not have access to its team.', 'error', 'not-resolved')
       replace(HOME)
     } else {
@@ -561,7 +567,7 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
       replace({ name: 'project', d: project.id, view: 'table', tab: todo ? 'issues' : 'journal', entry: d })
     }
     dispatchEvent(new HashChangeEvent('hashchange'))
-  }, [pendingEntry, state, say])
+  }, [pendingEntry, naddr, state, whole, say])
 }
 
 /** The `d` of the topic an inbound `/o/<naddr>` names, or undefined for any other file or a malformed link. */
