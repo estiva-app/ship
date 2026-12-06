@@ -243,7 +243,8 @@ export function lastStatusOf(history: readonly FileChange[], firstForm: string, 
 }
 
 /** What a convert answers: the issue's address, or why nothing was written. */
-export type ConvertWrite = { ok: true; issue: string } | { ok: false; reason: string }
+/** A convert's answer; made, it names the issue and the ref it was numbered, which Accept all counts as taken (SCO-8). */
+export type ConvertWrite = { ok: true; issue: string; ref?: string } | { ok: false; reason: string }
 
 const UNREAD = 'It could not be read just now, so nothing was changed. Reload and try again.'
 /** A convert's refusal in the words a person reads: someone converted it first, no access, or a plain try-again. */
@@ -329,7 +330,7 @@ export async function makeTodoAnIssue(
   const current = async (field: string) => (await openFile(query, at, { text: false }))?.fields[field]?.event
   // Sent once: a convert someone made since is theirs to keep, never written over (§6.15, "Two converts at once").
   const written = await writeChanges({ fields, build, sign, publish, query, current, tries: 1 }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
-  return written.ok ? { ok: true, issue: target } : { ok: false, reason: convertRefused('refused' in written ? written.refused : undefined) }
+  return written.ok ? { ok: true, issue: target, ref } : { ok: false, reason: convertRefused('refused' in written ? written.refused : undefined) }
 }
 
 /**

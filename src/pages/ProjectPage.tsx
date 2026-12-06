@@ -86,6 +86,7 @@ import { JournalEntryColumn, TodoMadeAnIssue, TodoNotPlaced } from '@/components
 import { issueAnswerOf, moveOf, ScopeToDecide, todoStanding, type TodoAnswers } from '@/components/ScopeToDecide'
 import { cannotTakeIn, placeOf as scopePlaceOf, useScope, type ScopeLine } from '@/api/useScope'
 import { makeTodoAnIssue, turnBackIntoTodo } from '@/api/journalWrites'
+import { acceptSuggestions } from '@/api/acceptTodos'
 import { createProject } from '@/api/writes'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { keyProblem, suggestKey, takenKeys } from '@/nostr/keys'
@@ -812,6 +813,32 @@ export function ProjectPage({
         : [],
     [project, state.projects, archives],
   )
+  // Accept and Accept all (SCO-8): each line where its suggestion says, one signed answer per To-do, in turn; the lines
+  // wait until Ship and the Journal have read them back, once, after the last. A line that fails is said, with how many
+  // landed before it.
+  const accept = async (lines: ScopeLine[]) => {
+    if (!project) return
+    for (const line of lines) holdConvert(line.todo.address, true)
+    try {
+      const team = project.contentFolder
+      const run = await acceptSuggestions(lines, {
+        team: { folder: team, ...(teams ? { hasState: teams.find((t) => t.id === team)?.hasState ?? false } : {}) },
+        visible: state,
+        answered: (line) => journalActions.wrote(line.todo.address),
+      })
+      if (run.made.length) setMadeProject(run.made.at(-1))
+      if (run.failed) {
+        const title = run.failed.line.todo.title || 'Untitled To-do'
+        say(lines.length > 1 ? `${run.accepted} of ${lines.length} accepted. “${title}” wasn’t: ${run.failed.reason}` : run.failed.reason, 'error')
+      }
+      if (run.accepted || run.made.length) {
+        await refresh([...new Set([team, ...lines.map((l) => l.todo.team)])])
+        journal.retry()
+      }
+    } finally {
+      for (const line of lines) holdConvert(line.todo.address, false)
+    }
+  }
   const todoAnswers: TodoAnswers | undefined =
     project && !project.deleted && !archives?.ofProject(project.addr)
       ? {
@@ -819,6 +846,7 @@ export function ProjectPage({
             const { status, answers } = moveOf(line, move)
             void journalActions.setStatus(line.todo, status, undefined, answers)
           },
+          accept: (lines) => void accept(lines),
           busy: (address) => journalActions.answering.has(address) || converting.has(address),
           issue: {
             here: { addr: project.addr, title: project.title },

@@ -261,7 +261,7 @@ describe('making a To-do an issue (SCO-7)', () => {
   const sets = (e: SignedEvent) => Object.fromEntries(e.tags.filter((t) => t[0] === 'set').map((t) => [t[1], t[2]]))
 
   it('writes an empty issue form signed as you, then one change on the To-do that makes it a To do issue of the project', async () => {
-    expect(await makeTodoAnIssue(entryFor(), project(), visible)).toEqual({ ok: true, issue: `30851:${ME}:${D}` })
+    expect(await makeTodoAnIssue(entryFor(), project(), visible)).toEqual({ ok: true, issue: `30851:${ME}:${D}`, ref: 'SCOPE-9' })
     const [form, convert] = mine()
     // The issue form: the To-do's id and team only, as the relay keeps a form (SPEC §6.15).
     expect(form).toMatchObject({ kind: 30851, pubkey: ME, content: '' })

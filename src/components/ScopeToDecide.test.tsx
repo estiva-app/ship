@@ -1,7 +1,7 @@
 /**
  * Scope to decide on a project's Issues tab as a person sees it (SCO-5): the waiting To-dos under a heading per move
  * Claude suggests, No suggestion last, Later and Not doing folded with their counts, and the empty, loading and error
- * states. Nothing here answers a To-do yet, so no Accept is drawn.
+ * states; Accept on a line with a suggestion and Accept all on a group of two or more (SCO-8).
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -70,7 +70,7 @@ describe('Scope to decide', () => {
   })
 
   it('ends a Later line in its ⋮, whose Done and Put back answer that line', () => {
-    const answers = { answer: vi.fn(), busy: () => false }
+    const answers = { answer: vi.fn(), accept: vi.fn(), busy: () => false }
     render(<ScopeToDecide read={{ state: 'ready', lists: LISTS, retry: () => undefined }} openId="e" {...props} answers={answers} />)
     expect(screen.queryAllByRole('button', { name: /^Answer “/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Answer “Kept one”'])
     fireEvent.click(screen.getByRole('button', { name: 'Answer “Kept one”' }))
@@ -81,6 +81,32 @@ describe('Scope to decide', () => {
   it('draws no Accept or Accept all while nothing here answers a To-do', () => {
     render(<ScopeToDecide read={{ state: 'ready', lists: LISTS, retry: vi.fn() }} {...props} />)
     expect(screen.queryByRole('button', { name: /Accept/ })).toBeNull()
+  })
+
+  it('ends each line with a suggestion in Accept, none on a line nobody suggested a place for, and Accept accepts that line (SCO-8)', () => {
+    const answers = { answer: vi.fn(), accept: vi.fn(), busy: () => false }
+    render(<ScopeToDecide read={{ state: 'ready', lists: LISTS, retry: vi.fn() }} {...props} answers={answers} />)
+    const acceptIn = (group: string) => within(screen.getByRole('table', { name: group })).queryAllByRole('button', { name: 'Accept' })
+    expect([acceptIn('Add to this project').length, acceptIn('Keep for Later').length, acceptIn('No suggestion').length]).toEqual([2, 1, 0])
+    fireEvent.click(acceptIn('Keep for Later')[0]!)
+    expect(answers.accept).toHaveBeenCalledWith([LISTS.decide[1]!.lines[0]])
+  })
+
+  it('puts Accept all on a group of two or more only, and it accepts every line of that group (SCO-8)', () => {
+    const answers = { answer: vi.fn(), accept: vi.fn(), busy: () => false }
+    render(<ScopeToDecide read={{ state: 'ready', lists: LISTS, retry: vi.fn() }} {...props} answers={answers} />)
+    const all = screen.getAllByRole('button', { name: 'Accept all' })
+    expect(all).toHaveLength(1)
+    fireEvent.click(all[0]!)
+    expect(answers.accept).toHaveBeenCalledWith(LISTS.decide[0]!.lines)
+  })
+
+  it('holds Accept and Accept all while one of their lines is out', () => {
+    const answers = { answer: vi.fn(), accept: vi.fn(), busy: (address: string) => address.endsWith(':b') }
+    render(<ScopeToDecide read={{ state: 'ready', lists: LISTS, retry: vi.fn() }} {...props} answers={answers} />)
+    expect((screen.getByRole('button', { name: 'Accept all' }) as HTMLButtonElement).disabled).toBe(true)
+    const accepts = within(screen.getByRole('table', { name: 'Add to this project' })).getAllByRole('button', { name: 'Accept' }) as HTMLButtonElement[]
+    expect(accepts.map((b) => b.disabled)).toEqual([false, true])
   })
 
   it('opens a line beside the list by its link', () => {
@@ -140,20 +166,34 @@ describe('an opened To-do', () => {
     expect(screen.getByText('Review of ship#511')).toBeTruthy()
   })
 
-  it('offers Later and Not doing while it waits, Done and Put back once kept, Put back once turned down, Undo once done', () => {
-    const answers = { answer: vi.fn(), busy: () => false }
+  it('offers Accept, then Later and Not doing while it waits, Done and Put back once kept, Put back once turned down, Undo once done', () => {
+    const answers = { answer: vi.fn(), accept: vi.fn(), busy: () => false }
     const labels = (line: ScopeLine) => {
       cleanup()
       render(<>{todoStanding(line, { ...opts, answers }).actions}</>)
       return screen.queryAllByRole('button').map((b) => b.textContent)
     }
-    expect(labels(LISTS.decide[0]!.lines[0]!)).toEqual(['Later', 'Not doing'])
+    expect(labels(LISTS.decide[0]!.lines[0]!)).toEqual(['Accept', 'Later', 'Not doing'])
+    // Nobody suggested a place: no Accept, every answer.
+    expect(labels(LISTS.decide[2]!.lines[0]!)).toEqual(['Later', 'Not doing'])
     expect(labels(LISTS.later[0]!)).toEqual(['Done', 'Put back'])
     expect(labels({ todo: todo('n', 'Turned down', { status: 'rejected', statusBy: MIKY, statusAt: at(5) }), place: 'not' })).toEqual(['Put back'])
     const done = { todo: todo('o', 'Done one', { status: 'resolved', statusBy: MIKY, statusAt: at(6) }), place: 'done' as const }
     expect(labels(done)).toEqual(['Undo'])
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(answers.answer).toHaveBeenCalledWith(done, 'later')
+  })
+
+  it('hides Later when Claude suggested keeping it, and Not doing when it suggested that, since Accept is that answer (SCO-8)', () => {
+    const answers = { answer: vi.fn(), accept: vi.fn(), busy: () => false }
+    const keep = LISTS.decide[1]!.lines[0]!
+    render(<>{todoStanding(keep, { ...opts, answers }).actions}</>)
+    expect(screen.queryAllByRole('button').map((b) => b.textContent)).toEqual(['Accept', 'Not doing'])
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    expect(answers.accept).toHaveBeenCalledWith([keep])
+    cleanup()
+    render(<>{todoStanding(waiting(todo('t', 'Turn down'), { to: 'turn-down' }), { ...opts, answers }).actions}</>)
+    expect(screen.queryAllByRole('button').map((b) => b.textContent)).toEqual(['Accept', 'Later'])
   })
 
   it('writes Later as Open, Not doing as Rejected, Done as Resolved and Put back as Proposed, accepting only the very move suggested', () => {
@@ -170,7 +210,7 @@ describe('an opened To-do', () => {
 
   it('draws no answers for someone who may not give one, and holds them while one is out', () => {
     expect(todoStanding(LISTS.later[0]!, opts).actions).toBeUndefined()
-    render(<>{todoStanding(LISTS.later[0]!, { ...opts, answers: { answer: vi.fn(), busy: () => true } }).actions}</>)
+    render(<>{todoStanding(LISTS.later[0]!, { ...opts, answers: { answer: vi.fn(), accept: vi.fn(), busy: () => true } }).actions}</>)
     expect(screen.getAllByRole('button').every((b) => (b as HTMLButtonElement).disabled)).toBe(true)
   })
 
