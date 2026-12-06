@@ -5,7 +5,7 @@ import { clockProblem } from './clock'
 import { failureReason } from './failureReason'
 import { loadQuery } from './foreign'
 import { relay, signer } from './store'
-import { refForIssueIn, type Visible } from './writes'
+import { forgetNumbering, refForIssueIn, type Visible } from './writes'
 import { HIGHLIGHT_KIND, HIGHLIGHT_TYPE, type JournalEntry } from './useJournal'
 
 /**
@@ -373,5 +373,7 @@ export async function turnBackIntoTodo(file: { d: string; team: string; issue: s
     changeOf(issue, input, input.field === 'status' ? [['stage', 'status', status.stage ?? STAGE_OF[status.value] ?? 'proposed']] : [], ISSUE_TYPE, 'Undo')
   const current = async (field: string) => (await openFile(query, at, { text: false }))?.fields[field]?.event
   const written = await writeChanges({ fields, build, sign, publish, query, current, tries: 1 }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
+  // Its ref stays taken (§6.15), and the next number this tab gives must count it.
+  if (written.ok) forgetNumbering()
   return written.ok ? { ok: true, issue: file.issue } : { ok: false, reason: convertRefused('refused' in written ? written.refused : undefined) }
 }

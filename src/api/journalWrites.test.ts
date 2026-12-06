@@ -52,7 +52,7 @@ vi.mock('./store', () => ({
 vi.mock('./foreign', () => ({ loadQuery: () => query }))
 vi.mock('./clock', () => ({ clockProblem: async () => null }))
 // Numbering is writes.ts's own (SHI-4), tested there: here the next ref under the project's key is SCOPE-9.
-vi.mock('./writes', () => ({ refForIssueIn: async (_project: unknown, _visible: unknown, held?: string) => (held?.startsWith('SCOPE-') ? held : 'SCOPE-9') }))
+vi.mock('./writes', () => ({ forgetNumbering: () => {}, refForIssueIn: async (_project: unknown, _visible: unknown, held?: string) => (held?.startsWith('SCOPE-') ? held : 'SCOPE-9') }))
 
 const { makeTodoAnIssue, setJournalDecider, setJournalStatus, turnBackIntoTodo, writeJournalEntry } = await import('./journalWrites')
 const { entryOf, todoOf } = await import('./useJournal')

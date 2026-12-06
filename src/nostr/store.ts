@@ -27,7 +27,7 @@ import {
   type CommentRef,
 } from './events'
 import { findNaddrs, naddrToAddr, buildReaction, buildResolution, buildEdit, buildDeletion as buildEventDeletion, imetaTag, needsRelayKey, RELAY_KEY_FILTER, type Authored } from '@estiva-app/protocol'
-import { DELETED_FIELD, createFile, finishCreating, listFiles, listsField, openFile, writeChange, TEXT_FIELD, type CreateFileArgs, type CreateFileResult, type FileFields, type WriteChangeResult } from '@estiva-app/interop'
+import { DELETED_FIELD, FORM_FIELD, createFile, finishCreating, listFiles, listsField, openFile, writeChange, TEXT_FIELD, type CreateFileArgs, type CreateFileResult, type FileFields, type WriteChangeResult } from '@estiva-app/interop'
 import { createLoadQuery, withTimes, type TimesFn, planArchiveFolder, planCreateFolder, planDeleteFolder, planListInTopic, planMoveFromFolders, planPlaceFile, planRemoveFromTopic, planRenameFolder, readMentionedIn, readMoveRefusal, type ListHolder, type FolderRef, type MovableFile, type MoveRefusal } from '@estiva-app/interop'
 import { readState, type FolderState } from './read'
 import { type Issue } from './files'
@@ -465,6 +465,9 @@ function chunk<T>(values: readonly T[], size: number): T[][] {
   for (let at = 0; at < values.length; at += size) runs.push(values.slice(at, at + size))
   return runs
 }
+
+/** The id (`d`) an address `<kind>:<author>:<d>` names. */
+const idOf = (addr: string): string => addr.split(':').slice(2).join(':')
 
 /** Every change to `addrs`, by `#a` (§6.2), {@link ISSUES_PER_FILTER} addresses per filter. */
 function changeFilters(addrs: readonly string[]): Record<string, unknown>[] {
@@ -1502,14 +1505,6 @@ export class Store {
   }
 
   /**
-   * Every deleted issue this reader can read, with each one's changes (SPEC
-   * §6.5, "Finding a team's deleted files"): the times read of issues, page by
-   * page until its `until` cursor stops, then one read by `ids` of the changes
-   * of each row that names `deleted`, and their first records. Decided on the
-   * signed events, never on the rows. For the Archived tab and for numbering
-   * (§6.1: deleted issues count), never on a load.
-   */
-  /**
    * An issue by the `d` its link carries, its first record and every change
    * (SPEC §6.5): a deleted issue opened by its link, which no load carries,
    * since the list read leaves deleted files out and teams are asked for no
@@ -1521,7 +1516,17 @@ export class Store {
     return [...roots, ...(await this.changesOf(this.queryAll, roots.map((root) => `${KIND.ISSUE}:${root.pubkey}:${d}`)))]
   }
 
-  async deletedIssueEvents(): Promise<SignedEvent[]> {
+  /**
+   * Every deleted issue this reader can read, with each one's changes (SPEC
+   * §6.5, "Finding a team's deleted files"): the times read of issues, page by
+   * page until its `until` cursor stops, then one read by `ids` of the changes
+   * of each row that names `deleted`, and their first records. Decided on the
+   * signed events, never on the rows. For the Archived tab and for numbering
+   * (§6.1: deleted issues count), never on a load. From the same rows, every
+   * change of each file that changed type (a row naming `form`), by its id:
+   * the refs such a file holds stay taken (§6.15), so numbering counts them.
+   */
+  async deletedIssueEvents(): Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }> {
     const rows: FileTimes[] = []
     let until: number | undefined
     for (;;) {
@@ -1533,15 +1538,25 @@ export class Store {
     }
     const named = new Map<string, FileTimes>()
     for (const row of rows) if (row.changes.some((change) => change.fields.includes(DELETED_FIELD))) named.set(row.a, row)
-    if (named.size === 0) return []
+    // A file that changed type since (§6.15): its ref stays taken, though it may be a To-do now.
+    const converted = rows.filter((row) => row.changes.some((change) => change.fields.includes(FORM_FIELD))).map((row) => idOf(row.a))
+    if (named.size === 0 && converted.length === 0) return { deleted: [], converted: [] }
     const ids = [...new Set([...named.values()].flatMap((row) => row.changes.map((change) => change.id)))]
-    const ds = [...named.keys()].map((addr) => addr.split(':').slice(2).join(':'))
-    const read = await Promise.all([
-      ...chunk(ids, ISSUES_PER_FILTER).map((part) => this.relay.query([{ ids: part }])),
-      ...chunk(ds, ISSUES_PER_FILTER).map((part) => this.relay.query([{ kinds: [KIND.ISSUE], '#d': part }])),
+    const ds = [...named.keys()].map(idOf)
+    const [deleted, changed] = await Promise.all([
+      Promise.all([
+        ...chunk(ids, ISSUES_PER_FILTER).map((part) => this.relay.query([{ ids: part }])),
+        ...chunk(ds, ISSUES_PER_FILTER).map((part) => this.relay.query([{ kinds: [KIND.ISSUE], '#d': part }])),
+      ]),
+      // Every form's changes, by the file's id: the convert that set the ref sits on the To-do's address, not the issue's.
+      // Paged: each file brings every change of every form, its text's saves included.
+      Promise.all(chunk([...new Set(converted)], ISSUES_PER_FILTER).map((part) => this.queryAll([{ kinds: [KIND.CHANGE], '#O': part }]))),
     ])
-    // A row's address names its author: a first record by anyone else with the same `d` is another file.
-    return read.flat().filter((event) => event.kind !== KIND.ISSUE || named.has(`${KIND.ISSUE}:${event.pubkey}:${event.tags.find((t) => t[0] === 'd')?.[1] ?? ''}`))
+    return {
+      // A row's address names its author: a first record by anyone else with the same `d` is another file.
+      deleted: deleted.flat().filter((event) => event.kind !== KIND.ISSUE || named.has(`${KIND.ISSUE}:${event.pubkey}:${event.tags.find((t) => t[0] === 'd')?.[1] ?? ''}`)),
+      converted: changed.flat().filter((event) => event.kind === KIND.CHANGE),
+    }
   }
 
   /**

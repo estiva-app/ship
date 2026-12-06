@@ -1,7 +1,7 @@
 import type { Embed, Imeta, NostrTag, PublishResult } from '@estiva-app/protocol'
 import { BLOCK_DOCUMENT_FORMAT, serializeBlockDocument, textAsksOf, toRenderTree } from '@estiva-app/protocol'
 import { MAX_MENTIONED_PEOPLE, boxLinksOf, embedsToEdit, embedsToSend, namedBefore, withoutCard } from '@estiva-app/conversation'
-import { linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
+import { fieldsSetBy, linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
 import type { FileText } from '@estiva-app/conversation'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
 import { failureReason } from './failureReason'
@@ -311,7 +311,7 @@ export function setProjectDeleted(project: Project, deleted: boolean): Promise<W
 export async function setIssueDeleted(issue: Issue, deleted: boolean): Promise<WriteResult> {
   const result = await writeInOrder(asOrdered(issue), 'deleted', deleted ? 'true' : '', deleted ? 'Delete' : 'Restore')
   // The deleted issues this tab read are out of date now.
-  if (result.ok) deletedRead = undefined
+  if (result.ok) numberingRead = undefined
   return result
 }
 
@@ -563,7 +563,7 @@ export async function createIssue(project: Project, visible: Visible, draft: { t
     // A deleted issue keeps its number, so a new one never takes it (SPEC §6.1).
     const numbering = await withDeleted(visible)
     const key = await keyFor(project, numbering)
-    const issue = { folder, title: draft.title, description: draft.description, summary: draft.summary, projectAddr: project.addr, ref: nextRef(key, numbering.issues.map((one) => one.ref)) }
+    const issue = { folder, title: draft.title, description: draft.description, summary: draft.summary, projectAddr: project.addr, ref: nextRef(key, refsOf(numbering)) }
     const created = await store.createIssueInOrder(issue)
     if (created.ok || created.created) claimedHere.add(created.address)
     return { ...createdOf(created, folder, draft.title, project.addr), folder }
@@ -581,7 +581,7 @@ export async function refForIssueIn(project: Project, visible: Visible, held?: s
   const numbering = await withDeleted(visible)
   const key = await keyFor(project, numbering)
   if (held && keyOfRef(held) === key) return held
-  return nextRef(key, numbering.issues.map((one) => one.ref))
+  return nextRef(key, refsOf(numbering))
 }
 
 /**
@@ -618,14 +618,26 @@ async function finish(unfinished: Unfinished, draft: { title: string; descriptio
   return createdOf(created, unfinished.folder, unfinished.title, unfinished.place)
 }
 
+/** What numbering counts: the issues, and the refs held by files that are not issues now (SPEC §6.15). */
+interface Numbering extends Visible {
+  held: string[]
+}
+
+/** Every ref a new number must pass: the issues' and the held ones. */
+function refsOf(numbering: Numbering): (string | undefined)[] {
+  return [...numbering.issues.map((one) => one.ref), ...numbering.held]
+}
+
 /**
  * What numbering counts where issues are kept in order: every issue it can
- * see and every deleted one, read for it (SPEC §6.1, §6.5 "Finding a team's
- * deleted files"). A read that fails stops the numbering, rather than give a
- * deleted issue's number again.
+ * see, every deleted one, and every ref a file that changed type holds, read
+ * for it (SPEC §6.1, §6.5 "Finding a team's deleted files", §6.15 "A ref stays
+ * taken"). A read that fails stops the numbering, rather than give a deleted
+ * issue's or a turned-back To-do's number again.
  */
-async function withDeleted(visible: Visible): Promise<Visible> {
-  const deleted = [...(visible.deletedIssues ?? []), ...(await readDeletedIssues())]
+async function withDeleted(visible: Visible): Promise<Numbering> {
+  const read = await readNumbering()
+  const deleted = [...(visible.deletedIssues ?? []), ...read.deleted]
   const held = new Set(visible.issues.map((issue) => issue.addr))
   const extra: Issue[] = []
   for (const issue of deleted) {
@@ -633,29 +645,52 @@ async function withDeleted(visible: Visible): Promise<Visible> {
     held.add(issue.addr)
     extra.push(issue)
   }
-  return { projects: visible.projects, issues: [...visible.issues, ...extra] }
+  return { projects: visible.projects, issues: [...visible.issues, ...extra], held: read.held }
 }
 
 /**
- * The deleted issues, read once per tab. The read is every issue's times
- * (about 700 KB on a workspace of 1,000 issues, 19 Nov), too much to pay on
- * every new issue or every project page that numbers one. Numbering adds the
- * ones the page heard deleted since (`Visible.deletedIssues`), and this tab's
- * own Delete and Restore drop it, so the next read is fresh.
+ * The deleted issues and the held refs, read once per tab. The read is every
+ * issue's times (about 700 KB on a workspace of 1,000 issues, 19 Nov), too
+ * much to pay on every new issue or every project page that numbers one.
+ * Numbering adds the ones the page heard deleted since
+ * (`Visible.deletedIssues`), and this tab's own Delete, Restore and turn-back
+ * drop it, so the next read is fresh.
  */
-let deletedRead: Promise<Issue[]> | undefined
+let numberingRead: Promise<{ deleted: Issue[]; held: string[] }> | undefined
+
+/**
+ * Every ref the changes of a file that changed type set, in any of its forms
+ * (§6.15): a To-do made an issue and turned back holds the ref it had. A ref
+ * changed since also stays counted, which only leaves a gap.
+ */
+function heldRefs(changes: readonly SignedEvent[]): string[] {
+  // Both shapes a change takes (§6.2): one `field`/`value`, or one `set` per field.
+  return changes.flatMap((change) => fieldsSetBy(change).filter((set) => set.field === 'ref' && !!set.value).map((set) => set.value))
+}
+
+function readNumbering(fresh = false): Promise<{ deleted: Issue[]; held: string[] }> {
+  if (fresh || !numberingRead) {
+    const read = store.deletedIssueEvents().then(({ deleted, converted }) => ({
+      deleted: readState(deleted).issues.filter((issue) => issue.deleted),
+      held: heldRefs(converted),
+    }))
+    // A failed read is not kept: the next one tries again.
+    read.catch(() => {
+      if (numberingRead === read) numberingRead = undefined
+    })
+    numberingRead = read
+  }
+  return numberingRead
+}
+
+/** This tab turned a file back from an issue: the refs it read are out of date. */
+export function forgetNumbering(): void {
+  numberingRead = undefined
+}
 
 /** Every deleted issue this reader can read, folded, with who deleted it (SPEC §6.5): for the Archived tab and numbering. `fresh` reads again. */
 export function readDeletedIssues(fresh = false): Promise<Issue[]> {
-  if (fresh || !deletedRead) {
-    const read = store.deletedIssueEvents().then((events) => readState(events).issues.filter((issue) => issue.deleted))
-    // A failed read is not kept: the next one tries again.
-    read.catch(() => {
-      if (deletedRead === read) deletedRead = undefined
-    })
-    deletedRead = read
-  }
-  return deletedRead
+  return readNumbering(fresh).then((read) => read.deleted)
 }
 
 /** An issue by the `d` of its link, folded with every change, a deleted one with who deleted it (SPEC §6.5); undefined when there is none this reader can read. */
@@ -813,15 +848,15 @@ export async function assignMissingRefs(project: Project, visible: Visible): Pro
   // Oldest first, so the numbers run in the order the issues were filed.
   const missing = mine.filter((issue) => !issue.ref).sort((a, b) => a.createdAt - b.createdAt)
   if (missing.length === 0) return []
-  // Deleted issues count where issues are kept in order (SPEC §6.1); a read that fails numbers nothing.
-  let numbering: Visible
+  // Deleted issues and turned-back To-dos count (SPEC §6.1, §6.15); a read that fails numbers nothing.
+  let numbering: Numbering
   try {
     numbering = await withDeleted(visible)
   } catch (error) {
     return [refused(failureReason(error))]
   }
   const key = await keyFor(project, numbering)
-  const assigned = numbering.issues.map((issue) => issue.ref)
+  const assigned = refsOf(numbering)
   const results: WriteResult[] = []
   for (const issue of missing) {
     const ref = nextRef(key, assigned)
@@ -867,7 +902,7 @@ export async function settleClaims(visible: Visible): Promise<WriteResult[]> {
     // A read that fails moves nothing yet: the claim is tried again on the next refresh, not marked as moved.
     const numbering = await withDeleted(visible).catch(() => undefined)
     if (!numbering) return results
-    const assigned = numbering.issues.map((issue) => issue.ref)
+    const assigned = refsOf(numbering)
     for (const issue of losing.filter((one) => once(one.addr, one.ref ?? ''))) {
       const ref = nextRef(keyOfRef(issue.ref)!, assigned)
       assigned.push(ref)
