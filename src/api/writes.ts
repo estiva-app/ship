@@ -1,7 +1,7 @@
 import type { Embed, Imeta, NostrTag, PublishResult } from '@estiva-app/protocol'
 import { BLOCK_DOCUMENT_FORMAT, serializeBlockDocument, textAsksOf, toRenderTree } from '@estiva-app/protocol'
 import { MAX_MENTIONED_PEOPLE, boxLinksOf, embedsToEdit, embedsToSend, namedBefore, withoutCard } from '@estiva-app/conversation'
-import { linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
+import { fieldsSetBy, linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
 import type { FileText } from '@estiva-app/conversation'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
 import { failureReason } from './failureReason'
@@ -664,7 +664,8 @@ let numberingRead: Promise<{ deleted: Issue[]; held: string[] }> | undefined
  * changed since also stays counted, which only leaves a gap.
  */
 function heldRefs(changes: readonly SignedEvent[]): string[] {
-  return changes.flatMap((change) => change.tags.filter((t) => (t[0] === 'set' || t[0] === 'field') && t[1] === 'ref' && !!t[2]).map((t) => t[2]))
+  // Both shapes a change takes (§6.2): one `field`/`value`, or one `set` per field.
+  return changes.flatMap((change) => fieldsSetBy(change).filter((set) => set.field === 'ref' && !!set.value).map((set) => set.value))
 }
 
 function readNumbering(fresh = false): Promise<{ deleted: Issue[]; held: string[] }> {

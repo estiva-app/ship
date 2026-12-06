@@ -250,6 +250,17 @@ describe('a new issue', () => {
     expect(tagOf(sent[0]!, 'ref')).toBe('PAY-3')
   })
 
+  it('never takes a turned-back number Ship gave as a single field change, while it was an issue (SCO-9)', async () => {
+    // Made an issue with no ref (as Claude files one), numbered PAY-4 by Ship's own `field`/`value` change, then turned back.
+    const todo = `30852:${PK}:back`
+    const issue = `30851:${PK}:back`
+    const convert = { id: 'k1'.padEnd(64, '0'), kind: 1851, pubkey: OTHER, created_at: 110, content: '', sig: '0'.repeat(128), tags: [['a', todo], ['O', 'back'], ['h', FOLDER], ['set', 'form', issue, ''], ['set', 'title', 'Back', '']] } as SignedEvent
+    held = [issueRoot('one', 'PAY-1'), convert, { ...issueRoot('back'), created_at: 105 }, change('back', 'k2', 'ref', 'PAY-4', 115, convert.id), change('back', 'k3', 'form', todo, 120, convert.id)]
+    await readDeletedIssues(true)
+    await createIssue(project, { projects: [project], issues: [issueNow('one')] }, { title: 'Five', description: '' })
+    expect(tagOf(sent[0]!, 'ref')).toBe('PAY-5')
+  })
+
   it('reads the deleted issues once per tab, and again after this tab deletes one', async () => {
     held = [issueRoot('one', 'PAY-1')]
     await readDeletedIssues(true)

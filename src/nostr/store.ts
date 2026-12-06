@@ -1505,16 +1505,6 @@ export class Store {
   }
 
   /**
-   * Every deleted issue this reader can read, with each one's changes (SPEC
-   * §6.5, "Finding a team's deleted files"): the times read of issues, page by
-   * page until its `until` cursor stops, then one read by `ids` of the changes
-   * of each row that names `deleted`, and their first records. Decided on the
-   * signed events, never on the rows. For the Archived tab and for numbering
-   * (§6.1: deleted issues count), never on a load. From the same rows, every
-   * change of each file that changed type (a row naming `form`), by its id:
-   * the refs such a file holds stay taken (§6.15), so numbering counts them.
-   */
-  /**
    * An issue by the `d` its link carries, its first record and every change
    * (SPEC §6.5): a deleted issue opened by its link, which no load carries,
    * since the list read leaves deleted files out and teams are asked for no
@@ -1526,6 +1516,16 @@ export class Store {
     return [...roots, ...(await this.changesOf(this.queryAll, roots.map((root) => `${KIND.ISSUE}:${root.pubkey}:${d}`)))]
   }
 
+  /**
+   * Every deleted issue this reader can read, with each one's changes (SPEC
+   * §6.5, "Finding a team's deleted files"): the times read of issues, page by
+   * page until its `until` cursor stops, then one read by `ids` of the changes
+   * of each row that names `deleted`, and their first records. Decided on the
+   * signed events, never on the rows. For the Archived tab and for numbering
+   * (§6.1: deleted issues count), never on a load. From the same rows, every
+   * change of each file that changed type (a row naming `form`), by its id:
+   * the refs such a file holds stay taken (§6.15), so numbering counts them.
+   */
   async deletedIssueEvents(): Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }> {
     const rows: FileTimes[] = []
     let until: number | undefined
@@ -1549,7 +1549,8 @@ export class Store {
         ...chunk(ds, ISSUES_PER_FILTER).map((part) => this.relay.query([{ kinds: [KIND.ISSUE], '#d': part }])),
       ]),
       // Every form's changes, by the file's id: the convert that set the ref sits on the To-do's address, not the issue's.
-      Promise.all(chunk([...new Set(converted)], ISSUES_PER_FILTER).map((part) => this.relay.query([{ kinds: [KIND.CHANGE], '#O': part }]))),
+      // Paged: each file brings every change of every form, its text's saves included.
+      Promise.all(chunk([...new Set(converted)], ISSUES_PER_FILTER).map((part) => this.queryAll([{ kinds: [KIND.CHANGE], '#O': part }]))),
     ])
     return {
       // A row's address names its author: a first record by anyone else with the same `d` is another file.
