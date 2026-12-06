@@ -16,8 +16,8 @@ import type { TodoPlace } from '@estiva-app/interop'
  * then Later and Not doing, folded with their counts. Nothing at all while the project has no To-dos. A line opens
  * beside the list, as a Journal entry does.
  *
- * Later, Not doing, Done and Put back are answered here (SCO-6); Accept, Accept all and Make it an issue come with the
- * issues after it.
+ * Later, Not doing, Done and Put back are answered here (SCO-6), Make it an issue (SCO-7), and Accept on a waiting line
+ * and Accept all on a group of two or more (SCO-8).
  */
 
 /** The issue a To-do came up in, when it is about one of this project's issues; none when it is about the project. */
@@ -43,6 +43,8 @@ export type TodoMove = 'later' | 'not' | 'done' | 'back'
 /** What a person may do to the To-dos here; absent where nobody may write (a deleted or archived project). */
 export interface TodoAnswers {
   answer: (line: ScopeLine, move: TodoMove) => void
+  /** Accept (SCO-8): each line put where the suggestion waiting on it says, signed as you; Accept all gives a group. */
+  accept: (lines: ScopeLine[]) => void
   /**
    * Make it an issue (SCO-7): in this project, another of the team's (`projects`, the issue page's Project picker
    * limited to the team, since a convert never changes a file's team), or a new one from Ship's New project dialog.
@@ -146,6 +148,15 @@ function LineMenu({ line, answers }: { line: ScopeLine; answers: TodoAnswers }) 
   )
 }
 
+/** Accept, or Accept all: puts each line where its suggestion says, signed as you; it waits while any of them is out. */
+function AcceptButton({ lines, answers, label, variant }: { lines: ScopeLine[]; answers: TodoAnswers; label: string; variant: 'primary' | 'outlined' }) {
+  return (
+    <Button size="small" variant={variant} disabled={lines.some((l) => answers.busy(l.todo.address))} onClick={() => answers.accept(lines)}>
+      {label}
+    </Button>
+  )
+}
+
 /** One To-do as a list row: its title, Claude's reason under it while it waits, where it came up, and when. */
 function TodoRow({ line, href, foundIn, answers }: { line: ScopeLine; href: string; foundIn: ScopeToDecideProps['foundIn']; answers?: TodoAnswers }) {
   const reason: ScopeSuggestion | undefined = line.place === 'decide' && line.suggestion?.waiting ? line.suggestion : undefined
@@ -162,8 +173,10 @@ function TodoRow({ line, href, foundIn, answers }: { line: ScopeLine; href: stri
           {agoOrDate(line.todo.createdAt)}
         </MetaText>,
       ]}
-      // Answered: its ⋮. A waiting line's end is Accept, which comes with the issues after this one.
+      // Answered: its ⋮. Waiting with a suggestion: Accept, the line's one primary button (story 1); another answer is a
+      // click on the line away.
       {...(answers && line.place !== 'decide' ? { end: <LineMenu line={line} answers={answers} /> } : {})}
+      {...(answers && reason ? { end: <AcceptButton lines={[line]} answers={answers} label="Accept" variant="primary" /> } : {})}
       data-todo={line.todo.d}
     />
   )
@@ -182,7 +195,7 @@ function Rows({
   headings: boolean
   hrefOf: ScopeToDecideProps['hrefOf']
   foundIn: ScopeToDecideProps['foundIn']
-  /** Given for Later and Not doing: each row ends in its ⋮. */
+  /** Given where you may answer: an answered row ends in its ⋮, a waiting one with a suggestion in Accept. */
   answers?: TodoAnswers
 }) {
   return (
@@ -231,8 +244,24 @@ export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle, ans
           <div className="flex flex-col gap-4">
             {decide.map((group, i) => (
               <div key={group.id} className="flex flex-col gap-1" data-group={group.id}>
-                <SectionHeader title={groupTitle(group, projectTitle)} count={group.lines.length} look="quiet" hover="none" />
-                <Rows label={groupTitle(group, projectTitle)} lines={group.lines} headings={i === 0} hrefOf={hrefOf} foundIn={foundIn} />
+                <SectionHeader
+                  title={groupTitle(group, projectTitle)}
+                  count={group.lines.length}
+                  look="quiet"
+                  hover="none"
+                  // Accept all on a group of two or more (story 1): one answer per To-do, each signed as you.
+                  {...(answers && group.key.to !== 'none' && group.lines.length > 1
+                    ? { trailing: <AcceptButton lines={group.lines} answers={answers} label="Accept all" variant="outlined" /> }
+                    : {})}
+                />
+                <Rows
+                  label={groupTitle(group, projectTitle)}
+                  lines={group.lines}
+                  headings={i === 0}
+                  hrefOf={hrefOf}
+                  foundIn={foundIn}
+                  {...(answers && group.key.to !== 'none' ? { answers } : {})}
+                />
               </div>
             ))}
           </div>
@@ -335,8 +364,8 @@ export function todoStanding(
 
 /**
  * The answers under an opened To-do's notice (stories 2–5): Later and Not doing while it waits; Done and Put back once
- * kept; Put back once turned down; Undo once done, which keeps it again. Accept and Make it an issue come with the
- * issues after this one; until Accept does, Later and Not doing show whatever Claude suggested (SCO-6 kickoff).
+ * kept; Put back once turned down; Undo once done, which keeps it again. While a suggestion waits, Accept comes first
+ * and Later or Not doing hides when it is the move suggested, since Accept is that answer (SCO-8).
  */
 function TodoButtons({ line, answers }: { line: ScopeLine; answers: TodoAnswers }) {
   const busy = answers.busy(line.todo.address)
@@ -348,8 +377,19 @@ function TodoButtons({ line, answers }: { line: ScopeLine; answers: TodoAnswers 
   // Make it an issue first, on its own line: the picker starts where Claude would put it, else in this project (story 2).
   const make = answers.issue && line.place !== 'done' ? <MakeIssue key={`issue-${line.todo.address}`} line={line} issue={answers.issue} busy={busy} /> : undefined
   switch (line.place) {
-    case 'decide':
-      return [make, button('later', 'Later', 'outlined'), button('not', 'Not doing', 'outlined')]
+    case 'decide': {
+      // Accept first, then the other answers (story 2); Later or Not doing hides when it is the very move suggested.
+      const waiting = line.suggestion?.waiting ? line.suggestion.place.to : undefined
+      const accept = waiting
+        ? [
+            <AcceptButton key="accept" lines={[line]} answers={answers} label="Accept" variant="primary" />,
+            <span key="or" className="w-full pt-1">
+              <MetaText tone="muted">Or</MetaText>
+            </span>,
+          ]
+        : []
+      return [...accept, make, waiting !== 'keep' && button('later', 'Later', 'outlined'), waiting !== 'turn-down' && button('not', 'Not doing', 'outlined')]
+    }
     case 'later':
       return [make, button('done', 'Done', 'outlined'), button('back', 'Put back', 'muted')]
     case 'not':

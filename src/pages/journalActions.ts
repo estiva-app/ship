@@ -54,6 +54,14 @@ export function useJournalActions(say: Say, reread: () => void, read: JournalRea
   }
   return {
     answering,
+    /**
+     * An answer written outside these actions (Accept all, SCO-8): its buttons wait for the read that shows it, as one
+     * written here does. The caller reads the Journal again once, after the last.
+     */
+    wrote: (address: string) => {
+      written.current.add(address)
+      hold(address, true)
+    },
     onAnswer: (entry: JournalEntry, accept: boolean) => void setStatus(entry, accept ? 'accepted' : 'rejected'),
     setStatus,
     setDecider,
