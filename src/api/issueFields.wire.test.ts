@@ -48,10 +48,8 @@ function answer(filters: Record<string, unknown>[]): SignedEvent[] {
     const kinds = f.kinds as number[] | undefined
     const matches = (event: SignedEvent) =>
       (!kinds || kinds.includes(event.kind)) &&
-      (!f['#d'] || (f['#d'] as string[]).includes(dOf(event) ?? '')) &&
-      (!f['#a'] || (f['#a'] as string[]).includes(tagOf(event, 'a') ?? '')) &&
-      (!f['#h'] || (f['#h'] as string[]).includes(tagOf(event, 'h') ?? '')) &&
-      (!f['#O'] || (f['#O'] as string[]).includes(tagOf(event, 'O') ?? '')) &&
+      // Every `#<tag>` filter, as a relay reads one: a tag the event does not carry matches nothing.
+      Object.entries(f).every(([key, values]) => !key.startsWith('#') || event.tags.some((t) => t[0] === key.slice(1) && (values as string[]).includes(t[1] ?? ''))) &&
       (!f.ids || (f.ids as string[]).includes(event.id))
     if (f.fields === 'newest') {
       for (const root of held.filter((event) => !isChange(event) && matches(event))) {
