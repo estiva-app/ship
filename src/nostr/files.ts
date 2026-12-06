@@ -305,6 +305,10 @@ export function readFiles(events: readonly SignedEvent[]): { projects: Project[]
       issue.assignee = meta(object, 'label', 'Assignee') ?? object.fields?.assignee?.value
       const forms = formsOf(issue.addr, object.changes)
       if (forms) issue.forms = forms
+      // Who wrote a file is who wrote its first form, never whoever converted it (SPEC §6.15, "Who created a file"):
+      // only a To-do becomes an issue (TYPES), so a To-do it was is its first form (SCO-7: a person makes Claude's To-do an issue).
+      const todo = forms?.find((form) => form.startsWith('30852:'))
+      if (todo) issue.author = todo.split(':')[1] ?? issue.author
       issues.push(issue)
       named.set(object, issue)
       records.set(issue, object.record!)

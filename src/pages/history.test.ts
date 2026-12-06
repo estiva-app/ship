@@ -44,9 +44,9 @@ describe("a project's History", () => {
 
   it("says why under an agent's change, once for a change that set several fields, and leaves out a person's action label", () => {
     const convert = { ...change('form', `30851:${AUTHOR}:x`), author: AGENT, note: 'Miky asked to make it an issue: said in a Claude session' }
-    const entries = history([{ ...change('status', 'planned'), note: 'Status → planned' }, convert, { ...convert, field: 'status', value: 'completed' }])
+    const entries = history([{ ...change('status', 'planned'), note: 'Status → planned' }, convert, { ...convert, field: 'assignee', value: LEAD }])
     expect(entries.map((entry) => [entry.text, entry.note])).toEqual([
-      ['set status to Completed', undefined],
+      ['assigned Ana Duarte', undefined],
       ['made it an issue', 'Miky asked to make it an issue: said in a Claude session'],
       ['set status to Planned', undefined],
     ])

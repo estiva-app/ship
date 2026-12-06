@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { IconDotsVertical, IconSquareCheck } from '@tabler/icons-react'
 import { Button, CollapsibleSection, IconButton, Link, ListSection, ListTable, ListTableRow, Menu, MenuItem, MenuSeparator, MetaText, SectionHeader, WithTooltip, type ListTableColumn } from '@estiva-app/ui'
+import { Select } from '@/components/ui/Select'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import type { TodoStanding } from '@/components/JournalEntryColumn'
@@ -42,6 +43,16 @@ export type TodoMove = 'later' | 'not' | 'done' | 'back'
 /** What a person may do to the To-dos here; absent where nobody may write (a deleted or archived project). */
 export interface TodoAnswers {
   answer: (line: ScopeLine, move: TodoMove) => void
+  /**
+   * Make it an issue (SCO-7): in this project, another of the team's (`projects`, the issue page's Project picker
+   * limited to the team, since a convert never changes a file's team), or a new one from Ship's New project dialog.
+   */
+  issue?: {
+    here: { addr: string; title: string }
+    projects: { value: string; label: string }[]
+    make: (line: ScopeLine, project: string) => void
+    makeInNew: (line: ScopeLine) => void
+  }
   /** A move is out for this To-do (by its address): its buttons wait until the read that shows it. */
   busy: (address: string) => boolean
 }
@@ -112,8 +123,8 @@ function FoundCell({ line, foundIn }: { line: ScopeLine; foundIn: ScopeToDecideP
 }
 
 /**
- * An answered line's ⋮ (the story's LineMenu, stories 3 and 4): Done for a kept one, and Put back, for a person who
- * already knows. Making it an issue joins it with the issues after this one.
+ * An answered line's ⋮ (the story's LineMenu, stories 3 and 4): Make it an issue in this project (SCO-7; another
+ * project is picked in the opened line), Done for a kept one, and Put back, for a person who already knows.
  */
 function LineMenu({ line, answers }: { line: ScopeLine; answers: TodoAnswers }) {
   const title = line.todo.title || 'Untitled To-do'
@@ -126,8 +137,9 @@ function LineMenu({ line, answers }: { line: ScopeLine; answers: TodoAnswers }) 
         </IconButton>
       }
     >
+      {answers.issue && <MenuItem label="Make it an issue" description={`In ${answers.issue.here.title}`} onClick={() => answers.issue?.make(line, answers.issue.here.addr)} />}
       {line.place === 'later' && <MenuItem label="Done" onClick={() => answers.answer(line, 'done')} />}
-      {line.place === 'later' && <MenuSeparator />}
+      {(answers.issue || line.place === 'later') && <MenuSeparator />}
       <MenuItem label="Put back" description="To Scope to decide" onClick={() => answers.answer(line, 'back')} />
     </Menu>
   )
@@ -332,14 +344,60 @@ function TodoButtons({ line, answers }: { line: ScopeLine; answers: TodoAnswers 
       {label}
     </Button>
   )
+  // Make it an issue first, on its own line: the picker starts where Claude would put it, else in this project (story 2).
+  const make = answers.issue && line.place !== 'done' ? <MakeIssue key="issue" line={line} issue={answers.issue} busy={busy} /> : undefined
   switch (line.place) {
     case 'decide':
-      return [button('later', 'Later', 'outlined'), button('not', 'Not doing', 'outlined')]
+      return [make, button('later', 'Later', 'outlined'), button('not', 'Not doing', 'outlined')]
     case 'later':
-      return [button('done', 'Done', 'outlined'), button('back', 'Put back', 'muted')]
+      return [make, button('done', 'Done', 'outlined'), button('back', 'Put back', 'muted')]
     case 'not':
-      return button('back', 'Put back', 'muted')
+      return [make, button('back', 'Put back', 'muted')]
     case 'done':
       return button('later', 'Undo', 'muted')
   }
+}
+
+const NEW_PROJECT = '__new'
+
+/**
+ * Make it an issue, in [project] (SCO-7; the approved story's MakeIssue): the issue page's Project picker, limited to
+ * the team, with New project… last, which opens Ship's own New project dialog. It starts on the project Claude
+ * suggested when that suggestion waits, else on this project.
+ */
+function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<TodoAnswers['issue']>; busy: boolean }) {
+  const waiting = line.place === 'decide' && line.suggestion?.waiting ? line.suggestion.place : undefined
+  const suggested = waiting?.to === 'issue' && issue.projects.some((p) => p.value === waiting.project) ? waiting.project : undefined
+  const [project, setProject] = useState(suggested ?? issue.here.addr)
+  return (
+    <span className="flex w-full min-w-0 items-center gap-2">
+      <span className="flex shrink-0">
+        <Button size="small" variant="outlined" disabled={busy} onClick={() => issue.make(line, project)}>
+          Make it an issue
+        </Button>
+      </span>
+      <MetaText tone="muted">in</MetaText>
+      <span className="min-w-0 flex-1">
+        <Select
+          size="small"
+          value={project}
+          onChange={(value) => (value === NEW_PROJECT ? issue.makeInNew(line) : setProject(value))}
+          ariaLabel="Project"
+          disabled={busy}
+          options={[...issue.projects, { value: NEW_PROJECT, label: 'New project…' }]}
+        />
+      </span>
+    </span>
+  )
+}
+
+/**
+ * How making it an issue in `project` answers the suggestion waiting on it (SCO-7), as Later and Not doing do (SCO-6):
+ * its yes when it proposed this very project, else a different answer that passes it over.
+ */
+export function issueAnswerOf(line: ScopeLine, project: string): { suggestion: string; marker: 'accepts' | 'declines' } | undefined {
+  const waiting = line.place === 'decide' && line.suggestion?.waiting ? line.suggestion : undefined
+  if (!waiting) return undefined
+  const same = waiting.place.to === 'issue' && waiting.place.project === project
+  return { suggestion: waiting.id, marker: same ? 'accepts' : 'declines' }
 }

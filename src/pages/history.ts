@@ -45,17 +45,28 @@ export function withChangesOf<S extends FolderState>(file: Project | Issue, stat
 /** The labels Ship and the agent wrote as a note before a note was a why: they say the line again ("Status → done"). */
 const ECHO = /^(?:(?:Status|Ref|Key) → .*|Move to .*|Rename|Summary|Description|Assign|Unassign)$/
 
+/**
+ * The values a convert maps for the form it makes current (SPEC §6.15: the writer sets every value the target shows).
+ * They are what the file already was, said in the other type's words, so the convert's one line, "made it an issue",
+ * says them: never "renamed it from X to X" or "set status to Proposed" beside it (SCO-7; seen on 2 Dec, ship#481).
+ * A move to another project, or an assignee, is a choice the person made, and keeps its line.
+ */
+const MAPPED_BY_A_CONVERT = new Set(['title', 'summary', 'status', 'ref'])
+
 export function historyFor(addr: string, state: FolderState, directory: DirectoryView, statuses: VocabEntry[] = ISSUE_STATUSES): HistoryEntry[] {
   const before = new Map<string, string>()
   // A change setting several fields is several lines with one note: it goes on the first, which reads last, under them all.
   const noted = new Set<string>()
-  return state.activity
-    .filter((change) => change.target === addr)
+  const own = state.activity.filter((change) => change.target === addr)
+  const converts = new Set(own.filter((change) => change.field === 'form').map((change) => change.id))
+  return own
     // Somebody else's "false" on your membership is not a leave (§11.8): the fold ignores it, and so does the history.
     .filter((change) => { const member = memberOfField(change.field); return member === undefined || change.value !== 'false' || change.author === member })
-    .map((change) => {
+    .flatMap((change) => {
       const previous = before.get(change.field)
       before.set(change.field, change.value)
+      // Still what the field was, for the line of the next change to it; no line of its own.
+      if (converts.has(change.id) && MAPPED_BY_A_CONVERT.has(change.field)) return []
       // Who asked and why, beside the change (record an-agents-change-says-why-in-its-note): "Miky asked to make it an issue: …".
       // An agent's change must say why, and an archive's resolution is its why; a person's change from Ship carries
       // only the action's label ("Rename", "Status → done"), which the line already says, so it is left out.
@@ -65,7 +76,7 @@ export function historyFor(addr: string, state: FolderState, directory: Director
       const note = why && !noted.has(change.id) ? why : undefined
       if (why) noted.add(change.id)
       const text = changeInWords(change.field, change.value, previous, state, directory, change.author, statuses)
-      return { id: change.id, by, at: change.createdAt, text, ...(note ? { note } : {}) }
+      return [{ id: change.id, by, at: change.createdAt, text, ...(note ? { note } : {}) }]
     })
     .reverse()
 }

@@ -1,8 +1,11 @@
-import { answering, openFile, suggestionsFor, writeChange, writeChanges, type FieldWrite, type SuggestionMarker } from '@estiva-app/interop'
+import { answering, openFile, readHistory, suggestionsFor, writeChange, writeChanges, type FieldWrite, type FileChange, type SuggestionMarker } from '@estiva-app/interop'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
+import type { Project } from '../nostr/files'
+import { clockProblem } from './clock'
 import { failureReason } from './failureReason'
 import { loadQuery } from './foreign'
 import { relay, signer } from './store'
+import { refForIssueIn, type Visible } from './writes'
 import { HIGHLIGHT_KIND, HIGHLIGHT_TYPE, type JournalEntry } from './useJournal'
 
 /**
@@ -32,21 +35,26 @@ export const plainReason = (reason: string | undefined) =>
 const refusedOf = (written: { ok: boolean; refused?: string }) =>
   'refused' in written && written.refused ? plainReason(written.refused) : 'Someone changed this at the same time. Try again.'
 
-/** A change to one highlight's field: filed in the entry's own team (its `h`), with its type in `K` so readers find it. */
+/**
+ * A change to one highlight's field: filed in the entry's own team (its `h`), with its type in `K` so readers find it.
+ * A convert's change is written on the form it leaves (§6.15), so its `K` is that form's type, and it may say why.
+ */
 function changeOf(
   file: { address: string; d: string; team: string },
   input: { createdAtMs: number; field: string; value: string; prev: string; format?: string },
   more: string[][] = [],
+  type: string = HIGHLIGHT_TYPE,
+  note = '',
 ): UnsignedEvent {
   return {
     kind: FILE_CHANGE,
     pubkey: signer.pubkey,
     created_at: Math.floor(input.createdAtMs / 1000),
-    content: '',
+    content: note,
     tags: [
       ['a', file.address],
       ['O', file.d],
-      ['K', HIGHLIGHT_TYPE],
+      ['K', type],
       ['field', input.field],
       ['value', input.value],
       ['h', file.team],
@@ -201,4 +209,158 @@ export async function writeJournalEntry(args: { word: 'update' | 'decision'; tit
     refused: failureReason(error),
   }))
   return rest.ok ? { ok: true } : undo(refusedOf(rest as { ok: boolean; refused?: string }))
+}
+
+const ISSUE_KIND = 30851
+const ISSUE_TYPE = 'osnova.issue'
+/** What an issue is when it first becomes current: To do (record a-to-do-is-a-word-of-a-highlight…: an issue has no Proposed). */
+const ISSUE_FIRST = { value: 'todo', stage: 'open' }
+/** What a To-do is when nothing earlier says: Proposed (TYPES `osnova.highlight`). */
+const TODO_FIRST = { value: 'proposed', stage: 'proposed' }
+const ISSUE_STAGE_OF: Record<string, string> = { todo: 'open', in_progress: 'started', done: 'done', cancelled: 'dropped' }
+
+type Status = { value: string; stage?: string }
+const tagValue = (event: { tags: string[][] }, name: string) => event.tags.find((t) => t[0] === name)?.[1]
+const formAddress = (form: SignedEvent) => `${form.kind}:${form.pubkey}:${tagValue(form, 'd') ?? ''}`
+
+/**
+ * The status a form last had while it was current, from the file's whole history (SPEC §6.15: a turn-back sets a
+ * status the target's vocabulary has, the one it had then). A convert's status belongs to the form it names; any other
+ * change's to the form current when it was written. As the agent's `ship convert` reads it.
+ */
+export function lastStatusOf(history: readonly FileChange[], firstForm: string, target: string): Status | undefined {
+  let current = firstForm
+  let last: Status | undefined
+  const byChange = new Map<string, FileChange[]>()
+  for (const line of history) byChange.set(line.id, [...(byChange.get(line.id) ?? []), line])
+  for (const lines of byChange.values()) {
+    const after = lines.find((line) => line.field === 'form')?.value ?? current
+    const status = lines.find((line) => line.field === 'status')
+    if (status && after === target) last = { value: status.value, ...(status.stage ? { stage: String(status.stage) } : {}) }
+    current = after
+  }
+  return last
+}
+
+/** What a convert answers: the issue's address, or why nothing was written. */
+export type ConvertWrite = { ok: true; issue: string } | { ok: false; reason: string }
+
+const UNREAD = 'It could not be read just now, so nothing was changed. Reload and try again.'
+/** A convert's refusal in the words a person reads: someone converted it first, no access, or a plain try-again. */
+function convertRefused(reason: string | undefined): string {
+  if (/^conflict: form/.test(reason ?? '')) return 'Someone changed it at the same time. Reload to see where it is now.'
+  return /^(restricted|blocked|auth-required)\b|not a member|may not|forbidden/i.test(reason ?? '') ? 'You can’t change files in this team.' : 'Couldn’t save. Try again.'
+}
+
+/** Every form the file holds by its id, in its team, first form first (§6.15: a read by `#d` returns them all). */
+async function formsById(query: ReturnType<typeof loadQuery>, d: string, team: string): Promise<SignedEvent[]> {
+  const held = (await query([{ kinds: [ISSUE_KIND, HIGHLIGHT_KIND], '#d': [d] }] as never)) as SignedEvent[]
+  // Only a To-do becomes an issue, so on a tie (both made in one second) the To-do is the first form.
+  return held
+    .filter((form) => (form.kind === ISSUE_KIND || form.kind === HIGHLIGHT_KIND) && tagValue(form, 'h') === team)
+    .sort((a, b) => a.created_at - b.created_at || Number(b.kind === HIGHLIGHT_KIND) - Number(a.kind === HIGHLIGHT_KIND))
+}
+
+/**
+ * Make a To-do an issue of `project` (SCO-7), signed as you: the same file converts in place (SPEC §6.15), so its link,
+ * its conversation and its history stay. One change on the To-do sets `form` to the issue form and every value an
+ * issue shows: its title, To do (or the status it had as an issue before), the project, and the next ref under the
+ * project's key. A form the file never had gets its empty first record just before, signed as you; who wrote the file
+ * stays the To-do's writer (§6.15, "Who created a file"). The relay checks the rest: the same team, a member signing,
+ * and the change following the current `form`, so a convert someone else made first is refused, never written over.
+ *
+ * `answers` names the suggestion waiting on it, as a Later or Not doing does (SCO-6): its yes when it proposed this.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-converts-in-place-keeps-every-form-it-has-had-and-can-be-turned-back.md
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-to-do-is-a-word-of-a-highlight-and-becomes-an-issue-by-converting.md
+ */
+export async function makeTodoAnIssue(
+  todo: Pick<JournalEntry, 'address' | 'd' | 'team' | 'author'>,
+  project: Project,
+  visible: Visible,
+  answers?: SuggestionAnswer,
+): Promise<ConvertWrite> {
+  const clock = await clockProblem()
+  if (clock) return { ok: false, reason: clock }
+  const query = loadQuery()
+  const at = { kind: HIGHLIGHT_KIND, pubkey: todo.author, d: todo.d }
+  const opened = await openFile(query, at, { text: false }).catch(() => undefined)
+  const forms = await formsById(query, todo.d, todo.team).catch(() => undefined)
+  if (!opened || !forms) return { ok: false, reason: UNREAD }
+  if (!opened.address.startsWith(`${HIGHLIGHT_KIND}:`)) return { ok: false, reason: 'It is an issue already. Reload to see it.' }
+  const first = forms[0] ?? opened.root
+  // The issue form it had, else a new one signed as you: the relay keeps one form of a type per file.
+  const held = forms.find((form) => form.kind === ISSUE_KIND)
+  const target = held ? formAddress(held) : `${ISSUE_KIND}:${signer.pubkey}:${todo.d}`
+  const history = held ? await readHistory(query, at).catch(() => undefined) : []
+  if (!history) return { ok: false, reason: UNREAD }
+  const status = lastStatusOf(history, formAddress(first), target) ?? ISSUE_FIRST
+  const ref = await refForIssueIn(project, visible, opened.fields.ref?.value).catch(() => undefined)
+  if (!ref) return { ok: false, reason: 'The issues could not be counted for its number just now, so nothing was changed. Try again.' }
+  const prevOf = (field: string) => opened.fields[field]?.id ?? opened.root.id
+  const title = opened.fields.title?.value ?? opened.root.tags.find((t) => t[0] === 'set' && t[1] === 'title')?.[2] ?? ''
+  const fields: FieldWrite[] = [
+    { field: 'form', value: target, prev: prevOf('form') },
+    { field: 'title', value: title, prev: prevOf('title') },
+    { field: 'status', value: status.value, prev: prevOf('status') },
+    ...(opened.fields.project?.value !== project.addr ? [{ field: 'project', value: project.addr, prev: prevOf('project') }] : []),
+    ...(opened.fields.ref?.value !== ref ? [{ field: 'ref', value: ref, prev: prevOf('ref') }] : []),
+  ]
+  if (!held) {
+    const writers = first.tags.find((t) => t[0] === 'writers')
+    const form = await sign({
+      kind: ISSUE_KIND,
+      pubkey: signer.pubkey,
+      created_at: Math.floor(Date.now() / 1000),
+      content: '',
+      tags: [['d', todo.d], ['h', todo.team], ...(writers ? [writers] : [])],
+    } as UnsignedEvent).catch(() => undefined)
+    if (!form) return { ok: false, reason: 'It could not be signed just now, so nothing was changed.' }
+    const written = await relay.publish(form)
+    if (!written.ok) return { ok: false, reason: convertRefused(written.reason) }
+  }
+  const named = answers && (await stillWaiting(query, todo, { root: opened.root, fields: opened.fields }, answers.suggestion)) ? answers : undefined
+  const more = (input: FieldWrite): string[][] =>
+    input.field === 'status' ? [['stage', 'status', status.stage ?? ISSUE_STAGE_OF[status.value] ?? 'open']] : input.field === 'project' ? [['A', input.value]] : []
+  const build = (input: FieldWrite & { createdAtMs: number }) => {
+    const change = changeOf(todo, input, more(input), HIGHLIGHT_TYPE, 'Make it an issue')
+    return named && input.field === 'form' ? answering(change, named.suggestion, named.marker) : change
+  }
+  const current = async (field: string) => (await openFile(query, at, { text: false }))?.fields[field]?.event
+  // Sent once: a convert someone made since is theirs to keep, never written over (§6.15, "Two converts at once").
+  const written = await writeChanges({ fields, build, sign, publish, query, current, tries: 1 }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
+  return written.ok ? { ok: true, issue: target } : { ok: false, reason: convertRefused('refused' in written ? written.refused : undefined) }
+}
+
+/**
+ * Turn an issue made from a To-do back into that To-do (Undo, SCO-7), signed as you: the same change the other way
+ * (§6.15), with the status it last had as a To-do — Proposed, Later's Open or Not doing's Rejected — so it goes back to
+ * the list it came from. Its ref stays taken, and a project made for it stays (Miky, 6 Dec, SCO-7 kickoff).
+ */
+export async function turnBackIntoTodo(file: { d: string; team: string; issue: string }): Promise<ConvertWrite> {
+  const clock = await clockProblem()
+  if (clock) return { ok: false, reason: clock }
+  const query = loadQuery()
+  const at = { kind: ISSUE_KIND, pubkey: file.issue.split(':')[1] ?? '', d: file.d }
+  const opened = await openFile(query, at, { text: false }).catch(() => undefined)
+  const forms = await formsById(query, file.d, file.team).catch(() => undefined)
+  const history = await readHistory(query, at).catch(() => undefined)
+  if (!opened || !forms?.length || !history) return { ok: false, reason: UNREAD }
+  if (opened.address !== file.issue) return { ok: false, reason: 'It is not that issue any more. Reload to see where it is now.' }
+  const todoForm = forms.find((form) => form.kind === HIGHLIGHT_KIND)
+  if (!todoForm) return { ok: false, reason: 'It was never a To-do, so there is nothing to turn it back into.' }
+  const target = formAddress(todoForm)
+  const status = lastStatusOf(history, formAddress(forms[0]!), target) ?? TODO_FIRST
+  const prevOf = (field: string) => opened.fields[field]?.id ?? opened.root.id
+  const fields: FieldWrite[] = [
+    { field: 'form', value: target, prev: prevOf('form') },
+    { field: 'title', value: opened.fields.title?.value ?? '', prev: prevOf('title') },
+    { field: 'status', value: status.value, prev: prevOf('status') },
+  ]
+  const issue = { address: file.issue, d: file.d, team: file.team }
+  const build = (input: FieldWrite & { createdAtMs: number }) =>
+    changeOf(issue, input, input.field === 'status' ? [['stage', 'status', status.stage ?? STAGE_OF[status.value] ?? 'proposed']] : [], ISSUE_TYPE, 'Undo')
+  const current = async (field: string) => (await openFile(query, at, { text: false }))?.fields[field]?.event
+  const written = await writeChanges({ fields, build, sign, publish, query, current, tries: 1 }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
+  return written.ok ? { ok: true, issue: file.issue } : { ok: false, reason: convertRefused('refused' in written ? written.refused : undefined) }
 }

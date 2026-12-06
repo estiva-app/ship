@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { highlightsFirstLook, isNewHighlight } from '@estiva-app/conversation'
-import { listFiles, type FileFields } from '@estiva-app/interop'
+import { listFiles, openFile, type FileFields } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { signedIn } from '../auth/estivaId'
 import { useRefresh } from '../lib/useRefresh'
@@ -53,6 +53,7 @@ export interface JournalEntry {
 }
 
 export const HIGHLIGHT_KIND = 30852
+const ISSUE_KIND = 30851
 export const HIGHLIGHT_TYPE = 'osnova.highlight'
 const WORDS = new Set(['decision', 'update'])
 /** The most entries one Journal read asks for: a project's Journal holds tens, not hundreds. */
@@ -166,10 +167,10 @@ export async function readJournal(abouts: readonly string[]): Promise<JournalCon
 export async function readTodo(d: string, abouts: readonly string[]): Promise<TodoLookup> {
   if (!abouts.length) return { state: 'none' }
   const [file] = (await listFiles(loadQuery(), { kinds: [HIGHLIGHT_KIND], '#d': [d] })).filter((f) => f.address.startsWith(`${HIGHLIGHT_KIND}:`))
-  // Nothing this reader can read by that id: deleted, or in a team they are not in (SCO-5: the column says so).
-  if (!file) return { state: 'unreadable' }
-  const form = file.fields.form?.value
-  if (form && form !== file.address) return { state: 'none' }
+  // Made an issue since (SCO-7): the column says where it went, with Undo. A list read may leave out a form that is
+  // not current (§6.13), so a To-do it does not hold is looked for as a converted file before it is called unreadable.
+  const form = file?.fields.form?.value
+  if (!file || (form && form !== file.address)) return (await convertedTodo(d, abouts)) ?? (file ? { state: 'none' } : { state: 'unreadable' })
   const entry = todoOf(file, new Set(abouts))
   if (!entry) {
     // A To-do about a file outside this project: it waits in that project's Scope to decide (SCO-5).
@@ -183,9 +184,38 @@ export async function readTodo(d: string, abouts: readonly string[]): Promise<To
 }
 const TODO_WORDS: ReadonlySet<string> = new Set(['todo'])
 
-/** What a To-do's link names, read beside a project: the To-do, one about another file, or nothing this reader can read. */
+/**
+ * A To-do of these files that is an issue now (SCO-7): its forms by its id (§6.15: a read by `#d` returns them all),
+ * opened as what it is now, with what it was about, and who made it an issue, when. Undefined when it never was a
+ * To-do about one of `abouts`, or is something else now.
+ */
+async function convertedTodo(d: string, abouts: readonly string[]): Promise<TodoLookup | undefined> {
+  const query = loadQuery()
+  const forms = ((await query([{ kinds: [HIGHLIGHT_KIND, ISSUE_KIND], '#d': [d] }] as never)) as SignedEvent[]).filter((e) => e.kind === HIGHLIGHT_KIND || e.kind === ISSUE_KIND)
+  const todo = forms.find((e) => e.kind === HIGHLIGHT_KIND)
+  if (!todo) return undefined
+  const file = await openFile(query, { kind: HIGHLIGHT_KIND, pubkey: todo.pubkey, d }, { text: false })
+  if (!file?.address.startsWith(`${ISSUE_KIND}:`)) return undefined
+  const about = file.fields.about?.value
+  if (!about || !abouts.includes(about)) return undefined
+  const made = file.fields.form?.event
+  const team = todo.tags.find((t) => t[0] === 'h')?.[1] ?? ''
+  return {
+    state: 'converted',
+    d,
+    team,
+    issue: file.address,
+    title: file.fields.title?.value ?? '',
+    ...(file.fields.ref?.value ? { ref: file.fields.ref.value } : {}),
+    ...(file.fields.project?.value ? { project: file.fields.project.value } : {}),
+    ...(made ? { by: made.pubkey, at: made.created_at } : {}),
+  }
+}
+
+/** What a To-do's link names, read beside a project: the To-do, one made an issue since, one about another file, or nothing this reader can read. */
 export type TodoLookup =
   | { state: 'found'; entry: JournalEntry }
+  | { state: 'converted'; d: string; team: string; issue: string; title: string; ref?: string; project?: string; by?: string; at?: number }
   | { state: 'elsewhere'; about: string; title: string; author: string; createdAt: number }
   | { state: 'unreadable' }
   | { state: 'none' }
@@ -261,7 +291,12 @@ export function useJournal(abouts: readonly string[] | null): JournalRead & { re
  * The To-do `d` names, read once it is not among the Journal's entries or the project's To-dos (ATO-4, SCO-5);
  * undefined until read.
  */
-export function useTodo(d: string | undefined, abouts: readonly string[] | null): TodoLookup | undefined {
+export function useTodo(
+  d: string | undefined,
+  abouts: readonly string[] | null,
+  /** Read again when this changes (the Journal's next read): one made an issue, or turned back, since (SCO-7). */
+  again?: unknown,
+): TodoLookup | undefined {
   const key = d && abouts ? `${d}|${[...abouts].sort().join(',')}` : ''
   const [read, setRead] = useState<{ key: string; lookup: TodoLookup }>()
   useEffect(() => {
@@ -276,6 +311,6 @@ export function useTodo(d: string | undefined, abouts: readonly string[] | null)
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` is `d` and `abouts`
-  }, [key])
+  }, [key, again])
   return read?.key === key ? read.lookup : undefined
 }

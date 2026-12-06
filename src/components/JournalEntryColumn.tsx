@@ -393,6 +393,56 @@ export function TodoNotPlaced({
 }
 
 /**
+ * A To-do made an issue (SCO-7, story 7): the panel stays on it and says where it went, with Open issue and Undo,
+ * which turns it back into the To-do with the status it had. Its link, comments and History went with it (§6.15).
+ */
+export function TodoMadeAnIssue({
+  made,
+  onClose,
+  onUndo,
+  busy = false,
+}: {
+  made: { title: string; ref?: string; project?: string; issueHref: string; by?: string; at?: number }
+  onClose: () => void
+  /** Absent where you may not change it (a deleted or archived project). */
+  onUndo?: () => void
+  busy?: boolean
+}) {
+  const where = [made.ref, made.project ? `in ${made.project}` : undefined].filter(Boolean).join(' ')
+  return (
+    <div className="flex w-96 min-h-0 shrink-0 flex-col gap-4 border-l border-border-default p-4" data-todo-made-an-issue>
+      <span className="flex items-center justify-between">
+        <JournalWordChip word="todo" />
+        <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
+          <IconX size={16} stroke={1.5} />
+        </IconButton>
+      </span>
+      <span className="text-h4 break-words text-text-primary">{made.title || 'Untitled To-do'}</span>
+      <JournalNotice
+        icon={<IconLink size={16} stroke={1.5} />}
+        title={`Now an issue${where ? `, ${where}` : ''}`}
+        actions={
+          <>
+            <Button size="small" variant="outlined" {...linkTo(made.issueHref)}>
+              Open issue
+            </Button>
+            {onUndo && (
+              <Button size="small" variant="muted" disabled={busy} onClick={onUndo}>
+                Undo
+              </Button>
+            )}
+          </>
+        }
+      >
+        <span className="text-caption text-text-muted">
+          Its link, its comments and its History go with it.{made.by && made.at ? ` By ${made.by} · ${agoOrDate(made.at)}` : ''}
+        </span>
+      </JournalNotice>
+    </div>
+  )
+}
+
+/**
  * An opened Journal entry, drawn from what was read, as the prototype's panel (29 Nov): one column whose bar holds the
  * word's small chip and ✕; under it, 16px in, the title (14px under the bar's 16px) with who decided and wrote it and
  * when on one line that wraps, where it stands, its text; then 24px apart its Details (the why), its History and

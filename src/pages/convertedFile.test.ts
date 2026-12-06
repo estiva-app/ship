@@ -87,3 +87,54 @@ describe('an issue converted from a To-do (ATO-4)', () => {
     expect(readState([plain]).issues[0]!.forms).toBeUndefined()
   })
 })
+
+describe('a person makes Claude’s To-do an issue (SCO-7)', () => {
+  const CLAUDE = 'b'.repeat(64)
+  const Y = '7d0b1c2e-3f4a-4b5c-9d6e-0f1a2b3c4d5e'
+  const theirTodo = `30852:${CLAUDE}:${Y}`
+  const mine = `30851:${ME}:${Y}`
+  const written = event(30852, [['d', Y], ['k', 'osnova.highlight'], ['set', 'title', 'Show the empty state'], ['set', 'word', 'todo']], { pubkey: CLAUDE })
+  const said = event(1851, [['a', theirTodo], ['O', Y], ['K', 'osnova.highlight'], ['set', 'about', PROJECT.split(':')[2]!, written.id]], { pubkey: CLAUDE })
+  const form = event(30851, [['d', Y]])
+  // As Ship writes it: every value an issue shows, the title and status the To-do already had among them.
+  const made = event(1851, [['a', theirTodo], ['O', Y], ['K', 'osnova.highlight'], ['set', 'form', mine, written.id], ['set', 'title', 'Show the empty state', written.id], ['set', 'status', 'todo', written.id], ['set', 'project', PROJECT, written.id], ['set', 'ref', 'ISS-4', written.id], ['A', PROJECT], ['stage', 'status', 'open']])
+  const all = [project, written, said, form, made]
+  const directory = { nameOf: (key: string) => (key === CLAUDE ? 'Claude' : 'QA-1'), personOf: (key: string) => (key === CLAUDE ? { name: 'Claude', bot: true } : { name: 'QA-1' }) } as unknown as DirectoryView
+
+  it('reads as written by Claude, who wrote the To-do, not by the person who made it an issue (SPEC §6.15)', () => {
+    const issue = readState(all).issues.find((i) => i.id === Y)!
+    expect(issue.addr).toBe(mine)
+    expect(issue.author).toBe(CLAUDE)
+  })
+
+  it('says once that QA-1 made it an issue: no "renamed it from X to X", no status or ref line beside it', () => {
+    const state = readState(all)
+    const issue = state.issues.find((i) => i.id === Y)!
+    const lines = historyFor(mine, withChangesOf(issue, state, [said, made]), directory).map((entry) => `${entry.by.name} ${entry.text}`)
+    // Newest first; the one change's two lines in the order it names them, read back to front.
+    expect(lines).toEqual(['QA-1 moved it to Issues page', 'QA-1 made it an issue', 'Claude put it under Issues page'])
+  })
+
+  it('a later rename still says what it was renamed from', () => {
+    const state = readState(all)
+    const issue = state.issues.find((i) => i.id === Y)!
+    const rename = event(1851, [['a', mine], ['O', Y], ['K', 'osnova.issue'], ['set', 'title', 'Draw the empty state', made.id]])
+    const lines = historyFor(mine, withChangesOf(issue, state, [said, made, rename]), directory).map((entry) => entry.text)
+    expect(lines[0]).toBe('renamed it from "Show the empty state" to "Draw the empty state"')
+  })
+
+  it('turned back, it says it was made a To-do again, and no "set status to Proposed"', () => {
+    // The turn-back's lines, as a page holding the file's changes lists them.
+    const line = (field: string, value: string) => ({ id: 'back', author: ME, createdAt: 1_800_000_000, target: mine, field, value, format: 'marker', note: 'Undo' })
+    const activity = [line('form', theirTodo), line('title', 'Show the empty state'), line('status', 'proposed')]
+    const texts = historyFor(mine, { ...readState(all), activity } as never, directory).map((entry) => entry.text)
+    expect(texts).toEqual(['made it a To-do'])
+  })
+})
+
+describe('a file that never converted, read alone', () => {
+  it('has no other form', () => {
+    const plain = event(30851, [['d', '0f7d2c1e-2b0a-4a25-9a2a-1a2b3c4d5e6f'], ['title', 'Plain']])
+    expect(readState([plain]).issues[0]!.forms).toBeUndefined()
+  })
+})
