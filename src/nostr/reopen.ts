@@ -27,8 +27,8 @@ export function setRelayInfo(relayUrl: string, read: () => Promise<unknown>): vo
   What the relay's NIP-11 said last, kept on the device by its address: not the person's, so it stays at sign-out. A
   reopen took it as it was and caught up at once, while the document was read again behind it. Waiting for that read
   held every catch-up back 0.8–1.3 s of a reopen as Miky (b716f91d, 6 Dec). Should the relay have stopped comparing
-  since, its comparisons are refused, each read is asked plainly (the catch-up's own fallback), and the next one waits
-  for the new answer.
+  since, its comparisons are refused or go unanswered until their wait ends, each read is then asked plainly (the
+  catch-up's own fallback), and the next load waits for the new answer.
 */
 const SPEAKS_KEY = 'ship.relaySpeaksNip77'
 const said = (relayUrl: string): boolean | undefined => {

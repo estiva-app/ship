@@ -20,9 +20,12 @@ async function load() {
   return { speaksNip77: reopen.speaksNip77, answer: (document: unknown) => answer(document), read }
 }
 
-/** What the promise has settled to so far, without waiting for it. */
+/** What the promise has settled to once every queued microtask has run, with no timer: 'waiting' if it has not. */
 async function settledYet<T>(promise: Promise<T>): Promise<T | 'waiting'> {
-  return Promise.race([promise, new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 0))])
+  let settled: { value: T } | undefined
+  void promise.then((value) => (settled = { value }))
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  return settled ? settled.value : 'waiting'
 }
 
 describe('whether the relay compares, on a reopen', () => {
