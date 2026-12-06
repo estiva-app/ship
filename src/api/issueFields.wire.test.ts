@@ -51,6 +51,7 @@ function answer(filters: Record<string, unknown>[]): SignedEvent[] {
       (!f['#d'] || (f['#d'] as string[]).includes(dOf(event) ?? '')) &&
       (!f['#a'] || (f['#a'] as string[]).includes(tagOf(event, 'a') ?? '')) &&
       (!f['#h'] || (f['#h'] as string[]).includes(tagOf(event, 'h') ?? '')) &&
+      (!f['#O'] || (f['#O'] as string[]).includes(tagOf(event, 'O') ?? '')) &&
       (!f.ids || (f.ids as string[]).includes(event.id))
     if (f.fields === 'newest') {
       for (const root of held.filter((event) => !isChange(event) && matches(event))) {
@@ -232,6 +233,19 @@ describe('a new issue', () => {
     // A tab opened now: its one read of the deleted issues is this one.
     await readDeletedIssues(true)
     // The page holds only the live one: the deleted one leaves every list.
+    await createIssue(project, { projects: [project], issues: [issueNow('one')] }, { title: 'Three', description: '' })
+    expect(tagOf(sent[0]!, 'ref')).toBe('PAY-3')
+  })
+
+  it('never takes the number a To-do turned back from an issue still holds (SPEC §6.15, SCO-9)', async () => {
+    // A To-do (kind:30852) made an issue as PAY-2, then turned back: the ref was set on the convert, at the To-do's address.
+    const todo = `30852:${PK}:back`
+    const issue = `30851:${PK}:back`
+    const convert = { id: 'k1'.padEnd(64, '0'), kind: 1851, pubkey: OTHER, created_at: 110, content: '', sig: '0'.repeat(128), tags: [['a', todo], ['O', 'back'], ['h', FOLDER], ['set', 'form', issue, ''], ['set', 'ref', 'PAY-2', ''], ['set', 'title', 'Back', '']] } as SignedEvent
+    const todoRoot = { id: 'tb'.padEnd(64, '0'), kind: 30852, pubkey: PK, created_at: 100, content: '', sig: '0'.repeat(128), tags: [['d', 'back'], ['k', 'todo'], ['h', FOLDER]] } as SignedEvent
+    held = [issueRoot('one', 'PAY-1'), todoRoot, convert, { ...issueRoot('back'), created_at: 105 }, change('back', 'k2', 'form', todo, 120, convert.id)]
+    await readDeletedIssues(true)
+    // The page holds only the issue: the turned-back one is a To-do now, in no issue list.
     await createIssue(project, { projects: [project], issues: [issueNow('one')] }, { title: 'Three', description: '' })
     expect(tagOf(sent[0]!, 'ref')).toBe('PAY-3')
   })

@@ -86,7 +86,7 @@ describe('which Folder each write goes to', () => {
   })
 
   it("a new issue goes to the project's content Folder with the next ref among what is visible, deleted ones counted", async () => {
-    s.deletedIssueEvents.mockResolvedValue([])
+    s.deletedIssueEvents.mockResolvedValue({ deleted: [], converted: [] })
     s.createIssueInOrder.mockResolvedValue({ ok: true, address: '30851:me:new' })
     const result = await createIssue(PROJECT, { projects: [PROJECT], issues: [ISSUE, { ...ISSUE, ref: 'REL-7' }, { ...ISSUE, ref: 'DES-9' }], deletedIssues: [{ ...ISSUE, addr: `30851:${PK}:gone`, ref: 'REL-9' }] }, { title: 'New', description: 'd' })
     expect(s.createIssueInOrder).toHaveBeenCalledWith(expect.objectContaining({ folder: 'content-folder', title: 'New', description: 'd', projectAddr: PROJECT.addr, ref: 'REL-10' }))
@@ -94,7 +94,7 @@ describe('which Folder each write goes to', () => {
   })
 
   it('a To-do made an issue takes the next ref, deleted ones counted, and keeps the one it held under that key (SCO-7)', async () => {
-    s.deletedIssueEvents.mockResolvedValue([])
+    s.deletedIssueEvents.mockResolvedValue({ deleted: [], converted: [] })
     const visible = { projects: [PROJECT], issues: [ISSUE, { ...ISSUE, ref: 'REL-7' }], deletedIssues: [{ ...ISSUE, addr: `30851:${PK}:gone`, ref: 'REL-9' }] }
     expect(await refForIssueIn(PROJECT, visible)).toBe('REL-10')
     // Turned back and made an issue again in the same project: its number stays taken, so it keeps it.
