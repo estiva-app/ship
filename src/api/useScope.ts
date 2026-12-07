@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ISSUE_MILESTONE_FIELD, KIND_SUGGESTION, suggestionState, suggestionsFor, todoPlaceOf, type TodoPlace } from '@estiva-app/interop'
+import { ISSUE_MILESTONE_FIELD, KIND_SUGGESTION, suggestionsFor, todoPlaceOf, type TodoPlace } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { relay } from './store'
 import type { JournalEntry, JournalRead } from './useJournal'
@@ -164,8 +164,7 @@ export function scopeLists(
         const place = todoPlaceOf(suggestion.answer)
         if (!place) return undefined
         // Lapsed only because its milestone is off the list: it would wait were the milestone there (story 9).
-        const removed =
-          state.state === 'lapsed' && place.to === 'issue' && !!place.milestone && parentLacks(place.project, ISSUE_MILESTONE_FIELD, place.milestone) && suggestionState(suggestion, context).state === 'waiting'
+        const removed = state.state === 'lapsed' && state.because === 'parent-lacks'
         return { id: suggestion.id, place, reason: suggestion.reason, by: suggestion.by, at: suggestion.at, waiting: state.state === 'waiting', ...(removed ? { milestoneRemoved: true } : {}) }
       })
       .filter((s): s is ScopeSuggestion => s !== undefined)

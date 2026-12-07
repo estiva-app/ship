@@ -315,11 +315,15 @@ describe('a suggestion into a milestone (ISSU-6)', () => {
     expect(make).toHaveBeenLastCalledWith(intoShip[0], OTHER, 'm-polish')
   })
 
-  it('accepts by making it an issue only in the very milestone suggested', () => {
+  it('accepts a milestone suggestion only in that milestone, and a project-only one in any milestone of it', () => {
     const line = intoShip[0]!
     const here = { addr: PROJECT, title: 'This project' }
     expect(issueAnswerOf(line, here, 'm-ship')).toEqual({ suggestion: line.suggestion!.id, marker: 'accepts' })
     expect(issueAnswerOf(line, here, 'm-build')?.marker).toBe('declines')
     expect(issueAnswerOf(line, here, '')?.marker).toBe('declines')
+    // Claude named only the project: picking one of its milestones fills that in, it does not overrule it.
+    const projectOnly = waiting(todo('p1', 'Project only'), { to: 'issue', project: PROJECT })
+    expect(issueAnswerOf(projectOnly, here, 'm-ship')?.marker).toBe('accepts')
+    expect(issueAnswerOf(projectOnly, here, '')?.marker).toBe('accepts')
   })
 })

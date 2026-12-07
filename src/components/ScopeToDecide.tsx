@@ -531,10 +531,11 @@ export function issueAnswerOf(
 ): { suggestion: string; marker: 'accepts' | 'declines' } | undefined {
   const waiting = line.place === 'decide' && line.suggestion?.waiting ? line.suggestion : undefined
   if (!waiting) return undefined
-  // Its yes only in the very milestone it named, or in none when it named none (ISSU-6): the accept makes the change.
+  // Its yes when the change does everything it named (ISSU-6, as interop's accept reads it): its project, and the very
+  // milestone when it named one. A milestone picked where it named none fills it in; another milestone, or none, is no.
   // A follow-up project made with the name Claude suggested is that suggestion's yes too (story 7b).
   const same =
-    (waiting.place.to === 'issue' && waiting.place.project === project.addr && (waiting.place.milestone ?? '') === milestone) ||
+    (waiting.place.to === 'issue' && waiting.place.project === project.addr && (!waiting.place.milestone || waiting.place.milestone === milestone)) ||
     (waiting.place.to === 'new-project' && waiting.place.title.trim() === project.title.trim())
   return { suggestion: waiting.id, marker: same ? 'accepts' : 'declines' }
 }
