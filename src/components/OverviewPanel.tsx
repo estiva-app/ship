@@ -23,6 +23,8 @@ export interface OverviewPanelProps {
    * drawn open, as an issue's still is.
    */
   historyFold?: { open: boolean; onOpenChange: (open: boolean) => void; pending: boolean }
+  /** A project's Milestones section (ISSU-4), first: `MilestonesSection`. An issue has none. */
+  milestones?: ReactNode
   /** The topics that list it, with Add to topic (TOP-5): `FileTopicsOf`, which reads and writes them itself. */
   topics?: ReactNode
   /** Files placed under it from other apps (RFC 0.5 §10.7). Drawn only when there is something to say (`hasRelated`). */
@@ -38,10 +40,11 @@ export interface OverviewPanelProps {
  * draws them; then its "History"; then its "Topics", the rail's until the rail went (TOP-5); then "Related", what
  * was placed under it, when there is any. One scroll for all four, as Peek's (27 September).
  */
-export function OverviewPanel({ activity, activityTruncated, loading, history, historyFold, topics, related, about, nameOf }: OverviewPanelProps) {
+export function OverviewPanel({ milestones, activity, activityTruncated, loading, history, historyFold, topics, related, about, nameOf }: OverviewPanelProps) {
   return (
     <Panel title="Overview" className="min-h-0 w-96 flex-1" bodyClassName="flex flex-col pb-4">
       {/* Peek's spacing: 16px above the heading, its own 8px inset brought to the cards' 16px edge, its count beside it. */}
+      {milestones}
       <SectionHeader title="Activity" count={activity.length > 0 ? activity.length : undefined} hover="none" className="mx-2 mt-4" />
       <div className="px-4 pb-4 pt-1">
         <MentionList items={activity} loading={loading} truncated={activityTruncated} about={about} nameOf={nameOf} />
