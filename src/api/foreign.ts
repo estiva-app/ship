@@ -30,6 +30,7 @@ import {
   withTimes,
   createPeopleCache,
   createProjectionCache,
+  peopleViaRelay,
   listFolders,
   topLevelFolders,
   nestingOf,
@@ -174,6 +175,8 @@ export function firstLoad(reader: 'workspace' | 'listing'): QueryFn | undefined 
  * re-read on every tick, which is what keeps the widget live.
  */
 const manifests = createProjectionCache()
+/** Manifests as the copy on the device holds them, for `cardsFromCopy` only: never the relay's cache above. */
+const copyManifests = createProjectionCache()
 
 /** Forgets the tab's manifests, for a test that publishes its own: the cache keeps a whole sweep (interop 0.118). */
 export function forgetManifestsForTests(): void {
@@ -367,14 +370,15 @@ export async function cardsFromCopy(references: readonly string[]): Promise<Map<
   })
   if (!addressed.length) return new Map()
   const read = withTimes(fromCopy.query, fromCopy.times)
+  // Its own manifest cache and no people cache: what the copy says never stands in for a later relay answer.
   const objects = await resolveForeignRoots(
     addressed.map(([, address]) => address),
     read,
-    manifests,
+    copyManifests,
     { children: true },
   ).catch(() => [] as ForeignObject[])
   const keys = [...new Set(objects.flatMap((object) => [object, ...(object.children ?? [])].flatMap(pubkeysOf)))]
-  const people = keys.length ? await profiles.viaRelay(fromCopy.query)(keys).catch(() => ({})) : {}
+  const people = keys.length ? await peopleViaRelay(fromCopy.query)(keys).catch(() => ({})) : {}
   const byAddress = new Map(objects.map((object) => [object.address, object]))
   return new Map(
     addressed.flatMap(([reference, address]) => {
