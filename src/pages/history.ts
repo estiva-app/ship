@@ -194,6 +194,12 @@ function changeInWords(field: string, value: string, previous: string | undefine
       const project = state.projects.find((candidate) => candidate.addr === value)
       return project ? `moved it to ${project.title}` : "moved it to a project you can't see"
     }
+    // The milestone an issue is in (ISSU-5), by its name as the plan numbers it now; never its id.
+    case 'milestone': {
+      if (!value) return 'took it out of its milestone'
+      const milestone = state.projects.flatMap((project) => project.milestones ?? []).find((candidate) => candidate.id === value)
+      return milestone ? `moved it to milestone ${milestone.number}. ${milestone.name}` : 'moved it to a milestone since removed'
+    }
     case 'archived':
       return value ? 'archived it' : 'restored it'
     case 'ref':

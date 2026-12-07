@@ -126,6 +126,35 @@ describe("a project's milestones in its History (ISSU-4)", () => {
   })
 })
 
+describe("an issue's milestone in its History (ISSU-5)", () => {
+  const ISSUE = `30851:${'a'.repeat(64)}:the-issue`
+  const plan = [
+    { addr: PROJECT, title: 'The project', milestones: [{ id: 'm1', number: 1, name: 'Shared package' }, { id: 'm2', number: 2, name: 'Ship reads it' }] },
+    { addr: OTHER, title: 'Another' },
+  ]
+  const lines = (activity: Change[]) =>
+    historyFor(ISSUE, { activity, projects: plan } as unknown as FolderState, directory)
+      .map((entry) => entry.text)
+      .reverse()
+
+  it('names the milestone it was put in as the plan numbers it, and says when it was taken out, never an id', () => {
+    expect(lines([change('milestone', 'm2', ISSUE), change('milestone', '', ISSUE), change('milestone', 'gone', ISSUE)])).toEqual([
+      'moved it to milestone 2. Ship reads it',
+      'took it out of its milestone',
+      'moved it to a milestone since removed',
+    ])
+  })
+
+  it('says a move to another project and its milestone emptied, written as one change, as both', () => {
+    const move = change('project', OTHER, ISSUE)
+    expect(lines([change('milestone', 'm1', ISSUE), move, { ...move, field: 'milestone', value: '' }])).toEqual([
+      'moved it to milestone 1. Shared package',
+      'moved it to Another',
+      'took it out of its milestone',
+    ])
+  })
+})
+
 describe('"Edited … ago" over a page (ONE-6, step 4a)', () => {
   const NOW = Math.floor(Date.now() / 1000)
   const at = (field: string, value: string, secondsAgo: number, author = AUTHOR): Change => ({ ...change(field, value), createdAt: NOW - secondsAgo, author })

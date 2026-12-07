@@ -83,6 +83,7 @@ export {
   assignMissingRefs,
   settleClaims,
   setIssueField,
+  moveIssue,
   setMembership,
   setProjectField,
   setProjectDeleted,

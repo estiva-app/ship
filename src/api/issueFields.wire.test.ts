@@ -28,14 +28,23 @@ const isChange = (event: SignedEvent) => event.kind === 1851
 
 const later = (x: SignedEvent, y: SignedEvent) => x.created_at > y.created_at || (x.created_at === y.created_at && x.id > y.id)
 
+/** What a change sets, each field with the change it follows: its `set` tags, else its one `field` (§6.2). */
+const setsOf = (event: SignedEvent): { field: string; value: string; prev?: string }[] => {
+  const sets = event.tags.filter((t) => t[0] === 'set')
+  if (sets.length) return sets.map((t) => ({ field: t[1]!, value: t[2] ?? '', ...(t[3] ? { prev: t[3] } : {}) }))
+  const prev = tagOf(event, 'prev')
+  return [{ field: tagOf(event, 'field')!, value: tagOf(event, 'value') ?? '', ...(prev ? { prev } : {}) }]
+}
+
 /** Each field's current change of `addr`, by §6.3's order. */
 function newestFields(addr: string): Map<string, SignedEvent> {
   const newest = new Map<string, SignedEvent>()
   for (const event of held) {
     if (!isChange(event) || tagOf(event, 'a') !== addr) continue
-    const field = tagOf(event, 'field')!
-    const before = newest.get(field)
-    if (!before || later(event, before)) newest.set(field, event)
+    for (const { field } of setsOf(event)) {
+      const before = newest.get(field)
+      if (!before || later(event, before)) newest.set(field, event)
+    }
   }
   return newest
 }
@@ -85,22 +94,24 @@ function judge(event: SignedEvent): { ok: boolean; reason?: string } {
   if (event.kind === 5) return { ok: false, reason: 'invalid: delete-by-field: an issue is deleted by its deleted field, not kind 5' }
   if (event.kind === 30851 && event.content !== '') return { ok: false, reason: "invalid: text-is-a-change: an issue's first record carries no text" }
   if (!isChange(event)) return { ok: true }
-  const field = tagOf(event, 'field')!
-  if (beatenBy?.field === field) {
+  const fields = setsOf(event).map((set) => set.field)
+  if (beatenBy && fields.includes(beatenBy.field)) {
     held.push(beatenBy.event)
     beatenBy = undefined
   }
-  if (refuseOnce?.field === field) {
+  if (refuseOnce && fields.includes(refuseOnce.field)) {
     const { reason } = refuseOnce
     refuseOnce = undefined
     return { ok: false, reason }
   }
   const target = tagOf(event, 'a')!
-  const current = newestFields(target).get(field)
   const rootId = held.find((e) => !isChange(e) && addrOf(e) === target)?.id
-  const prev = tagOf(event, 'prev')
-  if (!prev) return { ok: false, reason: 'invalid: requires-prev: an issue change names the change it follows in prev' }
-  if (prev !== (current?.id ?? rootId)) return { ok: false, reason: `conflict: ${field} follows ${current?.id ?? rootId}` }
+  // Landed or refused whole: every field it sets must follow that field's current change.
+  for (const set of setsOf(event)) {
+    const current = newestFields(target).get(set.field)
+    if (!set.prev) return { ok: false, reason: 'invalid: requires-prev: an issue change names the change it follows in prev' }
+    if (set.prev !== (current?.id ?? rootId)) return { ok: false, reason: `conflict: ${set.field} follows ${current?.id ?? rootId}` }
+  }
   return { ok: true }
 }
 
@@ -128,7 +139,7 @@ vi.mock('./store', async () => {
 })
 vi.mock('./clock', () => ({ clockProblem: async () => undefined }))
 
-const { assignMissingRefs, createIssue, createProject, deleteIssue, noteFileText, readDeletedIssues, readIssueByLink, setIssueDeleted, setIssueField } = await import('./writes')
+const { assignMissingRefs, createIssue, createProject, deleteIssue, moveIssue, noteFileText, readDeletedIssues, readIssueByLink, setIssueDeleted, setIssueField } = await import('./writes')
 const { readState } = await import('../nostr/read')
 const { foldWorkspace } = await import('../nostr/store')
 
@@ -312,6 +323,49 @@ describe('a new issue', () => {
     const again = await createIssue(project, { projects: [project], issues: [] }, { title: 'Two', description: 'Its words' }, !first.ok ? first.unfinished : undefined)
     expect(again.ok).toBe(true)
     expect(sent.map((e) => [e.kind, tagOf(e, 'field')])).toEqual([[1851, 'description']])
+  })
+})
+
+describe("an issue's milestone from its page (ISSU-5)", () => {
+  const ELSEWHERE = `30850:${PK}:q`
+
+  it('a pick is one milestone change after its own, and taking it out empties it', async () => {
+    held = [issueRoot('i')]
+    expect(await setIssueField(issueNow('i'), 'milestone', 'm1aaaaaaaaaa', 'Into milestone 1. Ship reads it')).toEqual({ ok: true })
+    const into = sent.at(-1)!
+    expect([into.kind, tagOf(into, 'field'), tagOf(into, 'value'), tagOf(into, 'prev'), tagOf(into, 'h')]).toEqual([1851, 'milestone', 'm1aaaaaaaaaa', issueRoot('i').id, FOLDER])
+    expect(await setIssueField(issueNow('i'), 'milestone', '', 'Out of its milestone')).toEqual({ ok: true })
+    expect([tagOf(sent.at(-1)!, 'value'), tagOf(sent.at(-1)!, 'prev')]).toEqual(['', into.id])
+    expect(issueNow('i').fields.milestone?.value).toBe('')
+  })
+
+  it('a move into another project empties its milestone in the same change, landed whole', async () => {
+    const into = change('i', 'm1', 'milestone', 'm1aaaaaaaaaa', 110, issueRoot('i').id)
+    held = [issueRoot('i'), into]
+    expect(await moveIssue(issueNow('i'), ELSEWHERE, 'Move to Elsewhere')).toEqual({ ok: true })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.tags.filter((t) => t[0] === 'set')).toEqual([
+      ['set', 'project', ELSEWHERE, issueRoot('i').id],
+      ['set', 'milestone', '', into.id],
+    ])
+    const moved = issueNow('i')
+    expect([moved.projectAddr, moved.fields.milestone?.value]).toEqual([ELSEWHERE, ''])
+  })
+
+  it('a move out of every project empties it too; an issue in no milestone moves with the one project change it always sent', async () => {
+    held = [issueRoot('i'), change('i', 'm1', 'milestone', 'm1aaaaaaaaaa', 110, issueRoot('i').id), issueRoot('j')]
+    await moveIssue(issueNow('i'), '', 'Move to No project')
+    expect(sent.at(-1)!.tags.filter((t) => t[0] === 'set').map((t) => [t[1], t[2]])).toEqual([['project', ''], ['milestone', '']])
+    await moveIssue(issueNow('j'), ELSEWHERE, 'Move to Elsewhere')
+    expect([tagOf(sent.at(-1)!, 'field'), tagOf(sent.at(-1)!, 'value'), sent.at(-1)!.tags.some((t) => t[0] === 'set')]).toEqual(['project', ELSEWHERE, false])
+  })
+
+  it('someone who placed it in another milestone since does not keep it there: the move reads again and still empties it', async () => {
+    held = [issueRoot('i'), change('i', 'c7', 'milestone', 'm1aaaaaaaaaa', 110, issueRoot('i').id)]
+    const copy = issueNow('i')
+    held.push(change('i', 'c8', 'milestone', 'm2aaaaaaaaaa', 120, 'c7'.padEnd(64, '0')))
+    expect(await moveIssue(copy, ELSEWHERE, 'Move to Elsewhere')).toEqual({ ok: true })
+    expect([issueNow('i').projectAddr, issueNow('i').fields.milestone?.value]).toEqual([ELSEWHERE, ''])
   })
 })
 
