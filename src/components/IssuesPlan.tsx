@@ -27,11 +27,14 @@ export interface IssuesPlanProps {
 /** The Issues tab's table grouped under the project's milestones, No milestone last. */
 export function IssuesPlan({ plan, statuses, hrefFor, onNew }: IssuesPlanProps) {
   return (
+    // A size container: each bar is as wide as the box, not the table, so it stays in view while the table scrolls sideways.
+    <div className="w-full" style={{ containerType: 'inline-size' }}>
     <IssuesTableFrame className="w-full">
       {plan.map((group) => (
         <Group key={group.milestone?.id ?? ''} group={group} statuses={statuses} hrefFor={hrefFor} {...(onNew ? { onNew } : {})} />
       ))}
     </IssuesTableFrame>
+    </div>
   )
 }
 
@@ -45,7 +48,9 @@ function Group({ group, statuses, hrefFor, onNew }: { group: PlanGroup<IssuesTab
     <tbody data-milestone={id || 'none'}>
       <tr className="border-b border-border-subtle">
         <td colSpan={6} className="p-1">
-          <div className="flex h-9 items-center rounded-md bg-bg-surface px-1">
+          {/* Pinned to the box's visible width: a table wider than its box (the Comments open) kept the bar's
+              Building now, progress and "+" off to the right, out of sight. */}
+          <div className="sticky left-1 flex h-9 w-[calc(100cqw-0.5rem)] items-center rounded-md bg-bg-surface px-1">
             <SectionHeader
               title={title}
               icon={!milestone ? <IconCircleDashed size={16} stroke={1.5} /> : state === 'finished' ? <IconCircleCheck size={16} stroke={1.5} className="text-success-default" /> : <IconFlag3 size={16} stroke={1.5} />}
