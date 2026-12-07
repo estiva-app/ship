@@ -3,7 +3,30 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useKeptLauncher } from '@estiva-app/launcher'
 import { captureOpenFile } from '@/launcher/openFile'
 
-const ShipLauncher = lazy(() => import('@/launcher/ShipLauncher').then((m) => ({ default: m.ShipLauncher })))
+// The box's code stays out of the cold open, but is fetched as soon as the app is idle, and once it is here the box is
+// drawn directly. Drawn through `lazy` on the first ⌘K, it suspended, and React shows suspended content no sooner than
+// ~300 ms after its fallback even when the code is already loaded: what was typed in that time went nowhere (Peek and
+// Leaf, which load the box with the app, keep every key).
+let LoadedShipLauncher: typeof import('@/launcher/ShipLauncher').ShipLauncher | null = null
+const loadShipLauncher = () =>
+  import('@/launcher/ShipLauncher').then((m) => {
+    LoadedShipLauncher = m.ShipLauncher
+    return { default: m.ShipLauncher }
+  })
+const LazyShipLauncher = lazy(loadShipLauncher)
+/** Fetches the box's code once the app is idle after it draws; a failed fetch is left to `lazy` to retry at ⌘K. */
+function usePreloadedLauncher() {
+  useEffect(() => {
+    if (LoadedShipLauncher) return
+    const load = () => void loadShipLauncher().catch(() => {})
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(load, { timeout: 3000 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const id = setTimeout(load, 1500)
+    return () => clearTimeout(id)
+  }, [])
+}
 import { AppProvider, ErrorBoundary } from '@estiva-app/ui'
 import { CrashOnPurpose, ScreenSteps, errorReporter } from '@/lib/errorReports'
 import { useReportFailure } from '@/lib/failureReports'
@@ -170,11 +193,15 @@ function Shell() {
     () => mentionable.flatMap((p) => (p.pubkey ? [{ id: p.pubkey, name: p.name, ...(personOf(p.pubkey).picture ? { avatarSrc: personOf(p.pubkey).picture } : {}) }] : [])),
     [mentionable, personOf],
   )
-  const kept = useKeptLauncher(captureOpenFile, (box) => (
-    <Suspense fallback={null}>
-      <ShipLauncher {...box} people={launcherPeople} say={(text) => say(text, 'error', null)} />
-    </Suspense>
-  ))
+  usePreloadedLauncher()
+  const kept = useKeptLauncher(captureOpenFile, (box) => {
+    const ShipLauncher = LoadedShipLauncher ?? LazyShipLauncher
+    return (
+      <Suspense fallback={null}>
+        <ShipLauncher {...box} people={launcherPeople} say={(text) => say(text, 'error', null)} />
+      </Suspense>
+    )
+  })
 
   const copyKey = useCallback(async () => {
     try {

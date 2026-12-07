@@ -889,3 +889,19 @@ describe('before the first read lands', () => {
     expect(busy.querySelector('[data-loading="folder"]')).not.toBeNull()
   })
 })
+
+describe('App — the first ⌘K keeps what is typed straight after it (d12485a5)', () => {
+  it('draws the box’s field at once on the first Ctrl+K, once the app has been idle', async () => {
+    vi.useFakeTimers()
+    try {
+      render(<App />)
+      act(() => vi.advanceTimersByTime(3000))
+      await act(() => vi.dynamicImportSettled())
+      act(() => void fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true }))
+      // No time passes: a key typed now has a field to land in.
+      expect(within(screen.getByRole('dialog', { name: 'Launcher' })).getByRole('combobox', { name: 'Search Ship' })).toBeDefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
