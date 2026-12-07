@@ -19,10 +19,10 @@ export type Audience =
   | { level: 'secret-team'; name: string }
 
 /** Who reads a private team's thing, in the one set of words every app uses: "Leadership only" or "Whole company reads". */
-export const readsLabel = (team: string, front: boolean) => (front ? 'Whole company reads' : `${team} only`)
+export const readsLabel = (team: string, front: boolean) => (front ? 'Everyone' : `${team} only`)
 
 /** The tooltip on a private team's lock, the same in every app. */
-export const LOCK_TOOLTIP = 'Private team: everyone sees the team and what it shares; only members see the rest'
+export const LOCK_TOOLTIP = 'Private: only members see inside'
 
 /** The page's concept settings: who reads it, whether you can leave private notes, and Publish for a private draft. */
 export interface PagePrivacy {

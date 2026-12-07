@@ -79,7 +79,7 @@ export function AccessIcon({ access }: { access?: SidebarFolder['access'] }) {
     case 'private':
       // The lock says what it means (Katerina, 7 December, asked what the sidebar's icons were).
       return (
-        <WithTooltip inline label="Private team: everyone sees the team and its front; only members see the rest">
+        <WithTooltip inline label="Private: only members see inside">
           <IconLock size={16} stroke={1.5} aria-label="Private team" />
         </WithTooltip>
       )

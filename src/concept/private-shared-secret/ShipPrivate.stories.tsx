@@ -173,7 +173,7 @@ function Team({ team, outside = false, nothingShared = false, membersOpen = fals
       {members && (
         <MembersDialog
           members={MEMBERS}
-          note={`Only a member adds someone to ${team.name}. Ask one of them.`}
+          note="Ask a member to add you."
           onClose={() => setMembers(false)}
         />
       )}
@@ -254,7 +254,7 @@ function NewTeam({ fails = false }: { fails?: boolean }) {
         onClose={fn()}
         onCreate={async (name) => {
           if (fails) {
-            showToast({ label: `Couldn't create ${name}: the server didn't answer. Try again.`, type: 'error' })
+            showToast({ label: `Couldn't create ${name}: Try again.`, type: 'error' })
             return false
           }
           showToast({ label: `Created ${name}` })
@@ -297,7 +297,7 @@ export const NewProjectWhoReads: Story = {
           onClose={fn()}
           onCreate={fn()}
           conceptFields={(teamId) =>
-            privateIds.has(teamId) ? <ChoiceField label="Who reads it" value={reads} onChange={setReads} choices={readsChoices('Leadership')} /> : null
+            privateIds.has(teamId) ? <ChoiceField label="Who can see it" value={reads} onChange={setReads} choices={readsChoices('Leadership')} /> : null
           }
         />
       </Shell>
@@ -320,7 +320,7 @@ function AskLeadership({ filing = false }: { filing?: boolean }) {
           project={{ addr: '30850:a:ask', title: 'Ask Leadership' }}
           onClose={() => setOpen(false)}
           onCreate={() => (setOpen(false), true)}
-          conceptNote={<p className="text-body-2 text-text-secondary">Leadership sorts it: they set its status and who takes it.</p>}
+          conceptNote={<p className="text-body-2 text-text-secondary">Leadership sets its status and owner.</p>}
         />
       )}
       <ProjectView
