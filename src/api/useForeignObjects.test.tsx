@@ -147,6 +147,49 @@ describe('useForeignObjects — a reopened conversation draws its links from the
     expect(titles(result.current)).toEqual([null])
   })
 
+  it('keeps the copy’s card when the set of links changes and the screen goes live, until the relay answers for it', async () => {
+    const asked = new Map<string, (object: ForeignObject | null) => void>()
+    resolveForeign.mockImplementation((r) => new Promise((done) => asked.set(r, done)))
+    cardsFromCopy.mockResolvedValue(new Map([['nostr:a', card('nostr:a', 'as last seen')]]))
+    let fromCopy = true
+    const { result, rerender } = renderHook(({ refs }) => useForeignObjects(refs), {
+      initialProps: { refs: ['nostr:a'] },
+      wrapper: ({ children }: { children: ReactNode }) => <DrawnFromCopy.Provider value={fromCopy}>{children}</DrawnFromCopy.Provider>,
+    })
+    await settle()
+    expect(titles(result.current)).toEqual(['as last seen'])
+
+    // The live conversation lands with one more link: the drawn chip stays, only the new one waits.
+    fromCopy = false
+    rerender({ refs: ['nostr:a', 'nostr:b'] })
+    await settle()
+    expect(titles(result.current)).toEqual(['as last seen', undefined])
+
+    await act(async () => asked.get('nostr:a')!(card('nostr:a', 'live')))
+    await act(async () => asked.get('nostr:b')!(card('nostr:b', 'live b')))
+    expect(titles(result.current)).toEqual(['live', 'live b'])
+  })
+
+  it('a failed relay read after the set changed does not leave the copy’s card up', async () => {
+    const asked = new Map<string, (error: Error) => void>()
+    resolveForeign.mockImplementation((r) => new Promise((_, fail) => asked.set(r, fail)))
+    cardsFromCopy.mockResolvedValue(new Map([['nostr:a', card('nostr:a', 'as last seen')]]))
+    let fromCopy = true
+    const { result, rerender } = renderHook(({ refs }) => useForeignObjects(refs), {
+      initialProps: { refs: ['nostr:a'] },
+      wrapper: ({ children }: { children: ReactNode }) => <DrawnFromCopy.Provider value={fromCopy}>{children}</DrawnFromCopy.Provider>,
+    })
+    await settle()
+    fromCopy = false
+    rerender({ refs: ['nostr:a', 'nostr:b'] })
+    await settle()
+    await act(async () => {
+      asked.get('nostr:a')!(new Error('429'))
+      asked.get('nostr:b')!(new Error('429'))
+    })
+    expect(titles(result.current)).toEqual([null, null])
+  })
+
   it('never puts the copy’s card over an answer the relay already gave', async () => {
     resolveForeign.mockImplementation(async (r) => card(r, 'live'))
     let fromCopy!: () => void

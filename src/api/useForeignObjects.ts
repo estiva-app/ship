@@ -50,6 +50,11 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   const [nonce, setNonce] = useState(0)
   // The last answer for each reference drawn, by reference, so a new set keeps what it shares with the old one.
   const answers = useRef(new Map<string, ForeignObject | null>())
+  // A card drawn from the copy, by reference, until the relay answers for it: never an answer itself, so a refresh's
+  // failure never falls back to it, but a new set keeps it, so a reopened conversation's chips do not go back to
+  // pending each time its set of links changes (8f26f67d: they did, at 2.1 s, until the relay answered at 3.3 s).
+  const held = useRef(new Map<string, ForeignObject>())
+  const drawnNow = (r: string) => (answers.current.has(r) ? answers.current.get(r) : held.current.get(r))
 
   // The joined string rather than the array: a new array every render would
   // re-resolve on every keystroke in the editor above.
@@ -69,12 +74,13 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
     // Only while the screen itself is drawn from the copy, before the relay's first whole read: after that, lost
     // access is not delayed and a left team's files drop at once (the record below), so a link waits for the relay.
     // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
-    const waiting = drawnFromCopy.current ? references.filter((r) => !answers.current.has(r)) : []
+    const waiting = drawnFromCopy.current ? references.filter((r) => !answers.current.has(r) && !held.current.has(r)) : []
     if (waiting.length) {
       void cardsFromCopy(waiting).then(
-        (held) => {
-          if (cancelled || landed || held.size === 0) return
-          setObjects(references.map((r) => (answers.current.has(r) ? answers.current.get(r) : held.get(r))))
+        (fromCopy) => {
+          if (cancelled || landed || fromCopy.size === 0) return
+          fromCopy.forEach((object, r) => held.current.set(r, object))
+          setObjects(references.map(drawnNow))
         },
         () => undefined,
       )
@@ -92,7 +98,10 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
         else if (!answers.current.has(references[i])) failedNow.add(references[i])
       })
       const next = found.map((f, i) => (f === FAILED ? (answers.current.get(references[i]) ?? null) : f))
-      next.forEach((object, i) => answers.current.set(references[i], object))
+      next.forEach((object, i) => {
+        answers.current.set(references[i], object)
+        held.current.delete(references[i])
+      })
       setObjects(next)
     })
     return () => {
@@ -119,7 +128,9 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   useEffect(() => {
     const kept = new Map(references.flatMap((r) => (answers.current.has(r) ? [[r, answers.current.get(r) ?? null] as const] : [])))
     answers.current = kept
-    setObjects(kept.size > 0 ? references.map((r) => kept.get(r)) : undefined)
+    // A card from the copy stays for a reference still in the set, until the relay's answer for it replaces it.
+    held.current = new Map(references.flatMap((r) => (held.current.has(r) ? [[r, held.current.get(r)!] as const] : [])))
+    setObjects(kept.size > 0 || held.current.size > 0 ? references.map(drawnNow) : undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
