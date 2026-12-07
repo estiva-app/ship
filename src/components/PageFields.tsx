@@ -67,7 +67,7 @@ function NotSent({ note }: { note?: string }) {
   )
 }
 
-/** An issue's status, assignee and project, as one row under its summary. */
+/** An issue's status, assignee, project and milestone, as one row under its summary. */
 export function IssueFields({ status, statuses, onStatusChange, assignee, people, onAssigneeChange, project, projects, onProjectChange, archived = false, readOnlyReason, lockedReason, note, milestone }: IssueFieldsProps) {
   const fieldsShut = readOnlyReason ?? lockedReason
   return (
