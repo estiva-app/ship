@@ -1,8 +1,8 @@
 /**
  * A tab opened before a deploy reloads once when it needs a part of Ship the deploy replaced (SHIP-T).
  *
- * Ship loads some parts only when they are first drawn: the app itself after sign-in, the ⌘K launcher, the comment
- * and Journal boxes, the title and description editors. Each deploy renames those files and the old ones are gone, so
+ * Ship loads some parts only when they are first drawn: the app itself after sign-in, the comment and Journal boxes,
+ * the title and description editors; the ⌘K launcher once the app is idle. Each deploy renames those files and the old ones are gone, so
  * a tab still on the old version that opens one of them for the first time cannot fetch it. On 1 Dec a person moved
  * to Projects in such a tab and got "Something went wrong" (Sentry SHIP-T). A reload would have worked, so Ship does
  * it: Vite says so with `vite:preloadError`, and the page reloads on the new version.
