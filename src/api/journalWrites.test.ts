@@ -315,6 +315,32 @@ describe('making a To-do an issue (SCO-7)', () => {
     expect(convert.tags.some((t) => t.includes(suggested.id))).toBe(true)
   })
 
+  it('accepting a suggestion into a milestone puts the milestone in the same change, so it reads accepted (ISSU-6)', async () => {
+    const built = buildSuggestion({
+      pubkey: CLAUDE,
+      file: { address: `30852:${CLAUDE}:${D}`, id: D, type: 'osnova.highlight', team: ISSUE_TEAM },
+      answer: todoAnswer({ to: 'issue', project: PROJECT_ADDR, milestone: 'm-ship' }, { statusHead: '', formHead: '' }),
+      reason: 'build it in Ship',
+      createdAtMs: 1_795_970_002_000,
+    })
+    if (typeof built === 'string') throw new Error(built)
+    const suggested = { ...built, id: (++n).toString(16).padStart(64, '0'), sig: '0'.repeat(128) } as SignedEvent
+    relayEvents.push(suggested)
+    await makeTodoAnIssue(entryFor(), project(), visible, { suggestion: suggested.id, marker: 'accepts' }, 'm-ship')
+    const convert = mine().find((e) => e.kind === 1851)!
+    expect(convert.tags.filter((t) => t[0] === 'set' && t[1] === 'milestone').map((t) => t[2])).toEqual(['m-ship'])
+    expect(convert.tags.some((t) => t.includes(suggested.id) && t.includes('accepts'))).toBe(true)
+    // The reader every app uses reads it accepted by that change.
+    const heads = new Map(convert.tags.filter((t) => t[0] === 'set').map((t) => [t[1]!, convert.id]))
+    expect(suggestionsFor({ id: D, team: ISSUE_TEAM }, { events: [suggested, convert], heads })[0]?.state.state).toBe('accepted')
+  })
+
+  it('a convert into no milestone writes none on a To-do that never held one', async () => {
+    await makeTodoAnIssue(entryFor(), project(), visible)
+    const convert = mine().find((e) => e.kind === 1851)!
+    expect(convert.tags.some((t) => t[0] === 'set' && t[1] === 'milestone')).toBe(false)
+  })
+
   it('a convert someone made first is theirs: the relay’s refusal is said in plain words, never written over', async () => {
     await makeTodoAnIssue(entryFor(), project(), visible)
     const before = mine().length

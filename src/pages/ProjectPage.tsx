@@ -771,7 +771,13 @@ export function ProjectPage({
   const isPerson = useCallback((key: string) => directory.personOf(key).bot === false, [directory])
   const parentGone = useMemo(() => cannotTakeIn(state.projects), [state.projects])
   // Whether a suggested project can take a To-do needs the other projects: placed once the whole read has landed.
-  const scope = useScope(journal, { project: project?.addr, isPerson, parentGone, projectsKnown: !partial })
+  // Each held project's milestones (ISSU-6): Claude's suggestion into one groups as "Into 3. …", and has no Accept
+  // while its project no longer lists it. A held project with none has an empty list; one not held is undefined.
+  const milestonesOf = useCallback((address: string) => {
+    const held = state.projects.find((p) => p.addr === address)
+    return held ? (held.milestones ?? []) : undefined
+  }, [state.projects])
+  const scope = useScope(journal, { project: project?.addr, isPerson, parentGone, milestonesOf, projectsKnown: !partial })
   const projectTitle = useCallback((address: string) => state.projects.find((p) => p.addr === address)?.title, [state.projects])
   const foundIn = useCallback(
     (about: string) => {
@@ -808,10 +814,10 @@ export function ProjectPage({
   // The project made for a To-do here, so the panel says it is new ("…, a new project", story 7b).
   const [madeProject, setMadeProject] = useState<string>()
   const unfinishedProject = useUnfinished('Project')
-  const convert = async (line: ScopeLine, target: Project): Promise<boolean> => {
+  const convert = async (line: ScopeLine, target: Project, milestone = ''): Promise<boolean> => {
     holdConvert(line.todo.address, true)
     try {
-      const made = await makeTodoAnIssue(line.todo, target, state, issueAnswerOf(line, target))
+      const made = await makeTodoAnIssue(line.todo, target, state, issueAnswerOf(line, target, milestone), milestone)
       if (!made.ok) {
         say(made.reason, 'error')
         return false
@@ -832,6 +838,16 @@ export function ProjectPage({
         ? state.projects.filter((p) => p.contentFolder === project.contentFolder && !p.deleted && !archives?.ofProject(p.addr)).map((p) => ({ value: p.addr, label: p.title }))
         : [],
     [project, state.projects, archives],
+  )
+  // A project's milestones as its plan numbers them (ISSU-6): the Make it an issue picker's options, and the names
+  // Scope to decide gives a suggestion into one ("Into 3. …").
+  const milestoneOptions = useCallback(
+    (address: string) => (state.projects.find((p) => p.addr === address)?.milestones ?? []).map((m) => ({ value: m.id, label: `${m.number}. ${m.name}` })),
+    [state.projects],
+  )
+  const milestoneLabel = useCallback(
+    (address: string, id: string) => milestoneOptions(address).find((m) => m.value === id)?.label,
+    [milestoneOptions],
   )
   // Accept and Accept all (SCO-8): each line where its suggestion says, one signed answer per To-do, in turn; the lines
   // wait until Ship and the Journal have read them back, once, after the last. A line that fails is said, with how many
@@ -885,9 +901,10 @@ export function ProjectPage({
           issue: {
             here: { addr: project.addr, title: project.title },
             projects: teamProjects,
-            make: (line, addr) => {
+            milestones: milestoneOptions,
+            make: (line, addr, milestone) => {
               const target = state.projects.find((p) => p.addr === addr)
-              if (target) void convert(line, target)
+              if (target) void convert(line, target, milestone)
             },
             makeInNew: (line, title) => setNewProjectFor({ line, ...(title ? { title } : {}) }),
           },
@@ -925,6 +942,7 @@ export function ProjectPage({
       ? todoStanding(scopeLine ?? { todo, place: todoPlace }, {
           project: project?.addr ?? '',
           projectTitle,
+          milestoneLabel,
           foundIn,
           nameOf: directory.nameOf,
           pending: scope.state !== 'ready',
@@ -1159,6 +1177,7 @@ export function ProjectPage({
             hrefOf={(d) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues', entry: d })}
             foundIn={foundIn}
             projectTitle={projectTitle}
+            milestoneLabel={milestoneLabel}
             {...(todoAnswers ? { answers: todoAnswers } : {})}
           />
         }

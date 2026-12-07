@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { KIND_SUGGESTION, suggestionsFor, todoPlaceOf, type TodoPlace } from '@estiva-app/interop'
+import { ISSUE_MILESTONE_FIELD, KIND_SUGGESTION, suggestionState, suggestionsFor, todoPlaceOf, type TodoPlace } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { relay } from './store'
 import type { JournalEntry, JournalRead } from './useJournal'
@@ -28,6 +28,11 @@ export interface ScopeSuggestion {
   by: string
   at: number
   waiting: boolean
+  /**
+   * Into a milestone its project no longer lists (ISSU-6, story 9): not offered for accept while that holds, but
+   * still grouped by it, so the line says why it has no Accept and can be answered another way.
+   */
+  milestoneRemoved?: boolean
 }
 
 export interface ScopeLine {
@@ -38,11 +43,21 @@ export interface ScopeLine {
 }
 
 /** A group of Scope to decide: the move its heading says, or none suggested (Miky, SCO-5 kickoff: a last group). */
-export type GroupKey = { to: 'here' } | { to: 'project'; project: string } | { to: 'new-project'; title: string } | { to: 'keep' } | { to: 'turn-down' } | { to: 'none' }
+export type GroupKey =
+  | { to: 'here'; project: string; milestone?: string }
+  | { to: 'project'; project: string; milestone?: string }
+  | { to: 'new-project'; title: string }
+  | { to: 'keep' }
+  | { to: 'turn-down' }
+  | { to: 'removed' }
+  | { to: 'none' }
 
 export interface ScopeGroup {
   key: GroupKey
-  /** Stable, for React and the page: `here`, `project:<address>`, `new:<title>`, `keep`, `turn-down`, `none`. */
+  /**
+   * Stable, for React and the page: `here`, `here:<milestone>`, `project:<address>`, `project:<address>:<milestone>`,
+   * `new:<title>`, `keep`, `turn-down`, `removed`, `none`.
+   */
   id: string
   lines: ScopeLine[]
 }
@@ -89,15 +104,38 @@ export async function readSuggestions(todos: readonly JournalEntry[]): Promise<S
 }
 
 const groupOf = (suggestion: ScopeSuggestion | undefined, project: string): GroupKey => {
+  if (suggestion?.milestoneRemoved) return { to: 'removed' }
   if (!suggestion?.waiting) return { to: 'none' }
   const { place } = suggestion
-  if (place.to === 'issue') return place.project === project ? { to: 'here' } : { to: 'project', project: place.project }
+  if (place.to === 'issue') {
+    const milestone = place.milestone ? { milestone: place.milestone } : {}
+    return place.project === project ? { to: 'here', project, ...milestone } : { to: 'project', project: place.project, ...milestone }
+  }
   if (place.to === 'new-project') return { to: 'new-project', title: place.title }
   return { to: place.to }
 }
-const idOf = (key: GroupKey): string =>
-  key.to === 'project' ? `project:${key.project}` : key.to === 'new-project' ? `new:${key.title}` : key.to
-const RANK: Record<GroupKey['to'], number> = { here: 0, project: 1, 'new-project': 2, keep: 3, 'turn-down': 4, none: 5 }
+const idOf = (key: GroupKey): string => {
+  const into = 'milestone' in key && key.milestone ? `:${key.milestone}` : ''
+  return key.to === 'here' ? `here${into}` : key.to === 'project' ? `project:${key.project}${into}` : key.to === 'new-project' ? `new:${key.title}` : key.to
+}
+// This project's milestones first, in the plan's order (story 1: "Into 3. …"), then today's groups; a suggestion
+// into a milestone removed since sits just before the lines nobody suggested a place for (story 9).
+const RANK: Record<GroupKey['to'], number> = { here: 1, project: 2, 'new-project': 3, keep: 4, 'turn-down': 5, removed: 6, none: 7 }
+
+/** The milestones a project lists now, by its address, among the projects this reader holds: `undefined` when not held. */
+export type MilestonesOf = (address: string) => readonly { id: string; number: number }[] | undefined
+
+/**
+ * Whether a suggestion's project no longer lists the milestone it would set (TYPES.md, "A suggestion may name a
+ * milestone"): read by interop's reader, it lapses while that holds. A project this reader does not hold is
+ * `parentGone`'s to say.
+ */
+export const lacksMilestone =
+  (milestonesOf: MilestonesOf) =>
+  (address: string, field: string, value: string): boolean => {
+    const listed = milestonesOf(address)
+    return field === ISSUE_MILESTONE_FIELD && listed !== undefined && !listed.some((m) => m.id === value)
+  }
 
 /**
  * The three lists, newest first: Scope to decide grouped by the suggestion waiting on each line (this project, each
@@ -110,22 +148,31 @@ const RANK: Record<GroupKey['to'], number> = { here: 0, project: 1, 'new-project
 export function scopeLists(
   todos: readonly JournalEntry[],
   events: readonly SignedEvent[],
-  { project, isPerson, parentGone }: { project: string; isPerson: (key: string) => boolean; parentGone: (address: string, team: string) => boolean },
+  {
+    project,
+    isPerson,
+    parentGone,
+    milestonesOf = () => undefined,
+  }: { project: string; isPerson: (key: string) => boolean; parentGone: (address: string, team: string) => boolean; milestonesOf?: MilestonesOf },
 ): ScopeLists {
+  const parentLacks = lacksMilestone(milestonesOf)
   const lines: ScopeLine[] = todos.map((todo) => {
-    const read = suggestionsFor(
-      { id: todo.d, team: todo.team },
-      { events, heads: todo.heads ?? new Map(), ...(todo.first ? { first: todo.first } : {}), mayAnswer: isPerson, parentGone: (address) => parentGone(address, todo.team) },
-    )
+    const context = { events, heads: todo.heads ?? new Map(), ...(todo.first ? { first: todo.first } : {}), mayAnswer: isPerson, parentGone: (address: string) => parentGone(address, todo.team) }
+    const read = suggestionsFor({ id: todo.d, team: todo.team }, { ...context, parentLacks })
     const all = read
       .map(({ suggestion, state }) => {
         const place = todoPlaceOf(suggestion.answer)
-        return place ? { id: suggestion.id, place, reason: suggestion.reason, by: suggestion.by, at: suggestion.at, waiting: state.state === 'waiting' } : undefined
+        if (!place) return undefined
+        // Lapsed only because its milestone is off the list: it would wait were the milestone there (story 9).
+        const removed =
+          state.state === 'lapsed' && place.to === 'issue' && !!place.milestone && parentLacks(place.project, ISSUE_MILESTONE_FIELD, place.milestone) && suggestionState(suggestion, context).state === 'waiting'
+        return { id: suggestion.id, place, reason: suggestion.reason, by: suggestion.by, at: suggestion.at, waiting: state.state === 'waiting', ...(removed ? { milestoneRemoved: true } : {}) }
       })
       .filter((s): s is ScopeSuggestion => s !== undefined)
       .sort((a, b) => b.at - a.at)
     // Several may wait (from several signers): the newest groups the line (SCO-5 kickoff; only Claude suggests today).
-    const suggestion = all.find((s) => s.waiting) ?? all[0]
+    // One whose milestone was removed since groups it next, so the line says why it has no Accept.
+    const suggestion = all.find((s) => s.waiting) ?? all.find((s) => s.milestoneRemoved) ?? all[0]
     return { todo, place: placeOf(todo, isPerson), ...(suggestion ? { suggestion } : {}) }
   })
   const newest = (a: ScopeLine, b: ScopeLine) => b.todo.createdAt - a.todo.createdAt || a.todo.address.localeCompare(b.todo.address)
@@ -137,8 +184,14 @@ export function scopeLists(
     group.lines.push(line)
     groups.set(id, group)
   }
+  // Into one of this project's milestones: before every other group, in the plan's order.
+  const planned = (key: GroupKey) => (key.to === 'here' && key.milestone ? milestonesOf(project)?.find((m) => m.id === key.milestone)?.number : undefined)
+  const rank = (key: GroupKey) => {
+    const number = planned(key)
+    return number !== undefined ? number / 1000 : RANK[key.to]
+  }
   return {
-    decide: [...groups.values()].sort((a, b) => RANK[a.key.to] - RANK[b.key.to] || a.id.localeCompare(b.id)),
+    decide: [...groups.values()].sort((a, b) => rank(a.key) - rank(b.key) || a.id.localeCompare(b.id)),
     later: lines.filter((l) => l.place === 'later').sort(newest),
     not: lines.filter((l) => l.place === 'not').sort(newest),
   }
@@ -171,6 +224,8 @@ export function useScope(
     project: string | undefined
     isPerson: (key: string) => boolean
     parentGone: (address: string, team: string) => boolean
+    /** Each held project's milestones now (ISSU-6): a suggestion into one it no longer lists has no Accept. */
+    milestonesOf?: MilestonesOf
     /** false while Ship holds only this project: the lines wait, loading, rather than lapse a suggestion to another. */
     projectsKnown?: boolean
   },
@@ -204,7 +259,7 @@ export function useScope(
   useRefresh(() => {
     if (held.current.length > 0) load()
   })
-  const { project, isPerson, parentGone } = options
+  const { project, isPerson, parentGone, milestonesOf } = options
   const retry = load
   // Placed by the Journal's To-dos now, among those the last read covered: an answer moves its line as soon as the
   // Journal reads it back, not after the suggestions are read again (SCO-6), while a new To-do still waits for its own.
@@ -214,9 +269,9 @@ export function useScope(
     return scopeLists(
       todos.filter((t) => covered.has(t.d)),
       read.events,
-      { project, isPerson, parentGone },
+      { project, isPerson, parentGone, ...(milestonesOf ? { milestonesOf } : {}) },
     )
-  }, [read, todos, project, isPerson, parentGone])
+  }, [read, todos, project, isPerson, parentGone, milestonesOf])
   // Until the Journal is read, whether the project has To-dos at all is unknown, and most have none: nothing is drawn,
   // neither a loading list nor, when that read failed, an error (the Journal tab says so, with its Try again). The error
   // here is for the suggestions, once there are To-dos to place.

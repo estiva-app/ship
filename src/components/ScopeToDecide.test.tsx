@@ -7,7 +7,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { JournalEntry } from '@/api/useJournal'
 import type { ScopeLine, ScopeLists } from '@/api/useScope'
-import { moveOf, ScopeToDecide, todoStanding } from './ScopeToDecide'
+import userEvent from '@testing-library/user-event'
+import { issueAnswerOf, moveOf, ScopeToDecide, todoStanding } from './ScopeToDecide'
 
 const CLAUDE = 'c'.repeat(64)
 const MIKY = 'a'.repeat(64)
@@ -35,7 +36,7 @@ const waiting = (t: JournalEntry, place: NonNullable<ScopeLine['suggestion']>['p
 
 const LISTS: ScopeLists = {
   decide: [
-    { id: 'here', key: { to: 'here' }, lines: [waiting(todo('a', 'Fix the chip icon'), { to: 'issue', project: PROJECT }), waiting(todo('b', 'Second here'), { to: 'issue', project: PROJECT })] },
+    { id: 'here', key: { to: 'here', project: PROJECT }, lines: [waiting(todo('a', 'Fix the chip icon'), { to: 'issue', project: PROJECT }), waiting(todo('b', 'Second here'), { to: 'issue', project: PROJECT })] },
     { id: 'keep', key: { to: 'keep' }, lines: [waiting(todo('c', 'Leaf names it highlight'), { to: 'keep' })] },
     { id: 'none', key: { to: 'none' }, lines: [{ todo: todo('d', 'Put back by Miky'), place: 'decide' }] },
   ],
@@ -229,5 +230,96 @@ describe('an opened To-do', () => {
     render(<>{standing.body}</>)
     expect(standing.place).toBe('later')
     expect(document.body.textContent).toContain('By Miky')
+  })
+})
+
+describe('a suggestion into a milestone (ISSU-6)', () => {
+  const OTHER = '30850:p:other-project'
+  const plan: Record<string, { value: string; label: string }[]> = {
+    [PROJECT]: [
+      { value: 'm-build', label: '1. Build' },
+      { value: 'm-ship', label: '2. Ship' },
+    ],
+    [OTHER]: [{ value: 'm-polish', label: '1. Polish' }],
+  }
+  const milestoneLabel = (project: string, id: string) => plan[project]?.find((m) => m.value === id)?.label
+  const titled = { ...props, projectTitle: (address: string) => (address === OTHER ? 'Payroll' : undefined), milestoneLabel }
+  const intoShip = [waiting(todo('s1', 'Into ship'), { to: 'issue', project: PROJECT, milestone: 'm-ship' }), waiting(todo('s2', 'Also ship'), { to: 'issue', project: PROJECT, milestone: 'm-ship' })]
+  const removedLine = (d: string): ScopeLine => ({
+    todo: todo(d, `Removed ${d}`),
+    place: 'decide',
+    suggestion: { id: `s-${d}`, place: { to: 'issue', project: PROJECT, milestone: 'm-gone' }, reason: 'r', by: CLAUDE, at: at(2) * 1000, waiting: false, milestoneRemoved: true },
+  })
+  const MILESTONE_LISTS: ScopeLists = {
+    decide: [
+      { id: 'here:m-ship', key: { to: 'here', project: PROJECT, milestone: 'm-ship' }, lines: intoShip },
+      { id: `project:${OTHER}:m-polish`, key: { to: 'project', project: OTHER, milestone: 'm-polish' }, lines: [waiting(todo('p1', 'Polish it'), { to: 'issue', project: OTHER, milestone: 'm-polish' })] },
+      { id: 'removed', key: { to: 'removed' }, lines: [removedLine('r1'), removedLine('r2')] },
+    ],
+    later: [],
+    not: [],
+  }
+
+  it('heads each group with the milestone, naming another project’s, and offers no Accept for one removed since', () => {
+    const answers = { answer: vi.fn(), accept: vi.fn(), busy: () => false }
+    render(<ScopeToDecide read={{ state: 'ready', lists: MILESTONE_LISTS, retry: vi.fn() }} {...titled} answers={answers} />)
+    const acceptIn = (group: string) => within(screen.getByRole('table', { name: group })).queryAllByRole('button', { name: 'Accept' })
+    expect([acceptIn('Into 2. Ship').length, acceptIn('Into Payroll · 1. Polish').length, acceptIn('Into a milestone removed since').length]).toEqual([2, 1, 0])
+    // Accept all on the milestone's group, none on the removed one's, though it has two lines.
+    const all = screen.getAllByRole('button', { name: 'Accept all' })
+    expect(all).toHaveLength(1)
+    fireEvent.click(all[0]!)
+    expect(answers.accept).toHaveBeenCalledWith(intoShip)
+  })
+
+  it('says the milestone in the opened To-do’s sentence, and whose it is when another project’s', () => {
+    const opts = { project: PROJECT, projectTitle: titled.projectTitle, milestoneLabel, foundIn: props.foundIn, nameOf: () => 'Claude' }
+    render(<>{todoStanding(intoShip[0]!, opts).body}</>)
+    expect(document.body.textContent).toContain('Claude suggests: Make it an issue in 2. Ship.')
+    cleanup()
+    render(<>{todoStanding(MILESTONE_LISTS.decide[1]!.lines[0]!, opts).body}</>)
+    expect(document.body.textContent).toContain('Claude suggests: Make it an issue in Payroll, 1. Polish.')
+  })
+
+  it('Make it an issue starts on the suggested milestone, another project starts it on No milestone, and the pick is what is made', async () => {
+    const make = vi.fn()
+    const answers = {
+      answer: vi.fn(),
+      accept: vi.fn(),
+      busy: () => false,
+      issue: {
+        here: { addr: PROJECT, title: 'This project' },
+        projects: [
+          { value: PROJECT, label: 'This project' },
+          { value: OTHER, label: 'Payroll' },
+        ],
+        milestones: (p: string) => plan[p] ?? [],
+        make,
+        makeInNew: vi.fn(),
+      },
+    }
+    render(<>{todoStanding(intoShip[0]!, { project: PROJECT, projectTitle: titled.projectTitle, milestoneLabel, foundIn: props.foundIn, nameOf: () => 'Claude', answers }).actions}</>)
+    expect(screen.getByRole('combobox', { name: 'Milestone' }).textContent).toContain('2. Ship')
+    fireEvent.click(screen.getByRole('button', { name: 'Make it an issue' }))
+    expect(make).toHaveBeenLastCalledWith(intoShip[0], PROJECT, 'm-ship')
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Project' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Payroll' }))
+    expect(screen.getByRole('combobox', { name: 'Milestone' }).textContent).toContain('No milestone')
+    fireEvent.click(screen.getByRole('button', { name: 'Make it an issue' }))
+    expect(make).toHaveBeenLastCalledWith(intoShip[0], OTHER, '')
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Milestone' }))
+    await userEvent.click(await screen.findByRole('option', { name: '1. Polish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Make it an issue' }))
+    expect(make).toHaveBeenLastCalledWith(intoShip[0], OTHER, 'm-polish')
+  })
+
+  it('accepts by making it an issue only in the very milestone suggested', () => {
+    const line = intoShip[0]!
+    const here = { addr: PROJECT, title: 'This project' }
+    expect(issueAnswerOf(line, here, 'm-ship')).toEqual({ suggestion: line.suggestion!.id, marker: 'accepts' })
+    expect(issueAnswerOf(line, here, 'm-build')?.marker).toBe('declines')
+    expect(issueAnswerOf(line, here, '')?.marker).toBe('declines')
   })
 })

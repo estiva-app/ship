@@ -125,6 +125,32 @@ describe('scopeLists', () => {
     expect(headings([t], [s, decline(s, CLAUDE, 102)])).toEqual([['keep', ['agent-declined']]])
   })
 
+  it('puts suggestions into this project’s milestones first, in the plan’s order, and one into a removed milestone in its own group with nothing waiting (ISSU-6)', () => {
+    const plan = new Map([[PROJECT, [{ id: 'm-build', number: 1 }, { id: 'm-ship', number: 2 }]], [OTHER, [{ id: 'm-polish', number: 1 }]]])
+    const milestonesOf = (address: string) => plan.get(address)
+    const [here, ship, build, other, gone] = [todo('here', 100), todo('ship', 101), todo('build', 102), todo('other', 103), todo('gone', 104)]
+    const events = [
+      suggest(here, { to: 'issue', project: PROJECT }, 110),
+      suggest(ship, { to: 'issue', project: PROJECT, milestone: 'm-ship' }, 111),
+      suggest(build, { to: 'issue', project: PROJECT, milestone: 'm-build' }, 112),
+      suggest(other, { to: 'issue', project: OTHER, milestone: 'm-polish' }, 113),
+      suggest(gone, { to: 'issue', project: PROJECT, milestone: 'm-removed' }, 114),
+    ]
+    const read = scopeLists([here, ship, build, other, gone], events, { project: PROJECT, isPerson, parentGone, milestonesOf })
+    expect(read.decide.map((g) => [g.id, g.lines.map((l) => l.todo.d)])).toEqual([
+      ['here:m-build', ['build']],
+      ['here:m-ship', ['ship']],
+      ['here', ['here']],
+      [`project:${OTHER}:m-polish`, ['other']],
+      ['removed', ['gone']],
+    ])
+    const removed = read.decide.find((g) => g.id === 'removed')?.lines[0]?.suggestion
+    expect(removed).toMatchObject({ waiting: false, milestoneRemoved: true })
+    // Restored, it waits again in its milestone's group.
+    plan.set(PROJECT, [...plan.get(PROJECT)!, { id: 'm-removed', number: 3 }])
+    expect(scopeLists([gone], [events[4]], { project: PROJECT, isPerson, parentGone, milestonesOf }).decide.map((g) => g.id)).toEqual(['here:m-removed'])
+  })
+
   it('lapses a suggestion for a project that can no longer take it, so the line waits with none', () => {
     const t = todo('gone', 100)
     expect(headings([t], [suggest(t, { to: 'issue', project: GONE }, 101)])).toEqual([['none', ['gone']]])

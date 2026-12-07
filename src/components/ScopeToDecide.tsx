@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { IconDotsVertical, IconSquareCheck } from '@tabler/icons-react'
-import { Button, CollapsibleSection, IconButton, Link, ListSection, ListTable, ListTableRow, Menu, MenuItem, MenuSeparator, MetaText, SectionHeader, WithTooltip, type ListTableColumn } from '@estiva-app/ui'
+import { Button, CollapsibleSection, IconButton, Link, ListSection, ListTable, ListTableRow, Menu, MenuItem, MenuSeparator, MenuSub, MetaText, SectionHeader, WithTooltip, type ListTableColumn } from '@estiva-app/ui'
 import { Select } from '@/components/ui/Select'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonList } from '@/components/ui/Skeleton'
@@ -33,9 +33,14 @@ export interface ScopeToDecideProps {
   foundIn: (about: string) => FoundIn
   /** A project's title by its address, for "Add to <project>"; undefined when this reader does not hold it. */
   projectTitle: (address: string) => string | undefined
+  /** A milestone of a project by its id, as the plan numbers it ("3. Ship reads it"); undefined when it lists none such. */
+  milestoneLabel?: MilestoneLabel
   /** The answers you may give (SCO-6); absent where nobody may write. */
   answers?: TodoAnswers
 }
+
+/** A project's milestone by its id, numbered as its plan numbers it, for "Into 3. …" (ISSU-6). */
+export type MilestoneLabel = (project: string, id: string) => string | undefined
 
 /** A person's answer to a To-do from Ship (SCO-6): keep it for Later, mark it Not doing or Done, or put it back. */
 export type TodoMove = 'later' | 'not' | 'done' | 'back'
@@ -52,7 +57,13 @@ export interface TodoAnswers {
   issue?: {
     here: { addr: string; title: string }
     projects: { value: string; label: string }[]
-    make: (line: ScopeLine, project: string) => void
+    /**
+     * A project's milestones as its plan numbers them, `value` their id (ISSU-6): the Milestone picker beside the
+     * Project one, No milestone last; empty for a project with none, which shows no picker.
+     */
+    milestones: (project: string) => { value: string; label: string }[]
+    /** In `project`, and in its milestone `milestone` when one is named (`''` or absent: in none). */
+    make: (line: ScopeLine, project: string, milestone?: string) => void
     /** New project… opens the dialog, with the name Claude suggested for a follow-up project when there is one. */
     makeInNew: (line: ScopeLine, title?: string) => void
   }
@@ -75,10 +86,17 @@ export function moveOf(line: ScopeLine, move: TodoMove): { status: string; answe
 }
 
 /** A suggestion in words, for the opened line (the story's panel): what it would do, as a sentence. */
-export function placeSentence(place: TodoPlace, project: string, projectTitle: (address: string) => string | undefined): string {
+export function placeSentence(place: TodoPlace, project: string, projectTitle: (address: string) => string | undefined, milestoneLabel?: MilestoneLabel): string {
   switch (place.to) {
-    case 'issue':
-      return `Make it an issue in ${place.project === project ? 'this project' : (projectTitle(place.project) ?? 'another project')}.`
+    case 'issue': {
+      const other = place.project === project ? undefined : (projectTitle(place.project) ?? 'another project')
+      if (place.milestone) {
+        // Whose milestone it is, when it is another project's (product pre-review, ISSU-6 kickoff).
+        const milestone = milestoneLabel?.(place.project, place.milestone) ?? 'a milestone removed since'
+        return `Make it an issue in ${other ? `${other}, ` : ''}${milestone}.`
+      }
+      return `Make it an issue in ${other ?? 'this project'}.`
+    }
     case 'new-project':
       return `Start a follow-up project, ${place.title}, with this as its first issue.`
     case 'keep':
@@ -89,13 +107,17 @@ export function placeSentence(place: TodoPlace, project: string, projectTitle: (
 }
 
 /** A group's heading: the move, or that nobody has suggested one (Miky, SCO-5 kickoff: its own last group). */
-function groupTitle(group: ScopeGroup, projectTitle: (address: string) => string | undefined): string {
+function groupTitle(group: ScopeGroup, projectTitle: (address: string) => string | undefined, milestoneLabel?: MilestoneLabel): string {
   const { key } = group
+  // Into a milestone (story 1): "Into 3. …" for this project's, "Into <project> · 3. …" for another's.
+  const into = (project: string, id: string) => milestoneLabel?.(project, id) ?? 'a milestone removed since'
   switch (key.to) {
     case 'here':
-      return 'Add to this project'
+      return key.milestone ? `Into ${into(key.project, key.milestone)}` : 'Add to this project'
     case 'project':
-      return `Add to ${projectTitle(key.project) ?? 'another project'}`
+      return key.milestone ? `Into ${projectTitle(key.project) ?? 'another project'} · ${into(key.project, key.milestone)}` : `Add to ${projectTitle(key.project) ?? 'another project'}`
+    case 'removed':
+      return 'Into a milestone removed since'
     case 'new-project':
       return `Add to a new project: ${key.title}`
     case 'keep':
@@ -129,6 +151,27 @@ function FoundCell({ line, foundIn }: { line: ScopeLine; foundIn: ScopeToDecideP
  * An answered line's ⋮ (the story's LineMenu, stories 3 and 4): Make it an issue in this project (SCO-7; another
  * project is picked in the opened line), Done for a kept one, and Put back, for a person who already knows.
  */
+/**
+ * Make it an issue in this project, from an answered line's ⋮: one row while the project has no milestones, else a
+ * submenu asking which, No milestone last (story 1's LineMenu; ISSU-6).
+ */
+function MakeIssueItem({ line, issue }: { line: ScopeLine; issue: NonNullable<TodoAnswers['issue']> }) {
+  const { here } = issue
+  const milestones = issue.milestones(here.addr)
+  if (!milestones.length) return <MenuItem label="Make it an issue" description={`In ${here.title}`} onClick={() => issue.make(line, here.addr)} />
+  return (
+    <MenuSub label="Make it an issue in">
+      {milestones.map((m) => (
+        <MenuItem key={m.value} label={m.label} onClick={() => issue.make(line, here.addr, m.value)} />
+      ))}
+      <MenuSeparator />
+      <MenuItem label={NO_MILESTONE} onClick={() => issue.make(line, here.addr, '')} />
+    </MenuSub>
+  )
+}
+
+const NO_MILESTONE = 'No milestone'
+
 function LineMenu({ line, answers }: { line: ScopeLine; answers: TodoAnswers }) {
   const title = line.todo.title || 'Untitled To-do'
   return (
@@ -140,7 +183,7 @@ function LineMenu({ line, answers }: { line: ScopeLine; answers: TodoAnswers }) 
         </IconButton>
       }
     >
-      {answers.issue && <MenuItem label="Make it an issue" description={`In ${answers.issue.here.title}`} onClick={() => answers.issue?.make(line, answers.issue.here.addr)} />}
+      {answers.issue && <MakeIssueItem line={line} issue={answers.issue} />}
       {line.place === 'later' && <MenuItem label="Done" onClick={() => answers.answer(line, 'done')} />}
       {(answers.issue || line.place === 'later') && <MenuSeparator />}
       <MenuItem label="Put back" description="To Scope to decide" onClick={() => answers.answer(line, 'back')} />
@@ -212,7 +255,10 @@ function Section({ children }: { children: ReactNode }) {
 }
 
 /** A project's To-dos under its issues: Scope to decide grouped by Claude's suggestion, then Later and Not doing folded. */
-export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle, answers }: ScopeToDecideProps) {
+/** A group whose lines are offered for accept: one a suggestion still waits on. */
+const offered = (group: ScopeGroup) => group.key.to !== 'none' && group.key.to !== 'removed'
+
+export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle, milestoneLabel, answers }: ScopeToDecideProps) {
   if (read.state === 'idle') return null
   if (read.state === 'loading')
     return (
@@ -245,22 +291,23 @@ export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle, ans
             {decide.map((group, i) => (
               <div key={group.id} className="flex flex-col gap-1" data-group={group.id}>
                 <SectionHeader
-                  title={groupTitle(group, projectTitle)}
+                  title={groupTitle(group, projectTitle, milestoneLabel)}
                   count={group.lines.length}
                   look="quiet"
                   hover="none"
-                  // Accept all on a group of two or more (story 1): one answer per To-do, each signed as you.
-                  {...(answers && group.key.to !== 'none' && group.lines.length > 1
+                  // Accept all on a group of two or more (story 1): one answer per To-do, each signed as you. None where
+                  // nothing waits: no suggestion, or one into a milestone removed since (story 9).
+                  {...(answers && offered(group) && group.lines.length > 1
                     ? { trailing: <AcceptButton lines={group.lines} answers={answers} label="Accept all" variant="outlined" /> }
                     : {})}
                 />
                 <Rows
-                  label={groupTitle(group, projectTitle)}
+                  label={groupTitle(group, projectTitle, milestoneLabel)}
                   lines={group.lines}
                   headings={i === 0}
                   hrefOf={hrefOf}
                   foundIn={foundIn}
-                  {...(answers && group.key.to !== 'none' ? { answers } : {})}
+                  {...(answers && offered(group) ? { answers } : {})}
                 />
               </div>
             ))}
@@ -295,6 +342,7 @@ export function todoStanding(
   {
     project,
     projectTitle,
+    milestoneLabel,
     foundIn,
     nameOf,
     pending = false,
@@ -302,6 +350,7 @@ export function todoStanding(
   }: {
     project: string
     projectTitle: (address: string) => string | undefined
+    milestoneLabel?: MilestoneLabel
     foundIn: ScopeToDecideProps['foundIn']
     nameOf: (pubkey: string) => string
     /** The suggestions are still being read: say nothing about them yet. */
@@ -311,14 +360,14 @@ export function todoStanding(
   },
 ): TodoStanding {
   const { todo, suggestion } = line
-  const said = (s: ScopeSuggestion) => `${placeSentence(s.place, project, projectTitle)}${s.reason ? ` ${s.reason}` : ''}`
+  const said = (s: ScopeSuggestion) => `${placeSentence(s.place, project, projectTitle, milestoneLabel)}${s.reason ? ` ${s.reason}` : ''}`
   const by = todo.statusBy && todo.statusAt ? `By ${nameOf(todo.statusBy)} · ${agoOrDate(todo.statusAt)}` : undefined
   // Put back, it says who did, as every answer does (story 6). Only a change sets statusBy: a new To-do has none.
   const putBack = line.place === 'decide' && todo.status === 'proposed' && by ? <span className="text-caption text-text-muted">{by.replace(/^By/, 'Put back by')}</span> : undefined
   const waiting =
     suggestion?.waiting ? (
       <span className="text-caption text-text-secondary">
-        {nameOf(suggestion.by)} suggests: <span className="text-text-primary">{placeSentence(suggestion.place, project, projectTitle)}</span>
+        {nameOf(suggestion.by)} suggests: <span className="text-text-primary">{placeSentence(suggestion.place, project, projectTitle, milestoneLabel)}</span>
         {suggestion.reason ? ` ${suggestion.reason}` : ''}
       </span>
     ) : pending ? undefined : (
@@ -413,7 +462,20 @@ function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<
   const suggested = waiting?.to === 'issue' && issue.projects.some((p) => p.value === waiting.project) ? waiting.project : undefined
   const followUp = waiting?.to === 'new-project' ? waiting.title : undefined
   const [project, setProject] = useState(suggested ?? (followUp ? SUGGESTED_PROJECT : issue.here.addr))
-  const make = () => (project === SUGGESTED_PROJECT ? issue.makeInNew(line, followUp) : issue.make(line, project))
+  // Which milestone of that project (ISSU-6): the one Claude suggested while its project is picked, else No milestone;
+  // changing the project starts it again there, so a milestone of the project left behind is never written.
+  const startOn = (on: string) => {
+    const offered = issue.milestones(on)
+    return waiting?.to === 'issue' && waiting.project === on && waiting.milestone && offered.some((m) => m.value === waiting.milestone) ? waiting.milestone : NONE
+  }
+  const [milestone, setMilestone] = useState(() => startOn(project))
+  const milestones = project === SUGGESTED_PROJECT ? [] : issue.milestones(project)
+  const pickProject = (value: string) => {
+    if (value === NEW_PROJECT) return issue.makeInNew(line)
+    setProject(value)
+    setMilestone(startOn(value))
+  }
+  const make = () => (project === SUGGESTED_PROJECT ? issue.makeInNew(line, followUp) : issue.make(line, project, milestones.length && milestone !== NONE ? milestone : ''))
   return (
     <span className="flex w-full min-w-0 items-center gap-2">
       <span className="flex shrink-0">
@@ -427,7 +489,7 @@ function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<
           size="small"
           fill="wash"
           value={project}
-          onChange={(value) => (value === NEW_PROJECT ? issue.makeInNew(line) : setProject(value))}
+          onChange={pickProject}
           ariaLabel="Project"
           disabled={busy}
           options={[
@@ -437,18 +499,42 @@ function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<
           ]}
         />
       </span>
+      {/* The issue page's Milestone picker (ISSU-5): the project's milestones in plan order, No milestone last. */}
+      {milestones.length > 0 && (
+        <span className="min-w-0 flex-1">
+          <Select
+            size="small"
+            fill="wash"
+            value={milestone}
+            onChange={setMilestone}
+            ariaLabel="Milestone"
+            disabled={busy}
+            options={[...milestones, { value: NONE, label: NO_MILESTONE }]}
+          />
+        </span>
+      )}
     </span>
   )
 }
+
+/** The Milestone picker's No milestone: a value no milestone id takes. */
+const NONE = '__none'
 
 /**
  * How making it an issue in `project` answers the suggestion waiting on it (SCO-7), as Later and Not doing do (SCO-6):
  * its yes when it proposed this very project, else a different answer that passes it over.
  */
-export function issueAnswerOf(line: ScopeLine, project: { addr: string; title: string }): { suggestion: string; marker: 'accepts' | 'declines' } | undefined {
+export function issueAnswerOf(
+  line: ScopeLine,
+  project: { addr: string; title: string },
+  milestone = '',
+): { suggestion: string; marker: 'accepts' | 'declines' } | undefined {
   const waiting = line.place === 'decide' && line.suggestion?.waiting ? line.suggestion : undefined
   if (!waiting) return undefined
+  // Its yes only in the very milestone it named, or in none when it named none (ISSU-6): the accept makes the change.
   // A follow-up project made with the name Claude suggested is that suggestion's yes too (story 7b).
-  const same = (waiting.place.to === 'issue' && waiting.place.project === project.addr) || (waiting.place.to === 'new-project' && waiting.place.title.trim() === project.title.trim())
+  const same =
+    (waiting.place.to === 'issue' && waiting.place.project === project.addr && (waiting.place.milestone ?? '') === milestone) ||
+    (waiting.place.to === 'new-project' && waiting.place.title.trim() === project.title.trim())
   return { suggestion: waiting.id, marker: same ? 'accepts' : 'declines' }
 }
