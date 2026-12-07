@@ -8,7 +8,9 @@ import type { ForeignObject } from './foreign'
 
 const resolveForeign = vi.fn<(reference: string) => Promise<ForeignObject | null>>()
 const cardsFromCopy = vi.fn<(references: readonly string[]) => Promise<Map<string, ForeignObject>>>()
-vi.mock('@/api/foreign', () => ({ resolveForeign: (r: string) => resolveForeign(r), cardsFromCopy: (refs: readonly string[]) => cardsFromCopy(refs) }))
+// Which cards from the copy are in a team the person has left: here, any card titled 'left team'.
+const copyCardDrops = (object: ForeignObject) => (object as unknown as { title: string }).title === 'left team'
+vi.mock('@/api/foreign', () => ({ resolveForeign: (r: string) => resolveForeign(r), cardsFromCopy: (refs: readonly string[]) => cardsFromCopy(refs), copyCardDrops: (o: ForeignObject) => copyCardDrops(o) }))
 
 const { useForeignObjects } = await import('./useForeignObjects')
 
@@ -168,6 +170,34 @@ describe('useForeignObjects — a reopened conversation draws its links from the
     await act(async () => asked.get('nostr:a')!(card('nostr:a', 'live')))
     await act(async () => asked.get('nostr:b')!(card('nostr:b', 'live b')))
     expect(titles(result.current)).toEqual(['live', 'live b'])
+  })
+
+  it('once the screen is live, a card from the copy in a team the person has left drops at once, and the others stay', async () => {
+    resolveForeign.mockImplementation(() => new Promise(() => {}))
+    cardsFromCopy.mockResolvedValue(new Map([['nostr:a', card('nostr:a', 'as last seen')], ['nostr:b', card('nostr:b', 'left team')]]))
+    let fromCopy = true
+    const { result, rerender } = renderHook(() => useForeignObjects(['nostr:a', 'nostr:b']), {
+      wrapper: ({ children }: { children: ReactNode }) => <DrawnFromCopy.Provider value={fromCopy}>{children}</DrawnFromCopy.Provider>,
+    })
+    await settle()
+    expect(titles(result.current)).toEqual(['as last seen', 'left team'])
+
+    fromCopy = false
+    rerender()
+    expect(titles(result.current)).toEqual(['as last seen', undefined])
+  })
+
+  it('replaces the copy’s card as soon as the relay answers for that link, while another link still waits', async () => {
+    const asked = new Map<string, (object: ForeignObject | null) => void>()
+    resolveForeign.mockImplementation((r) => new Promise((done) => asked.set(r, done)))
+    cardsFromCopy.mockResolvedValue(new Map([['nostr:a', card('nostr:a', 'as last seen')]]))
+    const { result } = renderHook(() => useForeignObjects(['nostr:a', 'nostr:b']), drawn(true))
+    await settle()
+    expect(titles(result.current)).toEqual(['as last seen', undefined])
+
+    // The person has lost access to a: the relay says so while b is still on its way.
+    await act(async () => asked.get('nostr:a')!(null))
+    expect(titles(result.current)).toEqual([null, undefined])
   })
 
   it('a failed relay read after the set changed does not leave the copy’s card up', async () => {

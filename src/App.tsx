@@ -69,7 +69,7 @@ import { NewFolderDialog } from '@/components/NewFolderDialog'
 import { FolderPage } from '@/pages/FolderPage'
 import { HandoffPage } from '@/pages/HandoffPage'
 import { IssuePage } from '@/pages/IssuePage'
-import { DrawnFromCopy } from '@/pages/useHeldPick'
+import { DrawnFromCopy, TeamsYouAreIn } from '@/pages/useHeldPick'
 import { IssuesPage } from '@/pages/IssuesPage'
 import { ProjectPage } from '@/pages/ProjectPage'
 import { act, type Say } from '@/pages/act'
@@ -132,6 +132,11 @@ function Shell() {
   const teams = useMemo(() => (folders ? topLevelFolders(folders) : undefined), [folders])
   // Which of them you are in, for the sidebar's Other teams (Katerina, 23 November, as Peek's Teams column).
   const yours = useTeamsYouAreIn(useMemo(() => teams?.map((team) => team.id), [teams]))
+  // The last answer while the listing's next set of teams is asked: still the relay's rosters, and without it every
+  // link card from the copy would drop the moment the copied listing gives way to the relay's (8f26f67d).
+  const [lastYours, setLastYours] = useState(yours)
+  if (yours && yours !== lastYours) setLastYours(yours)
+  const teamsYouAreIn = yours ?? lastYours
   // What is archived, and what with (FOL-46): read against every Folder, archived teams included.
   const archives = useMemo(() => (state ? archivesOf(state, folders ?? []) : undefined), [state, folders])
   // Your five newest topics (TOPI-9), each folding to the work it lists once the workspace is read.
@@ -319,7 +324,9 @@ function Shell() {
               <CrashOnPurpose />
               {/* Waiting out the person's minute (busy) is still loading: the page's shape, not a blank page (SHI-61). */}
               <DrawnFromCopy.Provider value={!!fromCopy}>
-                <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />
+                <TeamsYouAreIn.Provider value={teamsYouAreIn}>
+                  <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />
+                </TeamsYouAreIn.Provider>
               </DrawnFromCopy.Provider>
             </ErrorBoundary>
           </ThreadsContext.Provider>

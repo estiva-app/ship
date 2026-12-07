@@ -1,6 +1,6 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { cardsFromCopy, resolveForeign, type ForeignObject } from '@/api/foreign'
-import { DrawnFromCopy } from '@/pages/useHeldPick'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { cardsFromCopy, copyCardDrops, resolveForeign, type ForeignObject } from '@/api/foreign'
+import { DrawnFromCopy, TeamsYouAreIn } from '@/pages/useHeldPick'
 import { useRefresh } from '@/lib/useRefresh'
 
 /** A resolve that threw — not an answer, unlike `null`. */
@@ -55,12 +55,16 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   // pending each time its set of links changes (8f26f67d: they did, at 2.1 s, until the relay answered at 3.3 s).
   const held = useRef(new Map<string, ForeignObject>())
   const drawnNow = (r: string) => (answers.current.has(r) ? answers.current.get(r) : held.current.get(r))
+  // The set drawn now, for an answer that lands after its own resolve gave way to a newer set.
+  const latest = useRef(references)
 
   // The joined string rather than the array: a new array every render would
   // re-resolve on every keystroke in the editor above.
   const key = references.join(',')
   const drawnFromCopy = useRef(false)
-  drawnFromCopy.current = useContext(DrawnFromCopy)
+  const fromCopyNow = useContext(DrawnFromCopy)
+  drawnFromCopy.current = fromCopyNow
+  const teamsYouAreIn = useContext(TeamsYouAreIn)
 
   const resolve = useCallback(() => {
     if (references.length === 0) {
@@ -79,13 +83,37 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
       void cardsFromCopy(waiting).then(
         (fromCopy) => {
           if (cancelled || landed || fromCopy.size === 0) return
-          fromCopy.forEach((object, r) => held.current.set(r, object))
+          fromCopy.forEach((object, r) => {
+            if (!answers.current.has(r)) held.current.set(r, object)
+          })
           setObjects(references.map(drawnNow))
         },
         () => undefined,
       )
     }
-    Promise.all(references.map((r) => resolveForeign(r).catch((): typeof FAILED => FAILED))).then((found) => {
+    // A card from the copy gives way as soon as the relay says anything about its own link, not when the whole set has
+    // answered, and even when a newer set took over meanwhile: a failed read draws nothing, never the copy's card.
+    const settled = (r: string, f: ForeignObject | null | typeof FAILED) => {
+      if (!held.current.has(r) || !latest.current.includes(r)) return
+      held.current.delete(r)
+      if (f === FAILED) {
+        if (!answers.current.has(r)) failedNow.add(r)
+        answers.current.set(r, answers.current.get(r) ?? null)
+      } else {
+        failedNow.delete(r)
+        answers.current.set(r, f)
+      }
+      setObjects(latest.current.map(drawnNow))
+    }
+    const asked = references.map((r) =>
+      resolveForeign(r)
+        .catch((): typeof FAILED => FAILED)
+        .then((f) => {
+          settled(r, f)
+          return f
+        }),
+    )
+    Promise.all(asked).then((found) => {
       landed = true
       // The body can change while this is in flight, and a late answer about a
       // reference that is no longer there would be worse than none.
@@ -128,6 +156,7 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   useEffect(() => {
     const kept = new Map(references.flatMap((r) => (answers.current.has(r) ? [[r, answers.current.get(r) ?? null] as const] : [])))
     answers.current = kept
+    latest.current = references
     // A card from the copy stays for a reference still in the set, until the relay's answer for it replaces it.
     held.current = new Map(references.flatMap((r) => (held.current.has(r) ? [[r, held.current.get(r)!] as const] : [])))
     setObjects(kept.size > 0 || held.current.size > 0 ? references.map(drawnNow) : undefined)
@@ -142,7 +171,12 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
 
   useRefresh(() => setNonce((n) => n + 1))
 
-  return objects
+  // Once the screen is live, a card from the copy in a team the person has left drops at once (Miky, 7 Dec): its link
+  // waits for the relay. Every other card from the copy stays until the relay answers for its link.
+  return useMemo(
+    () => (objects && !fromCopyNow ? objects.map((object) => (object && copyCardDrops(object, teamsYouAreIn) ? undefined : object)) : objects),
+    [objects, fromCopyNow, teamsYouAreIn],
+  )
 }
 
 /** The same answers keyed by reference, for a caller drawing them in place. */

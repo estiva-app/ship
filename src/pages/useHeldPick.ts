@@ -3,6 +3,12 @@ import { createContext, useCallback, useEffect, useState } from 'react'
 /** The page is drawn from the copy on the device and the relay's read has not landed (SPD-5): `useWorkspace`'s `fromCopy`. */
 export const DrawnFromCopy = createContext(false)
 
+/**
+ * The teams the person is in, by the relay's rosters compared in full (never caught up from the copy): App's `yours`.
+ * `undefined` until read. A link's card from the copy, in a team not in it, drops once the screen is live (8f26f67d).
+ */
+export const TeamsYouAreIn = createContext<ReadonlySet<string> | undefined>(undefined)
+
 /** How long a held pick waits for the relay: past a slow whole read (9.8 s at worst, 30 Nov), not forever. */
 export const HELD_PICK_MS = 20_000
 
