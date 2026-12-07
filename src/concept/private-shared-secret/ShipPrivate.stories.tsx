@@ -39,7 +39,10 @@ const FACES = { a: ANA, r: RAVI, m: MARA }
 const faceOf = (key: string) => FACES[key as keyof typeof FACES] ?? { name: '—' }
 
 /** Ship's frame: its sidebar with the Mine section, and the page. */
-function Shell({ team, children }: { team?: string; children: ReactNode }) {
+function Shell({ team, inside = false, children }: { team?: string; inside?: boolean; children: ReactNode }) {
+  // Leadership, a secret team, shows only in its own story (not now, 7 December); HR is yours when you are inside it.
+  const secret = team === LEADERSHIP.id
+  const inHr = team === HR.id && inside
   return (
     <div className="h-screen">
       <AppShell
@@ -52,8 +55,8 @@ function Shell({ team, children }: { team?: string; children: ReactNode }) {
             hrefFor={(entry, folder) => (folder ? `#/app/teams/${folder}/${entry}` : `#/${entry}`)}
             topics={[]}
             spaces={[ONLY_ME, WITH_RAVI]}
-            folders={[PRODUCT, LEADERSHIP, HR, ENGINEERING]}
-            yours={new Set([PRODUCT.id, LEADERSHIP.id])}
+            folders={[PRODUCT, ...(secret ? [LEADERSHIP] : []), HR, ENGINEERING]}
+            yours={new Set([PRODUCT.id, ...(secret ? [LEADERSHIP.id] : []), ...(inHr ? [HR.id] : [])])}
             {...(team ? { current: { folderId: team } } : {})}
           />
         }
@@ -137,11 +140,14 @@ function PrivateProject({ start }: { start: Audience }) {
   )
 }
 
+/** HR's front: the one project the whole company reads. */
+const HR_GUIDELINES = { address: '30850:a:hiring', title: 'HR guidelines', href: '#', status: { value: 'in_progress', label: 'In Progress' }, person: MARA, progress: { done: 3, total: 5 }, at: SECONDS - 26 * 3600, edited: editedLabel('Mara Sato', SECONDS - 26 * 3600, NOW) }
+
 /** A team's page with its access: a lock or an eye before the name, and Ask to join from outside. */
 function Team({ team, outside = false, children }: { team: SidebarFolder; outside?: boolean; children?: ReactNode }) {
   const [asked, setAsked] = useState(false)
   return (
-    <Shell team={team.id}>
+    <Shell team={team.id} inside={!outside}>
       <div className="flex min-h-0 flex-1 flex-col">
         <TeamView
           icon={<AccessIcon access={team.access} />}
@@ -159,8 +165,14 @@ function Team({ team, outside = false, children }: { team: SidebarFolder; outsid
           initiatives={[]}
           projects={
             outside
-              ? [{ address: '30850:a:hiring', title: 'Hiring guidelines', href: '#', status: { value: 'in_progress', label: 'In Progress' }, person: MARA, progress: { done: 3, total: 5 }, at: SECONDS - 26 * 3600, edited: editedLabel('Mara Sato', SECONDS - 26 * 3600, NOW) }]
-              : [
+              ? [HR_GUIDELINES]
+              : team.id === HR.id
+                ? [
+                    HR_GUIDELINES,
+                    { address: '30850:a:payroll', title: 'Payroll 2027', href: '#', status: { value: 'in_progress', label: 'In Progress' }, person: MARA, progress: { done: 2, total: 6 }, at: SECONDS - 2 * 3600, edited: editedLabel('Mara Sato', SECONDS - 2 * 3600, NOW) },
+                    { address: '30850:a:committee', title: 'Hiring committee', href: '#', status: { value: 'planned', label: 'Planned' }, progress: { done: 0, total: 3 }, at: SECONDS - 3 * 86400, edited: editedLabel('Ana Duarte', SECONDS - 3 * 86400, NOW) },
+                  ]
+                : [
                   { address: '30850:a:changes', title: 'Team changes for 2027', href: '#', status: { value: 'in_progress', label: 'In Progress' }, person: RAVI, progress: { done: 1, total: 6 }, at: SECONDS - 3 * 3600, edited: editedLabel('Ravi Mehta', SECONDS - 3 * 3600, NOW) },
                   { address: '30850:a:budget', title: 'Budget 2027', href: '#', status: { value: 'planned', label: 'Planned' }, progress: { done: 0, total: 4 }, at: SECONDS - 2 * 86400, edited: editedLabel('Ana Duarte', SECONDS - 2 * 86400, NOW) },
                 ]
@@ -201,8 +213,11 @@ export const Publish: Story = {
 /** Shared with Ravi: the same project, the two of you, no team. The chip names you both. */
 export const Shared: Story = { name: 'Shared: with Ravi', render: () => <PrivateProject start={{ level: 'shared', names: ['Ravi'] }} /> }
 
-/** A private team you are not in: HR. Its name and its front (what HR chose to show the company), and Ask to join. */
+/** A private team you are not in: HR. Its name and its front (the HR guidelines, which the whole company reads), and Ask to join. The lock's tooltip says what it means. */
 export const PrivateTeamFront: Story = { name: 'Private team: its front, from outside', render: () => <Team team={HR} outside /> }
+
+/** …and from inside, as a member: the guidelines, Payroll 2027 and the hiring committee, which only HR reads. */
+export const PrivateTeamInside: Story = { name: 'Private team: from inside', render: () => <Team team={HR} /> }
 
 /** A secret team you are in: Leadership. Nobody outside it sees it in their sidebar, search or mentions. */
 export const SecretTeam: Story = { name: 'Secret team: from inside', render: () => <Team team={LEADERSHIP} /> }

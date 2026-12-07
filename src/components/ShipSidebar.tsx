@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
-import { IconEyeOff, IconListSearch, IconLock, IconPlus, IconUsers } from '@tabler/icons-react'
-import { CollapsibleSection, KindIcon, NavItem, NavTree, Sidebar as SidebarShell, useRememberedOpen } from '@estiva-app/ui'
+import { IconEyeOff, IconListSearch, IconLock, IconPlus, IconUser, IconUsers } from '@tabler/icons-react'
+import { CollapsibleSection, KindIcon, NavItem, NavTree, Sidebar as SidebarShell, useRememberedOpen, WithTooltip } from '@estiva-app/ui'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import { TOPICS_SHOWN, type SidebarTopic } from '@/lib/topics'
@@ -77,8 +77,14 @@ export interface SidebarFolder {
 export function AccessIcon({ access }: { access?: SidebarFolder['access'] }) {
   switch (access) {
     case 'private':
+      // The lock says what it means (Katerina, 7 December, asked what the sidebar's icons were).
+      return (
+        <WithTooltip inline label="Private team: everyone sees the team and its front; only members see the rest">
+          <IconLock size={16} stroke={1.5} aria-label="Private team" />
+        </WithTooltip>
+      )
     case 'only-me':
-      return <IconLock size={16} stroke={1.5} aria-hidden />
+      return <IconUser size={16} stroke={1.5} aria-hidden />
     case 'secret':
       return <IconEyeOff size={16} stroke={1.5} aria-hidden />
     default:
