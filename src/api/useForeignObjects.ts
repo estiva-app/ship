@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { resolveForeign, type ForeignObject } from '@/api/foreign'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { cardsFromCopy, resolveForeign, type ForeignObject } from '@/api/foreign'
+import { DrawnFromCopy } from '@/pages/useHeldPick'
 import { useRefresh } from '@/lib/useRefresh'
 
 /** A resolve that threw — not an answer, unlike `null`. */
@@ -53,6 +54,8 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   // The joined string rather than the array: a new array every render would
   // re-resolve on every keystroke in the editor above.
   const key = references.join(',')
+  const drawnFromCopy = useRef(false)
+  drawnFromCopy.current = useContext(DrawnFromCopy)
 
   const resolve = useCallback(() => {
     if (references.length === 0) {
@@ -60,7 +63,24 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
       return undefined
     }
     let cancelled = false
+    let landed = false
+    // A reference with no answer yet draws as the copy on the device last saw it, until the relay's answer below
+    // replaces it (8f26f67d): on a reopen, a conversation's chips and cards are there with the rest of the screen.
+    // Only while the screen itself is drawn from the copy, before the relay's first whole read: after that, lost
+    // access is not delayed and a left team's files drop at once (the record below), so a link waits for the relay.
+    // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
+    const waiting = drawnFromCopy.current ? references.filter((r) => !answers.current.has(r)) : []
+    if (waiting.length) {
+      void cardsFromCopy(waiting).then(
+        (held) => {
+          if (cancelled || landed || held.size === 0) return
+          setObjects(references.map((r) => (answers.current.has(r) ? answers.current.get(r) : held.get(r))))
+        },
+        () => undefined,
+      )
+    }
     Promise.all(references.map((r) => resolveForeign(r).catch((): typeof FAILED => FAILED))).then((found) => {
+      landed = true
       // The body can change while this is in flight, and a late answer about a
       // reference that is no longer there would be worse than none.
       if (cancelled) return

@@ -30,6 +30,7 @@ import {
   withTimes,
   createPeopleCache,
   createProjectionCache,
+  peopleViaRelay,
   listFolders,
   topLevelFolders,
   nestingOf,
@@ -174,6 +175,8 @@ export function firstLoad(reader: 'workspace' | 'listing'): QueryFn | undefined 
  * re-read on every tick, which is what keeps the widget live.
  */
 const manifests = createProjectionCache()
+/** Manifests as the copy on the device holds them, for `cardsFromCopy` only: never the relay's cache above. */
+const copyManifests = createProjectionCache()
 
 /** Forgets the tab's manifests, for a test that publishes its own: the cache keeps a whole sweep (interop 0.118). */
 export function forgetManifestsForTests(): void {
@@ -350,6 +353,39 @@ async function readListed(addresses: readonly string[]): Promise<Map<string | un
   const people = keys.length ? await profiles.viaRelay(query)(keys).catch(() => ({})) : {}
   return new Map(
     objects.map((object) => [object.address, { ...object, people, ...(object.children ? { children: object.children.map((child) => ({ ...child, people })) } : {}) }]),
+  )
+}
+
+/**
+ * The cards these references drew last time, from the copy on the device only (8f26f67d): a reopened conversation's
+ * chips and cards draw with the rest of the screen, then the relay's answer replaces them, as every other part of a
+ * reopened screen does (record ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used).
+ * An address-less reference, one the copy cannot answer and one it holds nothing for are left out: those wait for the
+ * relay, and "nothing" is never said from the copy.
+ */
+export async function cardsFromCopy(references: readonly string[]): Promise<Map<string, ForeignObject>> {
+  const addressed = references.flatMap((reference) => {
+    const address = isEventReference(reference) ? undefined : addressOfReference(reference)
+    return address ? [[reference, address] as const] : []
+  })
+  if (!addressed.length) return new Map()
+  const read = withTimes(fromCopy.query, fromCopy.times)
+  // Its own manifest cache and no people cache: what the copy says never stands in for a later relay answer.
+  const objects = await resolveForeignRoots(
+    addressed.map(([, address]) => address),
+    read,
+    copyManifests,
+    { children: true },
+  ).catch(() => [] as ForeignObject[])
+  const keys = [...new Set(objects.flatMap((object) => [object, ...(object.children ?? [])].flatMap(pubkeysOf)))]
+  const people = keys.length ? await peopleViaRelay(fromCopy.query)(keys).catch(() => ({})) : {}
+  const byAddress = new Map(objects.map((object) => [object.address, object]))
+  return new Map(
+    addressed.flatMap(([reference, address]) => {
+      const object = byAddress.get(address)
+      if (!object || object.unreachable) return []
+      return [[reference, { ...object, people, ...(object.children ? { children: object.children.map((child) => ({ ...child, people })) } : {}) }] as const]
+    }),
   )
 }
 
