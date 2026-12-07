@@ -156,6 +156,39 @@ export interface Issue {
   /** The record's event id: the `prev` of a field's first change (SPEC §6.2). */
   rootId?: string
   fields: FoldedFields
+  /**
+   * Its address and every other form's it had before (SPEC §6.15, ATO-4), the issue's own first: a To-do it was
+   * converted from, so what was said on the To-do is the issue's. Absent for one that never converted.
+   */
+  forms?: string[]
+}
+
+/** The kinds a file's forms can be: every file kind but a project's (§6.15). */
+const FORM_KINDS = new Set(['30840', '30842', '30851', '30852'])
+
+/** The form the file's earliest convert was written on (§6.15: a convert is written on the form it leaves), so its first form. */
+function firstConvertOf(changes: readonly { event: SignedEvent }[] | undefined): string | undefined {
+  const sets = (event: SignedEvent) => event.tags.some((t) => (t[0] === 'set' && t[1] === 'form') || (t[0] === 'field' && t[1] === 'form'))
+  const converts = (changes ?? []).map(({ event }) => event).filter(sets)
+  converts.sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1))
+  return converts[0]?.tags.find((t) => t[0] === 'a')?.[1]
+}
+
+/**
+ * The other forms a file had, as its current changes name them: a convert is written on the form it leaves (§6.15),
+ * so its `a` is that form, with the file's id. A change from before the convert keeps its form's `a` too.
+ */
+export function formsOf(address: string, changes: readonly { event: SignedEvent }[] | undefined): string[] | undefined {
+  const [, , ...d] = address.split(':')
+  const id = d.join(':')
+  const others = new Set<string>()
+  for (const { event } of changes ?? []) {
+    const a = event.tags.find((t) => t[0] === 'a')?.[1]
+    if (!a || a === address) continue
+    const [kind, , ...rest] = a.split(':')
+    if (FORM_KINDS.has(kind!) && rest.join(':') === id) others.add(a)
+  }
+  return others.size ? [address, ...others] : undefined
 }
 
 /**
@@ -278,6 +311,14 @@ export function readFiles(events: readonly SignedEvent[]): { projects: Project[]
       issue.stage = object.slots.status?.stage
       // A slot is not drawn for a cleared value; the field still says it was cleared.
       issue.assignee = meta(object, 'label', 'Assignee') ?? object.fields?.assignee?.value
+      const forms = formsOf(issue.addr, object.changes)
+      if (forms) issue.forms = forms
+      // Who wrote a file is who wrote its first form, never whoever converted it (SPEC §6.15, "Who created a file"):
+      // only a To-do becomes an issue (TYPES), so a To-do it was is its first form (SCO-7: a person makes Claude's To-do an issue).
+      // A To-do is its first form only when the file's first convert left it: one added later, to an issue someone
+      // wrote, and converted to and back is not who wrote the issue.
+      const first = forms && firstConvertOf(object.changes)
+      if (first?.startsWith('30852:')) issue.author = first.split(':')[1] ?? issue.author
       issues.push(issue)
       named.set(object, issue)
       records.set(issue, object.record!)

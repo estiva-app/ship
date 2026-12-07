@@ -180,7 +180,8 @@ export function href(route: Route): string {
       if (route.tab && route.tab !== 'overview') query.set('tab', route.tab)
       if (route.view !== DEFAULT_PROJECT_VIEW) query.set('view', route.view)
       // A Journal entry opened beside the list (THE-28; Miky, 29 Nov: an entry's link opens there).
-      if (route.tab === 'journal' && route.entry) query.set('entry', route.entry)
+      // A To-do opens beside the Issues tab, under whose issues Scope to decide lists it (SCO-5).
+      if ((route.tab === 'journal' || route.tab === 'issues') && route.entry) query.set('entry', route.entry)
       const q = query.toString()
       return q ? `${base}?${q}` : base
     }
@@ -257,7 +258,7 @@ export function parse(location: string): Route {
       // The first tab is no tab at all, so a plain link reads back as it was written.
       if (tab === 'overview') return { name: 'project', d, view }
       const entry = params.get('entry')
-      return tab === 'journal' && entry && isFileId(entry) ? { name: 'project', d, view, tab, entry } : { name: 'project', d, view, tab }
+      return (tab === 'journal' || tab === 'issues') && entry && isFileId(entry) ? { name: 'project', d, view, tab, entry } : { name: 'project', d, view, tab }
     }
   }
   if (parts[0] === 'topics') return { name: 'topics' }

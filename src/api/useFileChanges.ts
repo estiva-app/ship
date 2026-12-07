@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { SignedEvent } from '@estiva-app/protocol'
+import { isFileId, type SignedEvent } from '@estiva-app/protocol'
 import { KIND } from '../nostr/kinds'
 import { signedIn } from '../auth/estivaId'
 import { relay } from './store'
 
-/** The relay filter for every change ever made to one file: its History. */
-export function everyChangeFilter(file: string): Record<string, unknown> {
-  return { kinds: [KIND.CHANGE], '#a': [file] }
+/**
+ * The relay filters for every change ever made to one file: its History. A file with an id is read by it too (`O`,
+ * §6.2), across every form it has had (§6.15, ATO-4): the convert that made a To-do an issue is written on the To-do,
+ * and so is everything changed before it.
+ */
+export function everyChangeFilters(file: string): Record<string, unknown>[] {
+  const [kind, , ...d] = file.split(':')
+  const id = d.join(':')
+  const byId = kind !== String(KIND.PROJECT) && isFileId(id)
+  return [{ kinds: [KIND.CHANGE], '#a': [file] }, ...(byId ? [{ kinds: [KIND.CHANGE], '#O': [id] }] : [])]
 }
 
 /**
@@ -25,8 +32,11 @@ export function useFileChanges(file: string | undefined, open: boolean, again = 
     if (!open || file === undefined || !signedIn()) return
     let live = true
     relay
-      .queryAll([everyChangeFilter(file)])
-      .then((events) => {
+      .queryAll(everyChangeFilters(file))
+      .then((answered) => {
+        // A change carrying both the file's `a` and its id answers both filters: one row each.
+        const seen = new Set<string>()
+        const events = answered.filter((event) => !seen.has(event.id) && !!seen.add(event.id))
         if (live) setRead({ file, events })
       })
       .catch((error: unknown) => {

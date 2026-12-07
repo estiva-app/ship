@@ -134,6 +134,14 @@ function liveClient(): LiveClient | null {
   })
 }
 
+/**
+ * The tab's socket for the shared socket reader (SPD-6), which compares the copy on the device with the relay over it
+ * on a reopen: `null` for another relay, whose socket would replace the tab's one, or a build that cannot sign in.
+ */
+export function getLiveClient(relayUrl: string): LiveClient | null {
+  return relayUrl === RELAY_URL ? liveClient() : null
+}
+
 export interface LiveWorkspace {
   /** `'off'` when this build cannot authenticate and there is no socket at all. */
   relayState: RelayState | 'off'
@@ -153,6 +161,10 @@ export interface LiveWorkspace {
  * `readAt` is when the read on screen began (ms). A subscription starts
  * {@link CLOCK_WINDOW_S} before it; a new `readAt` alone does not resubscribe,
  * because the open subscription is already live from an earlier point.
+ * `null` means no read from the relay has begun: the screen is drawn from the
+ * copy on the device (SPD-5), whose Folders are known before any read is. Then
+ * nothing opens until one begins, since a watch without `since` is answered
+ * with the relay's stored history (4.2 MB on each reopen as Miky, 2 Dec).
  */
 export function useLiveWorkspace(
   folders: string[],
@@ -171,6 +183,8 @@ export function useLiveWorkspace(
 
   // The identity of the array changes on every read; its contents rarely do.
   const key = [...folders].sort().join(',')
+  // Drawn from the copy, no relay read begun yet: no watch, or it would replay the relay's history.
+  const unread = readAt === null
 
   useEffect(() => {
     const client = liveClient()
@@ -180,7 +194,7 @@ export function useLiveWorkspace(
     }
     setRelayState(client.state())
     const releaseState = client.onState(setRelayState)
-    if (!key) return releaseState
+    if (!key || unread) return releaseState
 
     let timer: ReturnType<typeof setTimeout> | undefined
     // The Folders signalled since the last call — what the re-read is scoped to (PER-17).
@@ -211,7 +225,7 @@ export function useLiveWorkspace(
       watch.stop()
       releaseState()
     }
-  }, [key])
+  }, [key, unread])
 
   return { relayState, live: relayState === 'live' }
 }

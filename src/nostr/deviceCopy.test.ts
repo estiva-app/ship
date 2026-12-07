@@ -15,9 +15,12 @@ import {
   openDeviceCopy,
   readCopyEarly,
   readFromCopy,
+  rememberScreen,
   resetDeviceCopyForTest,
+  screenAt,
 } from './deviceCopy'
 import { ListReadRelay } from './listReadRelay'
+import { caughtUpAt } from './reopen'
 
 const RELAY = 'https://relay.test'
 const ME = 'a'.repeat(64)
@@ -146,6 +149,21 @@ describe('the copy on the device', () => {
     expect(page.get(OWNER_KEY)).toBe(SIGNED_OUT)
   })
 
+  it('signing out forgets when each question was last answered, so the next sign-in asks everything whole (SPD-6)', async () => {
+    const storage = memorySnapshotStorage()
+    resetDeviceCopyForTest(storage)
+    openDeviceCopy(RELAY, ME)
+    caughtUpAt.reload() // a fresh page load: an earlier test's sign-out no longer stops noting
+    caughtUpAt.noteCaughtUp(RELAY, ME, [filter], 1_800_000_100)
+    keepRelayAnswer([filter], [issue])
+    await saved()
+    expect(page.get('ship.caughtUpAt')).toContain(ME)
+
+    await clearDeviceCopy()
+    expect(page.get('ship.caughtUpAt') ?? '').not.toContain(ME)
+    expect(caughtUpAt.lastCaughtUp(RELAY, ME, filter)).toBeUndefined()
+  })
+
   it('an answer waiting to be kept when the sign-out comes is dropped, not saved after the wipe', async () => {
     const storage = memorySnapshotStorage()
     resetDeviceCopyForTest(storage)
@@ -183,21 +201,59 @@ describe('the copy on the device', () => {
   })
 })
 
+/** SPD-6: the conversations a screen asked for are remembered with the copy, so a reopen draws them in one go. */
+describe('the conversations each screen asked for', () => {
+  const issues = { folders: ['39000:team-a', '39000:team-b'], about: [] }
+
+  it('are there for the same person on the next page load, by the screen’s path', async () => {
+    resetDeviceCopyForTest(memorySnapshotStorage())
+    openDeviceCopy(RELAY, ME)
+    await wait(0)
+    rememberScreen('/issues', issues)
+
+    resetDeviceCopyForTest(memorySnapshotStorage()) // a reload
+    expect(screenAt('/issues')).toEqual(issues)
+    expect(screenAt('/projects')).toBeUndefined()
+  })
+
+  it('are gone after a sign-out, and never handed to somebody else signing in next', async () => {
+    resetDeviceCopyForTest(memorySnapshotStorage())
+    openDeviceCopy(RELAY, ME)
+    await wait(0)
+    rememberScreen('/issues', issues)
+    await clearDeviceCopy()
+    expect(screenAt('/issues')).toBeUndefined()
+    expect([...page.values()].some((value) => value.includes('team-a'))).toBe(false)
+
+    resetDeviceCopyForTest(memorySnapshotStorage())
+    openDeviceCopy(RELAY, ME)
+    await wait(0)
+    rememberScreen('/issues', issues)
+    resetDeviceCopyForTest(memorySnapshotStorage()) // a new page, signed in as somebody else
+    openDeviceCopy(RELAY, SOMEONE)
+    expect(screenAt('/issues')).toBeUndefined()
+    expect([...page.values()].some((value) => value.includes('team-a'))).toBe(false)
+  })
+})
+
 /**
  * SPD-5: index.html's script starts reading the stored copy before the app's code has loaded, for the person the
  * device last kept one for (`__shipCopyEarly`). The page takes that read up only when the copy it opens is theirs.
  */
 describe('the copy read while the page boots', () => {
-  /** What index.html's script reads for `pubkey`: the storage's meta row and rows, from a page that kept `issue`. */
+  /** What index.html's script reads for `pubkey`: the storage's meta row and blocks (platform 0.19), from a page that kept `issue`. */
   async function bootRead(pubkey: string) {
     const kept = memorySnapshotStorage()
     resetDeviceCopyForTest(kept)
     openDeviceCopy(RELAY, ME)
     keepRelayAnswer([filter], [issue])
     await saved()
-    const { events, ...meta } = kept.records.get(snapshotScope(RELAY, ME))!
+    const scope = snapshotScope(RELAY, ME)
+    const { events, lists, ...rest } = kept.records.get(scope)!
+    const meta = { scope, ...rest, listsText: JSON.stringify(lists ?? {}) }
+    const blocks = [{ scope, n: 0, text: JSON.stringify(events) }]
     resetDeviceCopyForTest(memorySnapshotStorage()) // a reload, its own storage empty: only the boot read holds the copy
-    return { scope: snapshotScope(RELAY, pubkey), read: Promise.resolve({ meta, rows: events }) }
+    return { scope: snapshotScope(RELAY, pubkey), read: Promise.resolve({ meta, blocks }) }
   }
   afterEach(() => {
     delete (globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly

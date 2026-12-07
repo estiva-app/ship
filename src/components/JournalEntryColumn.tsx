@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { IconCircleX, IconHourglass, IconReplace, IconX } from '@tabler/icons-react'
+import { IconCircleCheck, IconCircleX, IconClock, IconHourglass, IconLink, IconReplace, IconX } from '@tabler/icons-react'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
 import { CONTENT_FORMAT_TAG, contentFormatOf, type ContentFormat, type SignedEvent } from '@estiva-app/protocol'
@@ -44,16 +45,26 @@ function deciderOptions(entry: JournalEntry, people: readonly WorkspacePerson[],
   return options
 }
 
-/** A notice at the top of an opened entry, the story's HighlightNotice: what waits on you, or what replaced it. */
-function JournalNotice({ icon, title, children, action }: { icon: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
-  return (
-    <Card fill="inset" className="flex items-start gap-3 p-3">
+/**
+ * A notice at the top of an opened entry, the story's HighlightNotice: what waits on you, or what replaced it. One
+ * `action` sits beside it; several `actions` (a To-do's answers, SCO-6) go under it, since three do not fit a 384px line.
+ */
+function JournalNotice({ icon, title, children, action, actions }: { icon: ReactNode; title: ReactNode; children?: ReactNode; action?: ReactNode; actions?: ReactNode }) {
+  const head = (
+    <>
       <span className="mt-0.5 flex shrink-0 text-text-muted">{icon}</span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-body-2-strong text-text-primary">{title}</span>
         {children}
       </span>
       {action && <span className="-my-0.5 flex shrink-0 items-center">{action}</span>}
+    </>
+  )
+  if (!actions) return <Card fill="inset" className="flex items-start gap-3 p-3">{head}</Card>
+  return (
+    <Card fill="inset" className="flex flex-col gap-3 p-3">
+      <span className="flex items-start gap-3">{head}</span>
+      <span className="flex flex-wrap items-center gap-2 pl-7">{actions}</span>
     </Card>
   )
 }
@@ -311,6 +322,125 @@ export interface JournalEntryPanelProps {
    */
   conversation: (frame: { title: ReactNode; actions: ReactNode; lead: ReactNode; empty: string }) => ReactNode
   onClose: () => void
+  /**
+   * A To-do opened from Scope to decide (SCO-5): where it stands, in place of a status picker, and its Details lines
+   * (where it was found, Claude's suggestion once answered).
+   */
+  todo?: TodoStanding
+}
+
+/** A To-do's place in Scope to decide, as its opened column says it (the approved story's panel). */
+export interface TodoStanding {
+  place: 'decide' | 'later' | 'not' | 'done'
+  /** Under the notice's title: the suggestion while it waits, who answered it once answered. */
+  body?: ReactNode
+  /** Under the notice: the answers you may give from here (SCO-6); absent where you may not. */
+  actions?: ReactNode
+  details?: { label: string; value: ReactNode }[]
+}
+
+const TODO_NOTICE: Record<TodoStanding['place'], { icon: ReactNode; title: string }> = {
+  decide: { icon: <IconHourglass size={16} stroke={1.5} />, title: 'Waiting for your answer' },
+  later: { icon: <IconClock size={16} stroke={1.5} />, title: 'Kept for Later' },
+  not: { icon: <IconCircleX size={16} stroke={1.5} />, title: 'Not doing' },
+  done: { icon: <IconCircleCheck size={16} stroke={1.5} />, title: 'Done' },
+}
+
+/**
+ * A To-do link Ship cannot open beside this project (SCO-5; ATO-4's /land: it used to open with nothing beside it):
+ * one about another project says so and opens it there; one Ship cannot read says why.
+ */
+export function TodoNotPlaced({
+  elsewhere,
+  onClose,
+  nameOf,
+}: {
+  /** The To-do, and the project it waits in with where that opens; absent when Ship cannot read it. */
+  elsewhere?: { title: string; author: string; createdAt: number; project?: { title: string; href: string } }
+  onClose: () => void
+  nameOf: (pubkey: string) => string
+}) {
+  return (
+    <div className="flex w-96 min-h-0 shrink-0 flex-col gap-4 border-l border-border-default p-4" data-todo-not-placed>
+      <span className="flex items-center justify-between">
+        <JournalWordChip word="todo" />
+        <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
+          <IconX size={16} stroke={1.5} />
+        </IconButton>
+      </span>
+      {elsewhere?.project ? (
+        <>
+          <span className="flex flex-col gap-1 break-words">
+            <span className="text-h4 text-text-primary">{elsewhere.title || 'Untitled To-do'}</span>
+            <span className="text-caption text-text-muted">
+              Written by {nameOf(elsewhere.author)}, {agoOrDate(elsewhere.createdAt)}
+            </span>
+          </span>
+          <JournalNotice icon={<IconLink size={16} stroke={1.5} />} title={`It is about ${elsewhere.project.title}`}>
+            <span className="text-caption text-text-secondary">It waits in that project’s Scope to decide, so it is answered there.</span>
+          </JournalNotice>
+          <span className="flex">
+            <Button size="small" variant="outlined" {...linkTo(elsewhere.project.href)}>
+              Open it in {elsewhere.project.title}
+            </Button>
+          </span>
+        </>
+      ) : (
+        <EmptyState scope="section" message="Ship can’t open this To-do. It was deleted, or it is in a team you are not in." />
+      )}
+    </div>
+  )
+}
+
+/**
+ * A To-do made an issue (SCO-7, story 7): the panel stays on it and says where it went, with Open issue and Undo,
+ * which turns it back into the To-do with the status it had. Its link, comments and History went with it (§6.15).
+ */
+export function TodoMadeAnIssue({
+  made,
+  onClose,
+  onUndo,
+  busy = false,
+}: {
+  /** `newProject`: the project was made for it just now (story 7b: "…, a new project"). */
+  made: { title: string; ref?: string; project?: string; newProject?: boolean; issueHref: string; by?: string; at?: number }
+  onClose: () => void
+  /** Absent where you may not change it (a deleted or archived project). */
+  onUndo?: () => void
+  busy?: boolean
+}) {
+  const where = [made.ref, made.project ? `in ${made.project}${made.newProject ? ', a new project' : ''}` : undefined].filter(Boolean).join(' ')
+  return (
+    <div className="flex w-96 min-h-0 shrink-0 flex-col gap-4 border-l border-border-default p-4" data-todo-made-an-issue>
+      <span className="flex items-center justify-between">
+        <JournalWordChip word="todo" />
+        <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
+          <IconX size={16} stroke={1.5} />
+        </IconButton>
+      </span>
+      <span className="text-h4 break-words text-text-primary">{made.title || 'Untitled To-do'}</span>
+      <JournalNotice
+        icon={<IconLink size={16} stroke={1.5} />}
+        title={`Now an issue${where ? `, ${where}` : ''}`}
+        actions={
+          <>
+            <Button size="small" variant="outlined" {...linkTo(made.issueHref)}>
+              Open issue
+            </Button>
+            {onUndo && (
+              <Button size="small" variant="muted" disabled={busy} onClick={onUndo}>
+                Undo
+              </Button>
+            )}
+          </>
+        }
+      >
+        <span className="text-caption text-text-muted">
+          Its link, its comments and its History go with it.{made.by && made.at ? ` By ${made.by} · ${agoOrDate(made.at)}` : ''}
+        </span>
+      </JournalNotice>
+    </div>
+  )
 }
 
 /**
@@ -319,12 +449,13 @@ export interface JournalEntryPanelProps {
  * when on one line that wraps, where it stands, its text; then 24px apart its Details (the why), its History and
  * "Comments · n" on the kit's labelled divider, 8px over what each holds; the comments, and the box at the foot.
  */
-export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, journalOf, nameOf, text, history, commentCount, conversation, onClose }: JournalEntryPanelProps) {
+export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, journalOf, nameOf, text, history, commentCount, conversation, onClose, todo }: JournalEntryPanelProps) {
   // Facts about the decision sit under Details with its why (Katerina, 1 December): who set its status, when someone
   // other than its writer did ("Accepted · Ravi Mehta · 22h ago"; a replaced or turned-down one says it in its notice),
   // and the decisions it replaces, each a link.
   const replaces = entries.filter((e) => e.replacement === entry.d)
-  const setBy = entry.status === 'superseded' || entry.status === 'rejected' ? undefined : statusLine(entry, nameOf)?.match(/^(.+?) by (.+)$/)
+  // A To-do's notice says who kept it, marked it Done or put it back (SCO-6): no second line under Details.
+  const setBy = todo || entry.status === 'superseded' || entry.status === 'rejected' ? undefined : statusLine(entry, nameOf)?.match(/^(.+?) by (.+)$/)
   // Who wrote it, and who decided where that is someone else: one person is named once (the prototype's byline).
   const writer = nameOf(entry.author)
   const by = entry.word === 'decision' && entry.decider && entry.decider !== entry.author ? `Decided by ${nameOf(entry.decider)} · written by ${writer}` : `Written by ${writer}`
@@ -357,11 +488,23 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
         ) : null}
         {/* 16px over its pickers, whatever stands above them (its text, or the byline when it has none): 4px more than
             the 12px between the rest (Katerina, 1 December). */}
-        <div className="pt-1">
-          <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} {...(journalOf ? { journalOf } : {})} />
-        </div>
+        {/* A To-do says where it stands in its notice, not with a status picker (the Scope to decide story). */}
+        {!todo && (
+          <div className="pt-1">
+            <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} {...(journalOf ? { journalOf } : {})} />
+          </div>
+        )}
       </div>
-      {hasEntryNotice(entry, actions) && (
+      {todo && (
+        <section className="flex flex-col gap-6" aria-label="Notice">
+          <Divider />
+          <JournalNotice icon={TODO_NOTICE[todo.place].icon} title={TODO_NOTICE[todo.place].title} {...(todo.actions ? { actions: todo.actions } : {})}>
+            {todo.body}
+          </JournalNotice>
+          <Divider />
+        </section>
+      )}
+      {!todo && hasEntryNotice(entry, actions) && (
         // Its own section, a line above and below, 24px each side of each line, as between every section here.
         <section className="flex flex-col gap-6" aria-label="Notice">
           <Divider />
@@ -369,11 +512,17 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
           <Divider />
         </section>
       )}
-      {(entry.why || setBy || replaces.length > 0) && (
+      {((entry.why && !todo) || setBy || replaces.length > 0 || !!todo?.details?.length) && (
         <section className="flex flex-col gap-2" aria-label="Details">
           {/* The heading's own 8px outdented, so its word stands on the text's edge (the prototype's sections). */}
           <SectionHeader title="Details" hover="none" className="-mx-2" />
-          {entry.why && (
+          {todo?.details?.map(({ label, value }) => (
+            <Property key={label} label={label} className="items-start">
+              <span className="min-w-0 text-caption text-text-secondary">{value}</span>
+            </Property>
+          ))}
+          {/* A To-do's why says where it came up, drawn under Found in (SCO-5). */}
+          {entry.why && !todo && (
             <Property label="Why" className="items-start">
               <span className="min-w-0 text-caption text-text-secondary">{entry.why}</span>
             </Property>
@@ -435,7 +584,10 @@ export function JournalEntryColumn({
   onClose,
   people,
   journalOf,
+  todo,
 }: {
+  /** A To-do opened from Scope to decide: where it stands (SCO-5). */
+  todo?: TodoStanding
   entry: JournalEntry
   /** Every entry of the Journal it was opened from: what replaced it, what it replaces, what may replace it. */
   entries?: readonly JournalEntry[]
@@ -456,12 +608,12 @@ export function JournalEntryColumn({
   const text = useEntryText(entry)
   // Its History, folded and read only while open, as an issue's (THE-26: a corrected decider shows who corrected it).
   const historyFold = useHistoryFold(entry.address)
-  const history = historyFold.changes ? journalHistory(historyFold.changes, directory.nameOf, directory.personOf) : []
+  const history = historyFold.changes ? journalHistory(historyFold.changes, directory.nameOf, directory.personOf, entry.word) : []
   // A change read back (yours or anyone's) re-reads an open History, so the line it adds shows without folding it.
   const { again } = historyFold
   const standing = `${entry.status}|${entry.decider ?? ''}|${entry.word ?? ''}|${entry.title}`
   useEffect(() => again(), [standing, again])
-  const conversation = useTopicConversation({ address: entry.address, folder: entry.team, createdAt: entry.createdAt }, state, directory, say, refresh)
+  const conversation = useTopicConversation({ address: entry.address, folder: entry.team, createdAt: entry.createdAt, ...(entry.forms ? { forms: entry.forms } : {}) }, state, directory, say, refresh)
   // A highlight is no base kind, so its file marker is its address key (§11.6; `fileIdFormOf` covers the four base kinds).
   useMarkRead([fileContext(entry.address)])
   return (
@@ -472,6 +624,7 @@ export function JournalEntryColumn({
       {...(actions ? { actions } : {})}
       {...(people ? { people } : {})}
       {...(journalOf ? { journalOf } : {})}
+      {...(todo ? { todo } : {})}
       nameOf={directory.nameOf}
       text={text}
       history={{ open: historyFold.open, onOpenChange: historyFold.setOpen, pending: historyFold.open && historyFold.changes === undefined, entries: history }}

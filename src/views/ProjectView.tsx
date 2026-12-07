@@ -144,6 +144,8 @@ export interface ProjectViewProps {
   journalNew?: boolean
   /** A Journal entry opened beside the list, in the side column's place while it is open. */
   entryColumn?: ReactNode
+  /** Scope to decide, Later and Not doing, under the issues on the Issues tab, in both views (SCO-5). */
+  scope?: ReactNode
 }
 
 /** Overview, Issues and the Journal (THE-28): its dot while an entry in it is new to you. */
@@ -154,7 +156,7 @@ export const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; un
 ]
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, audience, publish, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, audience, publish, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -249,6 +251,8 @@ export function ProjectView({ crumbs, team, audience, publish, header, onAddIssu
           ) : (
             <IssuesTable issues={issues} statuses={issueStatuses} hrefFor={hrefFor} />
           ))}
+        {/* The project's To-dos under its issues (SCO-5), under the Board as under the list. */}
+        {tab === 'issues' && scope}
         {tab === 'journal' && journal}
       </ScrollArea>
       </div>

@@ -23,10 +23,11 @@ vi.mock('./foreign', () => ({ readFolderListing: vi.fn(), loadQuery: () => async
 import { clockProblem } from './clock'
 import { readFolderListing } from './foreign'
 import { store } from './store'
-import { archiveProject, createFolder, createIssue, createProject, editMessage, moveProject, renameFolder, reply, setIssueField, setListedInTopic, setProjectField, startConversation } from './writes'
+import { archiveProject, createFolder, createIssue, createProject, editMessage, moveProject, refForIssueIn, renameFolder, reply, setIssueField, setListedInTopic, setProjectField, startConversation } from './writes'
 import { addrToNaddr, Relay, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
 import { Store } from '../nostr/store'
 import { SignerTokenExpired, type Signer } from '../nostr/signer'
+import { SignerNoAnswer } from '@estiva-app/identity'
 
 const s = store as unknown as Record<string, ReturnType<typeof vi.fn>>
 const PK = 'ab'.repeat(32)
@@ -62,6 +63,11 @@ describe('accepted is authoritative — only ok is read', () => {
     s.writeField.mockRejectedValue(new Error('network down'))
     expect(await setIssueField(ISSUE, 'assignee', 'k', 'Assign')).toEqual({ ok: false, reason: 'network down' })
   })
+
+  it('a sign Estiva ID did not answer says so in plain words, never with an HTTP status (EST-7)', async () => {
+    s.writeField.mockRejectedValue(new SignerNoAnswer(503))
+    expect(await setIssueField(ISSUE, 'status', 'done', 'Status → done')).toEqual({ ok: false, reason: 'Estiva ID did not answer. Try again.' })
+  })
 })
 
 describe('which Folder each write goes to', () => {
@@ -80,11 +86,21 @@ describe('which Folder each write goes to', () => {
   })
 
   it("a new issue goes to the project's content Folder with the next ref among what is visible, deleted ones counted", async () => {
-    s.deletedIssueEvents.mockResolvedValue([])
+    s.deletedIssueEvents.mockResolvedValue({ deleted: [], converted: [] })
     s.createIssueInOrder.mockResolvedValue({ ok: true, address: '30851:me:new' })
     const result = await createIssue(PROJECT, { projects: [PROJECT], issues: [ISSUE, { ...ISSUE, ref: 'REL-7' }, { ...ISSUE, ref: 'DES-9' }], deletedIssues: [{ ...ISSUE, addr: `30851:${PK}:gone`, ref: 'REL-9' }] }, { title: 'New', description: 'd' })
     expect(s.createIssueInOrder).toHaveBeenCalledWith(expect.objectContaining({ folder: 'content-folder', title: 'New', description: 'd', projectAddr: PROJECT.addr, ref: 'REL-10' }))
     expect(result).toEqual({ ok: true, addr: '30851:me:new', folder: 'content-folder' })
+  })
+
+  it('a To-do made an issue takes the next ref, deleted ones counted, and keeps the one it held under that key (SCO-7)', async () => {
+    s.deletedIssueEvents.mockResolvedValue({ deleted: [], converted: [] })
+    const visible = { projects: [PROJECT], issues: [ISSUE, { ...ISSUE, ref: 'REL-7' }], deletedIssues: [{ ...ISSUE, addr: `30851:${PK}:gone`, ref: 'REL-9' }] }
+    expect(await refForIssueIn(PROJECT, visible)).toBe('REL-10')
+    // Turned back and made an issue again in the same project: its number stays taken, so it keeps it.
+    expect(await refForIssueIn(PROJECT, visible, 'REL-4')).toBe('REL-4')
+    // Made an issue in another project once: that project's ref is not this one's.
+    expect(await refForIssueIn(PROJECT, visible, 'DES-4')).toBe('REL-10')
   })
 
 })

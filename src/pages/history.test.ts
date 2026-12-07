@@ -26,9 +26,10 @@ const change = (field: string, value: string, target = PROJECT): Change => ({
   note: '',
 })
 
+const AGENT = 'd'.repeat(64)
 const directory = {
   nameOf: (pubkey: string) => (pubkey === LEAD ? 'Ana Duarte' : 'Miky'),
-  personOf: (pubkey: string) => ({ name: pubkey === LEAD ? 'Ana Duarte' : 'Miky' }),
+  personOf: (pubkey: string) => (pubkey === AGENT ? { name: 'Claude (steered by Miky)', bot: true } : { name: pubkey === LEAD ? 'Ana Duarte' : 'Miky' }),
 } as unknown as DirectoryView
 
 const history = (activity: Change[]) => historyFor(PROJECT, { activity, projects: [] } as unknown as FolderState, directory, PROJECT_STATUSES)
@@ -39,6 +40,26 @@ describe("a project's History", () => {
     expect(entries.map((entry) => entry.text)).toEqual(['set status to Completed', 'set status to Planned'])
     // The newest is what "Edited … ago" says.
     expect(entries[0]!.at).toBe(1_700_000_000 + seq)
+  })
+
+  it("says why under an agent's change, once for a change that set several fields, and leaves out a person's action label", () => {
+    const convert = { ...change('form', `30851:${AUTHOR}:x`), author: AGENT, note: 'Miky asked to make it an issue: said in a Claude session' }
+    const entries = history([{ ...change('status', 'planned'), note: 'Status → planned' }, convert, { ...convert, field: 'assignee', value: LEAD }])
+    expect(entries.map((entry) => [entry.text, entry.note])).toEqual([
+      ['assigned Ana Duarte', undefined],
+      ['made it an issue', 'Miky asked to make it an issue: said in a Claude session'],
+      ['set status to Planned', undefined],
+    ])
+  })
+
+  it("says an archive's resolution under it, whoever archived it, and never the old placeholder", () => {
+    const entries = history([{ ...change('archived', 'true'), note: 'archived' }, { ...change('archived', ''), note: '' }, { ...change('archived', 'true'), note: 'Shipped in 0.45' }])
+    expect(entries.map((entry) => entry.note)).toEqual(['Shipped in 0.45', undefined, undefined])
+  })
+
+  it("leaves out an agent's note that only says the change again", () => {
+    const entries = history([{ ...change('status', 'completed'), author: AGENT, note: 'Status → completed' }, { ...change('title', 'New'), author: AGENT, note: 'Rename' }])
+    expect(entries.map((entry) => entry.note)).toEqual([undefined, undefined])
   })
 
   it('names the lead it was given, and the one it took away', () => {

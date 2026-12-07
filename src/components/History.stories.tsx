@@ -34,3 +34,13 @@ export const LongChange: Story = {
     ],
   },
 }
+
+/** A change's note, under it: who asked and why, as an agent writes it for the person who steered it (ATO-5). */
+export const WithNote: Story = {
+  args: {
+    entries: [
+      { id: 'convert', by: { name: 'Claude (steered by Miky)', bot: true }, at: Math.floor(Date.now() / 1000) - 120, text: 'made it an issue', note: 'Miky asked to make it an issue: said in a Claude session, 2 Dec 2026' },
+      ...ACTIVITY,
+    ],
+  },
+}

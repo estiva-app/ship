@@ -18,8 +18,10 @@ export type { Change, Issue, Project } from '../nostr/files'
 export type { Conversation, Message } from '../nostr/conversations'
 export type { FolderState } from '../nostr/read'
 export type { ThreadsWanted, WorkspaceEvents, WorkspaceState } from '../nostr/store'
-export { holdsThreads } from '../nostr/store'
+import { holdsThreads, type ThreadsWanted as Wanted } from '../nostr/store'
+export { holdsThreads }
 export { foldWorkspace } from '../nostr/store'
+export { rememberScreen, screenAt } from '../nostr/deviceCopy'
 export { useMentionsElsewhere } from './mentionsElsewhere'
 export type { Directory, Profile } from '../nostr/profiles'
 export { initials } from '../nostr/profiles'
@@ -35,7 +37,7 @@ export { keyProblem, projectKeys, suggestKey, takenKeys } from '../nostr/keys'
   itself to be about the object with one that named it in passing, and the
   second attaches permanently and by accident.
 */
-export { commentsOn, commentsOnAny, attachmentOf, type Attachment, type AnchorIndex } from '../nostr/references'
+export { commentsOn, commentsOnForms, commentsOnAny, attachmentOf, type Attachment, type AnchorIndex } from '../nostr/references'
 /* Edits, attachments and reactions — SPEC §6.6, §6.8. The folds and the
    horizon are `@estiva-app/conversation`'s (CON-5); the hook that calls them
    is the app's. */
@@ -101,6 +103,7 @@ import { NotInCopy } from '../nostr/copyRelay'
 import { firstLoad, loadQuery } from './foreign'
 import { openFile } from '@estiva-app/interop'
 import { HIGHLIGHT_KIND } from './useJournal'
+import { KIND } from '../nostr/kinds'
 import { foldThreads, type EditFold, type Reaction, type Resolution, type RootState } from '@estiva-app/conversation'
 import type { Imeta, SignedEvent } from '@estiva-app/protocol'
 
@@ -121,19 +124,27 @@ export const keepsCopy: boolean = signer.kind === 'estiva-id'
  * The workspace as the copy on the device last saw it, with the opened project or issue's own reads (SPD-5), or
  * `null` when the copy cannot answer every read the screen needs: then nothing is drawn from it.
  */
-export async function loadFromCopy(opened: { kind: 'project' | 'issue'; d: string } | undefined, threads: (folder: string) => boolean): Promise<WorkspaceEvents | null> {
+export async function loadFromCopy(
+  opened: { kind: 'project' | 'issue'; d: string } | undefined,
+  threads: (folder: string) => boolean,
+  /** The conversations this screen asked for when last opened here (`screenAt`): read with the rest, so it is folded once (SPD-6). */
+  screen?: Wanted,
+): Promise<WorkspaceEvents | null> {
   if (!copyStore) return null
   performance.mark('ship-copy-read')
+  let whole: WorkspaceEvents
   try {
     if (opened) await copyStore.loadOpened(opened)
     performance.mark('ship-copy-opened')
-    const whole = await copyStore.loadAllEvents(undefined, threads)
-    performance.mark('ship-copy-ready')
-    return whole
+    whole = await copyStore.loadAllEvents(undefined, threads)
   } catch (reason) {
     if (reason instanceof NotInCopy) return null
     throw reason
   }
+  // Without them, for whatever reason, the screen draws and asks for them as before: never lose the whole for them.
+  const withScreen = screen && !holdsThreads(whole, screen) ? await readThreadsFromCopy(whole, screen).catch(() => null) : null
+  performance.mark('ship-copy-ready')
+  return withScreen ?? whole
 }
 
 /** `previous` with the conversations a screen draws, from the copy on the device, or `null` when it does not hold them (SPD-5). */
@@ -247,16 +258,26 @@ export const me: string = signer.pubkey
  */
 export async function resolveInbound(
   naddr: string,
-): Promise<{ addr: string; kind: 'project' | 'issue' } | { addr: string; kind: 'entry'; about: string } | null> {
-  const addr = naddrToAddr(naddr)
-  const found = await store.resolveObject(addr)
+): Promise<{ addr: string; kind: 'project' | 'issue' } | { addr: string; kind: 'entry'; about: string; todo?: true } | null> {
+  const linked = naddrToAddr(naddr)
+  const found = await store.resolveObject(linked)
   if (!found) return null
-  // A Journal entry opens beside its project's Journal (THE-28; Miky, 29 Nov): what it is about names that project.
+  if (linked.startsWith('30850:')) return { addr: linked, kind: 'project' }
+  /*
+    A link names any form the file has had and opens what it is now (§6.15, ATO-4): a To-do's link, once it became
+    an issue, opens the issue; the issue's, once it was turned back, the To-do. One read of its id across the form
+    kinds, which is also how the To-do's Journal side panel learns its project.
+  */
+  const [kind, pubkey, ...d] = linked.split(':')
+  const file = await openFile(loadQuery(), { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }, { text: false })
+  const addr = file?.address ?? linked
+  // A highlight (a Journal entry, a To-do) opens beside its project's Journal (THE-28; Miky, 29 Nov): what it is about
+  // names that project.
   if (addr.startsWith(`${HIGHLIGHT_KIND}:`)) {
-    const [, pubkey, d] = addr.split(':')
-    const file = await openFile(loadQuery(), { kind: HIGHLIGHT_KIND, pubkey, d }, { text: false })
     const about = file?.fields.about?.value
-    return about ? { addr, kind: 'entry', about } : null
+    // A To-do opens beside the Issues tab, in Scope to decide (SCO-5); an entry beside the Journal.
+    const word = file?.fields.word?.value ?? file?.root.tags.find((t) => t[0] === 'set' && t[1] === 'word')?.[2]
+    return about ? { addr, kind: 'entry', about, ...(word === 'todo' ? { todo: true } : {}) } : null
   }
-  return { addr, kind: addr.startsWith('30850:') ? 'project' : 'issue' }
+  return addr.startsWith(`${KIND.ISSUE}:`) ? { addr, kind: 'issue' } : null
 }

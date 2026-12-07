@@ -5,7 +5,8 @@ import { useRefresh } from '../lib/useRefresh'
 import { isRateLimited, isRelayBusy, pausedForMs, relayBudget } from '../lib/relayBudget'
 import { forgetClockSkew, readClockProblem } from './clock'
 import { useLiveWorkspace } from './liveWorkspace'
-import { foldWorkspace, holdsThreads, keepsCopy, loadAllEvents, loadFromCopy, loadOpened, readThreads, readThreadsFromCopy, reloadFolders, type ThreadsWanted } from './index'
+import { subscribeCaughtUpLater } from './caughtUpLater'
+import { foldWorkspace, holdsThreads, keepsCopy, loadAllEvents, loadFromCopy, loadOpened, readThreads, readThreadsFromCopy, reloadFolders, rememberScreen, screenAt, type ThreadsWanted } from './index'
 
 /** What the relay's "retry in Ns" can fall short of its window by: it rounds down to whole seconds. */
 const ROUNDED_DOWN_MS = 1_000
@@ -250,6 +251,8 @@ export function useWorkspace(opened?: Opened): Workspace {
   const wantThreads = useCallback(
     (next: ThreadsWanted): void => {
       wanted.current = next
+      // So the copy draws this screen with them next time, in one fold (SPD-6). A screen leaving asks for none.
+      if (keepsCopy && (next.folders.length || next.about.length || next.own?.length || next.live?.length)) rememberScreen(location.pathname, next)
       // Drawn from the copy: the screen's conversations come from the copy too, when it holds them (SPD-5).
       const fromDevice = copied.current
       if (fromDevice && !events.current && !holdsThreads(fromDevice, next)) {
@@ -368,7 +371,7 @@ export function useWorkspace(opened?: Opened): Workspace {
     /* The copy on the device first (SPD-5): the screen as the person left it, whole, while the relay is asked as
        before. Only when the copy answers every read the screen needs; otherwise it waits for the relay, never
        drawn half-filled. The relay's first whole read replaces it. */
-    const fromDevice = keepsCopy && loadFromCopy(opened, () => false).then(
+    const fromDevice = keepsCopy && loadFromCopy(opened, () => false, screenAt(location.pathname)).then(
       (own) => {
         if (!own || !mounted.current || events.current) return false
         copied.current = own
@@ -445,8 +448,16 @@ export function useWorkspace(opened?: Opened): Workspace {
   // first read lands, or when it found none. The poll then keeps asking, or a
   // first read the relay was too busy for is never asked again and the busy
   // banner's "clears on its own" never comes true (APP-9). The same rate as a
-  // tab with no socket.
-  useRefresh(poll, { interval: !live || !state?.folders.length || behind })
+  // tab with no socket. A screen drawn from the copy has Folders but no watch yet (it opens with the relay's first
+  // read), so it keeps asking too, or a first read refused as busy leaves it on the copy (SPD-5).
+  useRefresh(poll, { interval: !live || !state?.folders.length || behind || fromCopy })
+
+  // The comparison after a reopen found something gone or missed: read again, or it shows until the next change (SPD-6).
+  const pollNow = useRef(poll)
+  useEffect(() => {
+    pollNow.current = poll
+  }, [poll])
+  useEffect(() => subscribeCaughtUpLater(() => void pollNow.current()), [])
 
   // Behind: the browser saying it is back online asks at once, rather than at the next tick (SHI-72).
   useEffect(() => {

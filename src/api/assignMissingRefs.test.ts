@@ -13,7 +13,7 @@ const { setField } = vi.hoisted(() => ({
   setField: vi.fn(async (_args: { folder: string; target: string; field: string; value: string; note?: string }) => ({ ok: true })),
 }))
 // Every field is written after the change it follows (`writeField`, SPEC §6.2); the deleted issues are read once, none here.
-vi.mock('./store', () => ({ store: { writeField: setField, deletedIssueEvents: async () => [] }, signer: { pubkey: 'a'.repeat(64) } }))
+vi.mock('./store', () => ({ store: { writeField: setField, deletedIssueEvents: async () => ({ deleted: [], converted: [] }) }, signer: { pubkey: 'a'.repeat(64) } }))
 vi.mock('./clock', () => ({ clockProblem: async () => undefined }))
 
 import type { Issue, Project } from '../nostr/files'

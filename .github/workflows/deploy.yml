@@ -43,7 +43,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Node and node_modules, from the cache when the lockfiles are unchanged.
       # The action is estiva-foundation's, shared with Peek (PER-16).
@@ -61,7 +61,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: estiva-app/estiva-foundation/.github/actions/install@ci-v1
 
@@ -92,7 +92,7 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: estiva-app/estiva-foundation/.github/actions/install@ci-v1
 
@@ -111,7 +111,7 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: estiva-app/estiva-foundation/.github/actions/install@ci-v1
 
@@ -143,7 +143,7 @@ jobs:
   smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: estiva-app/estiva-foundation/.github/actions/install@ci-v1
 
@@ -156,7 +156,7 @@ jobs:
       # One PNG per surface it reached; on a failure the last one is the
       # screen it stopped on.
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: smoke-screenshots
           path: .smoke/
@@ -199,7 +199,7 @@ jobs:
           fi
 
       - if: steps.tip.outputs.current == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - if: steps.tip.outputs.current == 'true'
         uses: estiva-app/estiva-foundation/.github/actions/install@ci-v1
@@ -218,10 +218,10 @@ jobs:
           CLIENT_ID: estiva-ship
 
       - if: steps.tip.outputs.current == 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - if: steps.tip.outputs.current == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -229,7 +229,7 @@ jobs:
 
       - name: Build and push
         if: steps.tip.outputs.current == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true

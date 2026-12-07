@@ -17,12 +17,16 @@ vi.mock('./index', () => ({
   readThreads: vi.fn(),
   holdsThreads: () => true,
   foldWorkspace: (read: unknown) => read,
+  rememberScreen: () => undefined,
+  screenAt: () => undefined,
 }))
 vi.mock('./liveWorkspace', () => ({ useLiveWorkspace: () => ({ relayState: 'live', live: true }) }))
 
 import type { WorkspaceEvents, WorkspaceState } from '../nostr/store'
 import { loadAllEvents, loadFromCopy, loadOpened } from './index'
 import { useWorkspace } from './useWorkspace'
+import { REFRESH_MS } from '../lib/useRefresh'
+import { RelayBusyError } from '@estiva-app/protocol'
 
 type Read = WorkspaceState & WorkspaceEvents
 const stateWith = (status: string): Read => ({ projects: [{ addr: 'p', status }], issues: [], activity: [], conversations: [], folders: ['f'] }) as unknown as Read
@@ -112,5 +116,25 @@ describe('a screen opened before, drawn from the copy on the device', () => {
     await waitFor(() => expect(result.current.fromCopy).toBe(true))
     await waitFor(() => expect(loadAllEvents).toHaveBeenCalled())
     expect(loadOpened).not.toHaveBeenCalled()
+  })
+
+  it('asks the relay again when its first read was refused as busy, and replaces the copy with what it holds', async () => {
+    // The socket is live and the copy names Folders, but no watch is open until a relay read has landed: without
+    // the poll, a screen whose first read the relay was too busy for stayed on the copy until the tab was refocused.
+    vi.useFakeTimers()
+    vi.mocked(loadFromCopy).mockResolvedValue(stateWith('planned'))
+    vi.mocked(loadAllEvents).mockRejectedValueOnce(new RelayBusyError(503)).mockResolvedValue(stateWith('in_progress'))
+    const { result } = renderHook(() => useWorkspace())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000)
+    })
+    expect(statusOf(result.current.state)).toBe('planned')
+    expect(result.current.fromCopy).toBe(true)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_MS)
+    })
+    expect(statusOf(result.current.state)).toBe('in_progress')
+    expect(result.current.fromCopy).toBe(false)
   })
 })

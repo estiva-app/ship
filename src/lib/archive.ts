@@ -22,7 +22,7 @@ import { ago } from './time'
 import { ARCHIVED_OR_DELETED } from '../nostr/files'
 
 /** Ship wrote this note on every archive before FOL-46; it is not a resolution. */
-const PLACEHOLDER_NOTE = 'archived'
+export const PLACEHOLDER_NOTE = 'archived'
 
 /** An archive, as a page draws it. */
 export interface ArchiveState {

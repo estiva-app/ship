@@ -126,6 +126,30 @@ export function commentsOn(
 }
 
 /**
+ * The discussion of one file that had several forms (SPEC §6.15, ATO-4): the comments on each of its addresses, as
+ * {@link commentsOn} reads one, most recently active first. A comment made on the To-do an issue was converted from
+ * is the issue's, and one made on the issue is the To-do's once it is turned back.
+ */
+export function commentsOnForms(
+  conversations: readonly Conversation[],
+  forms: readonly string[],
+  anchors: AnchorIndex,
+): Conversation[] {
+  const seen = new Set<string>()
+  const out: Conversation[] = []
+  for (const conversation of conversations) {
+    for (const form of forms) {
+      const on = threadOnPage(conversation, form)
+      if (!on || seen.has(on.id) || attachmentOf(on, form, anchors) !== 'comment') continue
+      seen.add(on.id)
+      out.push(on)
+      break
+    }
+  }
+  return out
+}
+
+/**
  * Comments on **any** of a set of objects, each paired with the one it is about
  * — the sub-file roll-up half of Activity (CON-9).
  *

@@ -44,6 +44,8 @@ export interface NewProjectDialogProps {
   teams: NewProjectTeam[] | undefined
   /** The team it starts on: the one whose Projects it was opened from. */
   team?: string
+  /** The name it starts with: the one Claude suggested for a follow-up project (SCO-7, story 7b). */
+  title?: string
   /** The shortest free key for a title (`suggestKey` over what is visible). */
   suggestKey: (title: string) => string
   /** Why a key cannot be used, or undefined when it can (`keyProblem`). */
@@ -64,10 +66,10 @@ interface HeldProject {
   teamId: string
 }
 
-export function NewProjectDialog({ teams, team: startTeam, suggestKey, keyProblem, onClose, onCreate, holdKey }: NewProjectDialogProps) {
+export function NewProjectDialog({ teams, team: startTeam, title: startTitle, suggestKey, keyProblem, onClose, onCreate, holdKey }: NewProjectDialogProps) {
   // What was typed here when the sign-in last ended, back after the passkey tap (AUT-4).
   const [held] = useState(() => heldFields<HeldProject>(holdKey))
-  const [title, setTitle] = useState(held?.title ?? '')
+  const [title, setTitle] = useState(held?.title ?? startTitle ?? '')
   const [summary, setSummary] = useState(held?.summary ?? '')
   const [description, setDescription] = useState(held?.description ?? '')
   // Undefined until the person types one: until then the key follows the title.

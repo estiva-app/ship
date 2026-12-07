@@ -14,7 +14,7 @@
  * Peek alone leaves it. The anonymous key a page runs on without a sign-in is
  * somebody else, and keeps nothing.
  *
- * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/until-the-shared-copy-ship-keeps-its-own-for-as-long-as-its-sign-in.md
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
  */
 import {
   answerFromCopy,
@@ -22,12 +22,18 @@ import {
   createEventSnapshot,
   indexedDbSnapshotStorage,
   memorySnapshotStorage,
+  snapshotRecordFromRows,
   snapshotScope,
   type EventSnapshot,
   type IdbFactoryLike,
   type SnapshotStorage,
+  type StoredSnapshotBlock,
+  type StoredSnapshotMeta,
 } from '@estiva-app/platform'
 import type { SignedEvent } from '@estiva-app/protocol'
+import type { ThreadsWanted } from './store'
+import { clearScreenPictures } from '../lib/screenPicture'
+import { caughtUpAt } from './reopen'
 
 /**
  * Bump when what Ship folds from the copy changes meaning: a copy written
@@ -80,6 +86,60 @@ function rememberOwner(scope: string): void {
   }
 }
 
+/** The conversations each screen last asked for, by path, for the person whose copy this is. */
+const SCREENS_KEY = 'ship-device-copy-screens'
+/** Screens remembered at most: the oldest asked goes first. */
+const SCREENS_KEPT = 40
+
+function readScreens(): { scope: string; screens: Record<string, ThreadsWanted> } | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(SCREENS_KEY) ?? 'null') as { scope?: unknown; screens?: unknown } | null
+    return kept && typeof kept.scope === 'string' && kept.screens && typeof kept.screens === 'object'
+      ? { scope: kept.scope, screens: kept.screens as Record<string, ThreadsWanted> }
+      : null
+  } catch {
+    return null
+  }
+}
+
+function forgetScreens(): void {
+  // The screens as they were last seen belong to the same person, and go with the copy (src/lib/screenPicture.ts).
+  clearScreenPictures()
+  try {
+    localStorage.removeItem(SCREENS_KEY)
+  } catch {
+    // Nothing kept without storage.
+  }
+}
+
+/**
+ * Remember the conversations a screen asked for, so the next time it is opened the copy draws it with them in one
+ * go, rather than drawing it, then reading them and folding the workspace again (SPD-6). Kept for the copy's owner
+ * only, and wiped with the copy.
+ */
+export function rememberScreen(path: string, wanted: ThreadsWanted): void {
+  const scope = current?.scope
+  if (!scope || leaving || ownerOnDevice() !== scope) return
+  const kept = readScreens()
+  const screens = kept?.scope === scope ? kept.screens : {}
+  delete screens[path]
+  screens[path] = wanted
+  const paths = Object.keys(screens)
+  for (const old of paths.slice(0, Math.max(0, paths.length - SCREENS_KEPT))) delete screens[old]
+  try {
+    localStorage.setItem(SCREENS_KEY, JSON.stringify({ scope, screens }))
+  } catch {
+    // Full or refused: the screen reads its conversations after it is drawn, as without this.
+  }
+}
+
+/** What the screen at `path` asked for when this person last opened it here, if it did. */
+export function screenAt(path: string): ThreadsWanted | undefined {
+  const owner = ownerOnDevice()
+  const kept = readScreens()
+  return kept && owner && kept.scope === owner && !leaving ? kept.screens[path] : undefined
+}
+
 /** The stored copy of the person this device last kept one for, read while the page is still booting (SPD-5). */
 let early: { scope: string; read: ReturnType<SnapshotStorage['load']> } | undefined
 
@@ -106,27 +166,20 @@ function forgetEarly(): void {
   delete (globalThis as { __shipCopyEarly?: unknown }).__shipCopyEarly
 }
 
-/** What index.html's script read: the storage's rows as they are kept. */
+/** What index.html's script read: the storage's rows as they are kept (`@estiva-app/platform` 0.19's blocks). */
 interface RawStored {
   signOuts?: { epoch: number }
-  meta?: { version: number; filters: string[]; whole?: string[]; lists?: Record<string, string[]> }
-  rows?: { event: SignedEvent; seenAt: number; plaintext?: string }[]
+  meta?: StoredSnapshotMeta
+  blocks?: StoredSnapshotBlock[]
 }
 
-/** As the storage's own `load` answers it. */
+/**
+ * As the storage's own `load` answers it. No copy found there throws, so the storage's own load is asked instead:
+ * it moves a copy kept in the layout before 0.19, which this early read does not see.
+ */
 function storedFrom(raw: RawStored): Awaited<ReturnType<SnapshotStorage['load']>> {
-  const epoch = raw.signOuts?.epoch ?? 0
-  if (!raw.meta || !raw.rows) return { epoch, record: null }
-  return {
-    epoch,
-    record: {
-      version: raw.meta.version,
-      filters: raw.meta.filters,
-      whole: raw.meta.whole ?? [],
-      lists: raw.meta.lists ?? {},
-      events: raw.rows.map(({ event, plaintext, seenAt }) => ({ event, seenAt, ...(plaintext !== undefined ? { plaintext } : {}) })),
-    },
-  }
+  if (!raw.meta || !raw.blocks) throw new Error('no copy in blocks')
+  return { epoch: raw.signOuts?.epoch ?? 0, record: snapshotRecordFromRows(raw.meta, raw.blocks) }
 }
 
 /**
@@ -149,6 +202,9 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   if (ownerOnDevice() === scope) rememberOwner(scope)
   else {
     rememberOwner(CLEARING)
+    forgetScreens()
+    // When another person's questions last had an answer says which teams and people they follow (SPD-6).
+    caughtUpAt.clear()
     wiped = base.clear().then(
       () => current?.scope === scope && !leaving && rememberOwner(scope),
       () => undefined,
@@ -159,13 +215,45 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   forgetEarly()
   const held: SnapshotStorage = {
     load: (s) => (before && s === scope ? before : wiped.then(() => base.load(s))),
-    save: (s, change) => base.save(s, change),
+    /*
+      A save holds every answer noted before the first one still waiting to be kept: only then is "this question had a
+      whole answer at" true of the copy on the device, so a reopen can ask it only what is newer (SPD-6).
+    */
+    save: (s, change) => {
+      const upTo = toKeep.length ? toKeep[0].noted - 1 : caughtUpAt.caughtUpNoted()
+      return base.save(s, change).then(() => caughtUpAt.caughtUpSaved(upTo))
+    },
     clear: () => base.clear(),
   }
-  current = { scope, snapshot: createEventSnapshot({ storage: held, scope, version: DEVICE_COPY_VERSION }) }
+  const snapshot = createEventSnapshot({ storage: held, scope, version: DEVICE_COPY_VERSION })
+  current = { scope, snapshot }
+  keptBeforeOpen = false
   // For the speed kit: when the stored copy has been read into the page (SPD-5).
   performance.mark('ship-copy-open')
-  void current.snapshot.ready.then(() => performance.mark('ship-copy-loaded'))
+  void snapshot.ready.then(() => {
+    performance.mark('ship-copy-loaded')
+    if (current?.snapshot === snapshot) keptBeforeOpen = snapshot.size() > 0
+  })
+}
+
+/** Whether the copy held anything when this page load read it: a reopen, which catches up rather than reads again. */
+let keptBeforeOpen = false
+
+/** Whether this page load is a reopen whose copy can catch lists up: read and not empty, and no sign-out under way. */
+export function copyWasKept(): boolean {
+  return keptBeforeOpen && !leaving
+}
+
+/**
+ * The copy, once read, for a reopen's catch-up with the relay (SPD-6): `null` on an open that found it empty (a first
+ * open, or the first after a sign-out), which reads from the relay as before, and for a copy not this person's or not
+ * read within {@link READY_WAIT_MS}.
+ */
+export async function copyToCatchUp(relayUrl: string, pubkey: string): Promise<EventSnapshot | null> {
+  const snapshot = current?.snapshot
+  if (!snapshot || leaving || current?.scope !== snapshotScope(relayUrl, pubkey)) return null
+  await settled(snapshot.ready, READY_WAIT_MS)
+  return current?.snapshot === snapshot && !leaving && keptBeforeOpen ? snapshot : null
 }
 
 function settled<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -204,7 +292,7 @@ function answerWithOpens(snapshot: EventSnapshot, filters: Record<string, unknow
 }
 
 /** Relay answers waiting to be kept: taken in when the tab is idle, never in front of a click. */
-const toKeep: { snapshot: EventSnapshot; filters: Record<string, unknown>[]; events: SignedEvent[] }[] = []
+const toKeep: { snapshot: EventSnapshot; filters: Record<string, unknown>[]; events: SignedEvent[]; noted: number }[] = []
 /** Whole lists waiting to be kept (`keepWholeList`), each after the pages it is made of. */
 const toKeepWhole: { snapshot: EventSnapshot; filter: Record<string, unknown>; events: SignedEvent[] }[] = []
 let keeping = false
@@ -233,9 +321,10 @@ function keepWhenIdle(): void {
 /** Keep the relay's answer to one `POST /query`: what it sent, and what it no longer has. */
 export function keepRelayAnswer(filters: Record<string, unknown>[], events: SignedEvent[]): void {
   if (!current || leaving) return
-  toKeep.push({ snapshot: current.snapshot, filters, events })
+  toKeep.push({ snapshot: current.snapshot, filters, events, noted: caughtUpAt.caughtUpNoted() })
   keepWhenIdle()
 }
+caughtUpAt.copyIdleIs(() => toKeep.length === 0)
 
 /** A list read paged to its end (`Store.listEvery`): the copy then answers it whole, as the copy pass asks it (SPD-5). */
 export function keepWholeList(filter: Record<string, unknown>, events: SignedEvent[]): void {
@@ -251,12 +340,15 @@ export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   leaving = true
   current?.snapshot.discard()
   current = undefined
+  keptBeforeOpen = false
   toKeep.length = 0
   toKeepWhole.length = 0
+  caughtUpAt.clear({ signOut: true })
   // What the page read early goes with it: never kept in the page past the wipe of the copy it came from.
   forgetEarly()
   // If the clear below does not finish before the page leaves, the next copy opened wipes first.
   rememberOwner(SIGNED_OUT)
+  forgetScreens()
   await settled(
     deviceStorage()
       .clear()
@@ -280,9 +372,12 @@ if (typeof window !== 'undefined') window.addEventListener('storage', followWipe
 export function resetDeviceCopyForTest(next?: SnapshotStorage): void {
   current?.snapshot.close()
   current = undefined
+  keptBeforeOpen = false
   toKeep.length = 0
   toKeepWhole.length = 0
   early = undefined
   leaving = false
   storage = next
+  // A reload: the times noted stay on the device, and a sign-out before it no longer stops noting.
+  caughtUpAt.reload()
 }

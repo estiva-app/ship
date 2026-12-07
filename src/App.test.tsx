@@ -274,6 +274,61 @@ describe('App — the shell around the route', () => {
     await waitFor(() => expect(location.pathname).toBe('/topics'))
     expect(screen.getByText(/Could not resolve that reference/)).toBeInTheDocument()
   })
+
+  /*
+    SHI-85: a Journal entry's link opens beside its project's Journal. The first state Ship draws is often the
+    device's copy, saved before the issue the entry is about was made; Miky was told "Could not find the project"
+    and sent to Topics. Only the relay's own whole read can say the project is not there.
+  */
+  describe('a Journal entry link', () => {
+    const ENTRY = D('91')
+    const entryAbout = (about: string) => vi.mocked(resolveInbound).mockResolvedValue({ addr: `30852:x:${ENTRY}`, kind: 'entry', about })
+    const workspace = (state: WorkspaceState, fromCopy: boolean) =>
+      vi.mocked(useWorkspace).mockReturnValue({ state, partial: false, fromCopy, error: null, clock: null, loading: false, busy: false, refresh, wantThreads: () => {}, live: false })
+    const withoutIssue11 = { ...STATE, issues: STATE.issues.filter((issue) => issue.id !== D('11')) }
+
+    it('waits for the relay when the copy on the device does not hold the issue it is about, then opens beside the Journal', async () => {
+      entryAbout(D('11'))
+      workspace(withoutIssue11, true)
+      goTo('/o/naddr1entry')
+      const { rerender } = render(<App />)
+      await waitFor(() => expect(resolveInbound).toHaveBeenCalledWith('naddr1entry'))
+      await act(async () => {})
+      expect(location.pathname).toBe('/o/naddr1entry')
+      expect(screen.queryByText(/Could not find the project/)).not.toBeInTheDocument()
+
+      // The relay's whole read has the issue, so its project.
+      workspace({ ...STATE }, false)
+      rerender(<App />)
+      await waitFor(() => expect(location.pathname).toBe(`/project/${LIVE}`))
+      expect(new URLSearchParams(location.search).get('entry')).toBe(ENTRY)
+      expect(new URLSearchParams(location.search).get('tab')).toBe('journal')
+      expect(screen.queryByText(/Could not find the project/)).not.toBeInTheDocument()
+    })
+
+    it('says it cannot find the project once the relay’s whole read does not have it either', async () => {
+      entryAbout(D('11'))
+      workspace(withoutIssue11, false)
+      goTo('/o/naddr1entry')
+      render(<App />)
+      await waitFor(() => expect(location.pathname).toBe('/topics'))
+      expect(screen.getByText(/Could not find the project that entry is about/)).toBeInTheDocument()
+    })
+
+    it('leaves the person where they go next when the workspace changes after it has opened', async () => {
+      entryAbout(D('11'))
+      goTo('/o/naddr1entry')
+      const { rerender } = render(<App />)
+      await waitFor(() => expect(location.pathname).toBe(`/project/${LIVE}`))
+
+      goTo('/issues')
+      // A live update: a new state, as the fold hands one over.
+      workspace({ ...STATE }, false)
+      rerender(<App />)
+      await act(async () => {})
+      expect(location.pathname).toBe('/issues')
+    })
+  })
 })
 
 describe('Projects page — cards from the fold', () => {
@@ -636,7 +691,8 @@ describe('Issue page — one issue from the fold', () => {
     vi.mocked(setIssueField).mockResolvedValue({ ok: false, reason: 'relay said no' })
     fireEvent.click(main.getByRole('combobox', { name: 'Status' }))
     await userEvent.click(screen.getByRole('option', { name: 'Cancelled' }))
-    expect(await screen.findByText(/Status → cancelled rejected — relay said no/)).toBeInTheDocument()
+    // Said as the field, not its stored value (EST-7).
+    expect(await screen.findByText(/Status not saved: relay said no/)).toBeInTheDocument()
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(main.getByRole('combobox', { name: 'Status' })).toHaveTextContent('In Progress')
   })

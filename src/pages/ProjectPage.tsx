@@ -9,7 +9,7 @@ import { MAX_LINKS_PER_MESSAGE } from '@/lib/linksNamingCards'
 import type { AttachmentIndex, EditIndex } from '@/api'
 import { signedIn } from '@/auth/estivaId'
 import { useReopenHeld } from '@/auth/heldTyping'
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { DrawnFromCopy, useHeldPick } from './useHeldPick'
 import { useUnfinished } from './creating'
 import { useFormHere } from '@/launcher/forms'
@@ -78,11 +78,19 @@ import { go, href, type ProjectTab, type ProjectView as ProjectViewName } from '
 import { act, actInField, answerOf, deleteAnswer, sayOnceLeft, type Say } from './act'
 import { editedFor, historyFor, withChangesOf } from './history'
 import { useSideColumn } from './sideColumn'
-import { useJournal, useJournalNew } from '@/api/useJournal'
+import { useJournal, useJournalNew, useTodo } from '@/api/useJournal'
 import { ProjectJournal } from '@/components/JournalList'
 import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
-import { JournalEntryColumn } from '@/components/JournalEntryColumn'
+import { JournalEntryColumn, TodoMadeAnIssue, TodoNotPlaced } from '@/components/JournalEntryColumn'
+import { issueAnswerOf, moveOf, ScopeToDecide, todoStanding, type TodoAnswers } from '@/components/ScopeToDecide'
+import { cannotTakeIn, placeOf as scopePlaceOf, useScope, type ScopeLine } from '@/api/useScope'
+import { makeTodoAnIssue, turnBackIntoTodo } from '@/api/journalWrites'
+import { acceptSuggestions } from '@/api/acceptTodos'
+import { createProject } from '@/api/writes'
+import { NewProjectDialog } from '@/components/NewProjectDialog'
+import { keyProblem, suggestKey, takenKeys } from '@/nostr/keys'
+import type { Project } from '@/nostr/files'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
 import { hrefForIssue, rowFor } from './IssuesPage'
 import { MoveProject } from '@/components/MoveProject'
@@ -561,6 +569,7 @@ export async function copyText(text: string, done: string, prompt: string, say: 
  */
 export function ProjectPage({
   state,
+  partial = false,
   directory,
   teams,
   archives,
@@ -572,6 +581,8 @@ export function ProjectPage({
   refresh,
 }: {
   state: WorkspaceState
+  /** `state` is only this project while the whole read runs (APP-4): nothing that judges other projects reads it yet. */
+  partial?: boolean
   directory: DirectoryView
   /** What is archived, and what with — FOL-46. */
   archives: Archives
@@ -726,12 +737,182 @@ export function ProjectPage({
   const journal = useJournal(journalAbouts)
   const isNewEntry = useJournalNew(project?.id, tab === 'journal' && journal.state === 'ready')
   // The open entry is the URL's (Miky, 29 Nov: an entry's link opens it here), so it can be copied, reloaded and linked.
-  const entry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
+  const listedEntry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
+  // A To-do opens beside the Issues tab, where Scope to decide lists it (SCO-5); by its link, beside its project (ATO-4).
+  const listedTodo = journal.state === 'ready' && entryId ? journal.todos?.find((e) => e.d === entryId) : undefined
+  const lookup = useTodo(journal.state === 'ready' && entryId && !listedEntry && !listedTodo ? entryId : undefined, journalAbouts, journal.state === 'ready' ? journal.todos?.map((t) => t.address).join() : undefined)
+  const todo = listedTodo ?? (lookup?.state === 'found' ? lookup.entry : undefined)
+  const entry = listedEntry ?? (journal.state === 'ready' ? todo : undefined)
+  // Scope to decide (SCO-5): the To-dos the Journal's read holds, and the suggestions waiting on them. A person is a key
+  // whose profile does not say bot; one whose profile has not arrived yet counts as one, since an agent never answers
+  // a To-do here and a person's Later should not flicker back into Scope to decide while the names load.
+  // A person is a key whose profile was read and does not say bot; an unknown key answers nothing, as in the agent's reader
+  // (record a-suggestion-is-a-signed-statement…: "only a person answers").
+  const isPerson = useCallback((key: string) => directory.personOf(key).bot === false, [directory])
+  const parentGone = useMemo(() => cannotTakeIn(state.projects), [state.projects])
+  // Whether a suggested project can take a To-do needs the other projects: placed once the whole read has landed.
+  const scope = useScope(journal, { project: project?.addr, isPerson, parentGone, projectsKnown: !partial })
+  const projectTitle = useCallback((address: string) => state.projects.find((p) => p.addr === address)?.title, [state.projects])
+  const foundIn = useCallback(
+    (about: string) => {
+      const issue = state.issues.find((i) => i.id === about)
+      return issue ? { ref: issue.ref ?? issue.id.slice(0, 8), title: issue.title, href: href({ name: 'issue', d: issue.id, slug: issue.title }) } : undefined
+    },
+    [state.issues],
+  )
+  // The project a To-do about another file waits in, where this reader holds it: its own Issues tab, the To-do beside it.
+  const elsewhereProject = (about: string): { project?: { title: string; href: string } } => {
+    const projectAddr = state.issues.find((i) => i.id === about)?.projectAddr
+    const other = state.projects.find((p) => p.id === about) ?? state.projects.find((p) => p.addr === projectAddr)
+    return other && entryId ? { project: { title: other.title, href: href({ name: 'project', d: other.id, slug: other.title, view: 'table', tab: 'issues', entry: entryId }) } } : {}
+  }
+  const scopeLine = scope.state === 'ready' && todo ? [...scope.lists.decide.flatMap((g) => g.lines), ...scope.lists.later, ...scope.lists.not].find((l) => l.todo.d === todo.d) : undefined
+  const todoPlace = todo ? (scopeLine?.place ?? scopePlaceOf(todo, isPerson)) : undefined
   const openEntry = (next: string | undefined) => project && go({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', ...(next ? { entry: next } : {}) })
   // Accept, ✕, a status, a replacement, an entry written by hand (THE-27): each read back by the Journal's next read.
   const journalActions = useJournalActions(say, journal.retry, journal)
+  // A person's answer to a To-do (SCO-6), signed as them and read back by the Journal's next read; none on a deleted
+  // or archived project, where nothing is written. In our workspace only a person answers, and Ship is a person's app.
+  // Make it an issue (SCO-7): a To-do converts in place, signed as you, and the panel then says where it went. A To-do
+  // being converted, or turned back, waits as an answered one does, until the reads that show it have landed.
+  const [converting, setConverting] = useState<ReadonlySet<string>>(new Set())
+  const holdConvert = (address: string, on: boolean) =>
+    setConverting((held) => {
+      const next = new Set(held)
+      if (on) next.add(address)
+      else next.delete(address)
+      return next
+    })
+  // The To-do a New project… was opened for: the project is made, then the To-do becomes its first issue (story 7b).
+  const [newProjectFor, setNewProjectFor] = useState<{ line: ScopeLine; title?: string } | null>(null)
+  // The project made for a To-do here, so the panel says it is new ("…, a new project", story 7b).
+  const [madeProject, setMadeProject] = useState<string>()
+  const unfinishedProject = useUnfinished('Project')
+  const convert = async (line: ScopeLine, target: Project): Promise<boolean> => {
+    holdConvert(line.todo.address, true)
+    try {
+      const made = await makeTodoAnIssue(line.todo, target, state, issueAnswerOf(line, target))
+      if (!made.ok) {
+        say(made.reason, 'error')
+        return false
+      }
+      // The issue lists under its project at once, and Scope to decide drops it: both reads land before the buttons free.
+      await refresh([line.todo.team])
+      journal.retry()
+      return true
+    } finally {
+      holdConvert(line.todo.address, false)
+    }
+  }
+  // The team's projects an issue may go to (the issue page's Project picker, limited to the team: a convert never
+  // changes a file's team): none archived or deleted, and no "No project".
+  const teamProjects = useMemo(
+    () =>
+      project
+        ? state.projects.filter((p) => p.contentFolder === project.contentFolder && !p.deleted && !archives?.ofProject(p.addr)).map((p) => ({ value: p.addr, label: p.title }))
+        : [],
+    [project, state.projects, archives],
+  )
+  // Accept and Accept all (SCO-8): each line where its suggestion says, one signed answer per To-do, in turn; the lines
+  // wait until Ship and the Journal have read them back, once, after the last. A line that fails is said, with how many
+  // landed before it.
+  // One Accept at a time, and what earlier ones made (refs, follow-up projects) counted until Ship reads it back, so a
+  // second Accept pressed before then never numbers the same ref or makes a second project of one name.
+  const acceptQueue = useRef<Promise<void>>(Promise.resolve())
+  const acceptEarlier = useRef<{ refs: string[]; projects: Project[] }>({ refs: [], projects: [] })
+  const latestState = useRef(state)
+  latestState.current = state
+  const accept = (lines: ScopeLine[]) => {
+    for (const line of lines) holdConvert(line.todo.address, true)
+    acceptQueue.current = acceptQueue.current.then(() => acceptNow(lines)).catch(() => undefined)
+  }
+  const acceptNow = async (lines: ScopeLine[]) => {
+    if (!project) return
+    try {
+      const team = project.contentFolder
+      // A team this reader has not read is not guessed: a follow-up project waits for it.
+      const hasState = teams?.find((t) => t.id === team)?.hasState
+      const run = await acceptSuggestions(lines, {
+        team: { folder: team, ...(hasState !== undefined ? { hasState } : {}) },
+        visible: latestState.current,
+        me,
+        answered: (line) => journalActions.wrote(line.todo.address),
+        earlier: acceptEarlier.current,
+      })
+      if (run.made.length) setMadeProject(run.made.at(-1))
+      if (run.failed) {
+        const title = run.failed.line.todo.title || 'Untitled To-do'
+        // A group says how far it got: the reason's own "nothing was changed" is about that To-do and the ones after it.
+        say(lines.length > 1 ? `${run.accepted} of ${lines.length} accepted; “${title}” and the ones after it weren’t. ${run.failed.reason.replace(', so nothing was changed', '')}` : run.failed.reason, 'error')
+      }
+      if (run.accepted || run.made.length) {
+        await refresh([...new Set([team, ...lines.map((l) => l.todo.team)])])
+        journal.retry()
+      }
+    } finally {
+      for (const line of lines) holdConvert(line.todo.address, false)
+    }
+  }
+  const todoAnswers: TodoAnswers | undefined =
+    project && !project.deleted && !archives?.ofProject(project.addr)
+      ? {
+          answer: (line, move) => {
+            const { status, answers } = moveOf(line, move)
+            void journalActions.setStatus(line.todo, status, undefined, answers)
+          },
+          accept: (lines) => void accept(lines),
+          busy: (address) => journalActions.answering.has(address) || converting.has(address),
+          issue: {
+            here: { addr: project.addr, title: project.title },
+            projects: teamProjects,
+            make: (line, addr) => {
+              const target = state.projects.find((p) => p.addr === addr)
+              if (target) void convert(line, target)
+            },
+            makeInNew: (line, title) => setNewProjectFor({ line, ...(title ? { title } : {}) }),
+          },
+        }
+      : undefined
+  // A To-do made an issue since (SCO-7, story 7): where it went, with Undo, which turns it back with the status it had.
+  const madeAnIssue =
+    lookup?.state === 'converted'
+      ? {
+          title: lookup.title,
+          ...(lookup.ref ? { ref: lookup.ref } : {}),
+          ...(lookup.project ? { project: projectTitle(lookup.project) ?? 'a project you can’t see' } : {}),
+          ...(lookup.project && lookup.project === madeProject ? { newProject: true } : {}),
+          issueHref: href({ name: 'issue', d: lookup.d, slug: lookup.title }),
+          ...(lookup.by && lookup.at ? { by: lookup.by === me ? 'you' : directory.nameOf(lookup.by), at: lookup.at } : {}),
+        }
+      : undefined
+  const undoConvert =
+    lookup?.state === 'converted' && todoAnswers
+      ? async () => {
+          holdConvert(lookup.issue, true)
+          try {
+            const back = await turnBackIntoTodo({ d: lookup.d, team: lookup.team, issue: lookup.issue })
+            if (!back.ok) return say(back.reason, 'error')
+            await refresh([lookup.team])
+            journal.retry()
+          } finally {
+            holdConvert(lookup.issue, false)
+          }
+        }
+      : undefined
+  // Where the opened To-do stands, with its answers: a person's Done reads Done, with Undo (story 5).
+  const todoShown =
+    todo && todoPlace
+      ? todoStanding(scopeLine ?? { todo, place: todoPlace }, {
+          project: project?.addr ?? '',
+          projectTitle,
+          foundIn,
+          nameOf: directory.nameOf,
+          pending: scope.state !== 'ready',
+          ...(todoAnswers ? { answers: todoAnswers } : {}),
+        })
+      : undefined
   // An entry opened beside the Journal takes the comments' place: while it is open they are not on screen, so not seen.
-  const commentsShown = side.comments.shown && !(entry && tab === 'journal')
+  const commentsShown = side.comments.shown && !(entry && tab === 'journal') && !(entryId && tab === 'issues' && (todo || lookup?.state === 'elsewhere' || lookup?.state === 'unreadable' || lookup?.state === 'converted'))
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
   // Only while the column is shown, where the feed is drawn: hidden, nothing is read (66b31c4b, Miky 2026-10-06).
@@ -951,13 +1132,51 @@ export function ProjectPage({
           />
         }
         journalNew={tab !== 'journal' && journal.state === 'ready' && journal.entries.some(isNewEntry)}
+        scope={
+          <ScopeToDecide
+            read={scope}
+            {...(entryId ? { openId: entryId } : {})}
+            hrefOf={(d) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues', entry: d })}
+            foundIn={foundIn}
+            projectTitle={projectTitle}
+            {...(todoAnswers ? { answers: todoAnswers } : {})}
+          />
+        }
         entryColumn={
-          entry && tab === 'journal' ? (
+          tab === 'issues' && entryId ? (
+            todo ? (
+              // A To-do opened beside Scope to decide (SCO-5): where it stands in place of a status, with its answers (SCO-6).
+              <JournalEntryColumn
+                entry={todo}
+                state={state}
+                directory={directory}
+                say={say}
+                refresh={refresh}
+                onClose={() => go({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues' })}
+                {...(todoShown ? { todo: todoShown } : {})}
+              />
+            ) : madeAnIssue && lookup?.state === 'converted' ? (
+              <TodoMadeAnIssue
+                made={madeAnIssue}
+                busy={converting.has(lookup.issue)}
+                onClose={() => go({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues' })}
+                {...(undoConvert ? { onUndo: () => void undoConvert() } : {})}
+              />
+            ) : lookup?.state === 'elsewhere' || lookup?.state === 'unreadable' ? (
+              <TodoNotPlaced
+                nameOf={directory.nameOf}
+                onClose={() => go({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues' })}
+                {...(lookup.state === 'elsewhere' ? { elsewhere: { ...lookup, ...elsewhereProject(lookup.about) } } : {})}
+              />
+            ) : undefined
+          ) : entry && tab === 'journal' ? (
             <JournalEntryColumn
               entry={entry}
               entries={journal.state === 'ready' ? journal.entries : []}
               hrefOf={(other) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', entry: other.d })}
-              {...(deleted || archive ? {} : { actions: journalActions })}
+              {...(deleted || archive || entry.word === 'todo' ? {} : { actions: journalActions })}
+              // A To-do reached on the Journal tab reads as it does beside Scope to decide: its notice, never a status word.
+              {...(entry.word === 'todo' && todoShown ? { todo: todoShown } : {})}
               state={state}
               directory={directory}
               say={say}
@@ -1109,6 +1328,34 @@ export function ProjectPage({
             if (!unfinished.landed(result, say)) return false
             await refresh([result.folder ?? project.contentFolder])
             say('Issue created')
+            return true
+          }}
+        />
+      )}
+
+      {newProjectFor && (
+        // New project… from a To-do (SCO-7, story 7b): Ship's own dialog, in this project's team only (a convert never
+        // changes a file's team); made, it is Planned, and the To-do becomes its first issue.
+        <NewProjectDialog
+          teams={teams?.filter((t) => t.id === project.contentFolder).map((t) => ({ id: t.id, name: t.name ?? 'Untitled team', hasState: t.hasState }))}
+          {...(project.contentFolder ? { team: project.contentFolder } : {})}
+          {...(newProjectFor.title ? { title: newProjectFor.title } : {})}
+          suggestKey={(title) => suggestKey(title, takenKeys(state.projects, state.issues))}
+          keyProblem={(key) => keyProblem(key, state.projects, state.issues)}
+          onClose={() => {
+            unfinishedProject.forget()
+            setNewProjectFor(null)
+          }}
+          onCreate={async (draft) => {
+            const result = await createProject(draft, unfinishedProject.held())
+            if (!unfinishedProject.landed(result, say)) return false
+            const { line } = newProjectFor
+            setNewProjectFor(null)
+            // The new project as numbering needs it: its address, its team and the key just written with it.
+            const made = { addr: result.addr, id: result.addr.split(':')[2] ?? '', title: draft.title, key: draft.key, contentFolder: draft.team.folder, fields: {} } as unknown as Project
+            setMadeProject(result.addr)
+            // The panel then says where it went, "…, a new project": no second message for the same thing.
+            await convert(line, made)
             return true
           }}
         />
