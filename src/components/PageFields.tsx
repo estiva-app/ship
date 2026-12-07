@@ -1,4 +1,5 @@
 import { FieldLine, LinkPickers, LinkedIcon, ProgressRing, type PickerOption } from '@estiva-app/ui'
+import { IconFlag3 } from '@tabler/icons-react'
 import { Select, type SelectOption } from '@/components/ui/Select'
 
 /**
@@ -48,6 +49,12 @@ export interface IssueFieldsProps {
   lockedReason?: string
   /** A pick made on the page drawn from the copy that was not sent (SPD-5), said under the row. */
   note?: string
+  /**
+   * The milestone it is in (ISSU-5), after its project, picked from the project's milestones, "No milestone" last;
+   * `''` for none. Absent while it has no project or its project has no milestones: no picker.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-milestone-is-a-property-of-its-project-and-an-issue-names-the-one-it-is-in.md
+   */
+  milestone?: { value: string; options: SelectOption[]; onChange: (value: string) => void }
 }
 
 /** A pick that was not sent, under the fields' row, on a line of its own (SPD-5; Peek's held card says it the same way). */
@@ -60,8 +67,8 @@ function NotSent({ note }: { note?: string }) {
   )
 }
 
-/** An issue's status, assignee and project, as one row under its summary. */
-export function IssueFields({ status, statuses, onStatusChange, assignee, people, onAssigneeChange, project, projects, onProjectChange, archived = false, readOnlyReason, lockedReason, note }: IssueFieldsProps) {
+/** An issue's status, assignee, project and milestone, as one row under its summary. */
+export function IssueFields({ status, statuses, onStatusChange, assignee, people, onAssigneeChange, project, projects, onProjectChange, archived = false, readOnlyReason, lockedReason, note, milestone }: IssueFieldsProps) {
   const fieldsShut = readOnlyReason ?? lockedReason
   return (
     <div className="flex min-h-6 flex-wrap items-center gap-2" data-page-fields>
@@ -83,6 +90,18 @@ export function IssueFields({ status, statuses, onStatusChange, assignee, people
         // A project's own icon before its name; "No project" names none, so it has none.
         options={projects.map((option) => (option.value ? { ...option, leading: <LinkedIcon kind="project" size={14} /> } : option))}
       />
+      {milestone && (
+        <Select
+          size="small"
+          fill="wash"
+          className="w-auto"
+          value={milestone.value}
+          onChange={milestone.onChange}
+          ariaLabel="Milestone"
+          disabledReason={fieldsShut}
+          options={milestone.options.map((option) => ({ ...option, leading: <IconFlag3 size={14} stroke={1.5} /> }))}
+        />
+      )}
       <NotSent note={note} />
     </div>
   )

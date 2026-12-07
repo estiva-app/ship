@@ -27,7 +27,7 @@ import {
   type CommentRef,
 } from './events'
 import { findNaddrs, naddrToAddr, buildReaction, buildResolution, buildEdit, buildDeletion as buildEventDeletion, imetaTag, needsRelayKey, RELAY_KEY_FILTER, type Authored } from '@estiva-app/protocol'
-import { DELETED_FIELD, FORM_FIELD, ISSUE_MILESTONE_FIELD, createFile, finishCreating, listFiles, listsField, openFile, writeChange, writeMilestoneChange, TEXT_FIELD, type CreateFileArgs, type CreateFileResult, type FileFields, type WriteChangeResult } from '@estiva-app/interop'
+import { DELETED_FIELD, FORM_FIELD, ISSUE_MILESTONE_FIELD, createFile, finishCreating, listFiles, listsField, openFile, writeChange, writeChanges, writeMilestoneChange, TEXT_FIELD, type CreateFileArgs, type CreateFileResult, type FieldWrite, type FileFields, type WriteChangeResult } from '@estiva-app/interop'
 import { createLoadQuery, withTimes, type TimesFn, planArchiveFolder, planCreateFolder, planDeleteFolder, planListInTopic, planMoveFromFolders, planPlaceFile, planRemoveFromTopic, planRenameFolder, readMentionedIn, readMoveRefusal, type ListHolder, type FolderRef, type MovableFile, type MoveRefusal } from '@estiva-app/interop'
 import { readState, type FolderState } from './read'
 import { type Issue } from './files'
@@ -1458,6 +1458,34 @@ export class Store {
       },
       query: this.read,
       current: this.currentOf(args.target),
+    })
+  }
+
+  /**
+   * Several fields of a project or an issue as one change (SPEC §6.2), landed
+   * or refused whole: an issue moved into another project with its milestone
+   * emptied (ISSU-5). Each field follows its change as this page read it; a
+   * `conflict:` reads them again and sets again each one someone changed since.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/one-change-may-set-several-fields-taken-whole-or-refused-whole.md
+   */
+  writeFields(args: { folder: string; target: string; fields: readonly FieldWrite[]; note?: string }): Promise<WriteChangeResult> {
+    return writeChanges({
+      fields: args.fields,
+      build: (input) =>
+        buildChange(this.signer.pubkey, input.createdAtMs, { folder: args.folder, target: args.target, field: input.field, value: input.value, note: args.note, prev: input.prev }),
+      sign: (event) => this.signer.sign(event),
+      publish: async (event) => {
+        const result = await this.relay.publish(event)
+        return { ok: result.ok, reason: result.reason, eventId: event.id }
+      },
+      query: this.read,
+      // A field never changed follows the file's first form (§6.15), as its `prev` did: an issue filed in its project
+      // has no `project` change, and a conflict on its milestone must still be answered.
+      current: async (field) => {
+        const [kind, pubkey, ...d] = args.target.split(':')
+        const file = await openFile(this.read, { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }, { text: field === TEXT_FIELD })
+        return file ? (file.fields[field]?.event ?? file.forms[0] ?? file.root) : undefined
+      },
     })
   }
 

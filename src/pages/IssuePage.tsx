@@ -1,4 +1,5 @@
 import { IconLinkOff } from '@tabler/icons-react'
+import { ISSUE_MILESTONE_FIELD } from '@estiva-app/interop'
 import { newestDrawn, useMarkRead, useShownThreads } from '@/lib/useMarkRead'
 import { useNewSince } from '@/lib/useNewSince'
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
@@ -8,7 +9,7 @@ import type { DocumentAsks } from '@estiva-app/ui/editor'
 import { PageSkeleton } from '@/components/PageSkeleton'
 import { day } from '@/lib/time'
 import { ARCHIVE_WORDS, archivedLine, archivedNoticeOf, lockedReason, ownArchive, type Archives } from '@/lib/archive'
-import { ISSUE_STATUSES, lookupStatus, unlistedFirst, addMentioned, archiveIssue, commentsOn, commentsOnForms, deleteIssue, deleteMessage, editMessage, noteFileText, reply, setIssueDeleted, setIssueField, startConversation, type DirectoryView, type FolderState, type WorkspaceState, threadContext, useMergedReadState, useFeedJudges, unreadByThread } from '@/api'
+import { ISSUE_STATUSES, lookupStatus, unlistedFirst, addMentioned, archiveIssue, commentsOn, commentsOnForms, deleteIssue, deleteMessage, editMessage, noteFileText, reply, setIssueDeleted, setIssueField, moveIssue, startConversation, type DirectoryView, type FolderState, type WorkspaceState, threadContext, useMergedReadState, useFeedJudges, unreadByThread } from '@/api'
 import { me, useMentionsElsewhere } from '@/api'
 import { MEMBER_FIELD_PREFIX, fileReadMarkers, memberOfField } from '@estiva-app/conversation'
 import { useRelated, withoutTopics } from '@/api/useRelated'
@@ -63,11 +64,23 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   }, [nowElse])
   const issue = loaded ?? byLink.issue
   const project = issue?.projectAddr ? state.projects.find((candidate) => candidate.addr === issue.projectAddr) : undefined
-  // A status, assignee or project picked while the page is drawn from the copy waits for the relay's read (SPD-5).
+  /*
+    The milestone it is in (ISSU-5): one its project still lists, else none (record: a reader counts an issue's
+    milestone only if its current project has it). Its project's milestones in the plan's order, "No milestone" last.
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-milestone-is-a-property-of-its-project-and-an-issue-names-the-one-it-is-in.md
+  */
+  const milestones = project?.milestones ?? []
+  const named = issue?.fields[ISSUE_MILESTONE_FIELD]?.value
+  const milestone = named && milestones.some((m) => m.id === named) ? named : ''
+  const milestoneName = (id: string) => {
+    const one = milestones.find((m) => m.id === id)
+    return one ? `${one.number}. ${one.name}` : 'No milestone'
+  }
+  // A status, assignee, project or milestone picked while the page is drawn from the copy waits for the relay's read (SPD-5).
   const fromCopy = useContext(DrawnFromCopy)
   const picks = useHeldPick(
     fromCopy,
-    (field) => (field === 'status' ? issue?.status : field === 'assignee' ? issue?.assignee : issue?.projectAddr) ?? '',
+    (field) => (field === 'status' ? issue?.status : field === 'assignee' ? issue?.assignee : field === 'milestone' ? milestone : issue?.projectAddr) ?? '',
     (field, value) =>
       field === 'status'
         ? lookupStatus(ISSUE_STATUSES, value).label
@@ -75,15 +88,29 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
           ? value
             ? directory.nameOf(value)
             : 'Unassigned'
-          : (state.projects.find((p) => p.addr === value)?.title ?? 'No project'),
+          : field === 'milestone'
+            ? milestoneName(value)
+            : (state.projects.find((p) => p.addr === value)?.title ?? 'No project'),
     (field, value) => {
       if (!issue) return
       const note =
-        field === 'status' ? `Status → ${value}` : field === 'assignee' ? (value ? 'Assign' : 'Unassign') : `Move to ${state.projects.find((p) => p.addr === value)?.title ?? 'No project'}`
+        field === 'status'
+          ? `Status → ${value}`
+          : field === 'assignee'
+            ? value
+              ? 'Assign'
+              : 'Unassign'
+            : field === 'milestone'
+              ? value
+                ? `Into milestone ${milestoneName(value)}`
+                : 'Out of its milestone'
+              : `Move to ${state.projects.find((p) => p.addr === value)?.title ?? 'No project'}`
       // A failure names the field in the person's words, not the stored value (EST-7).
       const notSaved = (reason: string) =>
-        `${field === 'status' ? 'Status' : field === 'assignee' ? 'Assignee' : 'Project'} not saved: ${reason}`
-      void act(note, () => setIssueField(issue, field as 'status' | 'assignee' | 'project', value, note, undefined), say, () => refresh([issue.folder]), notSaved)
+        `${field === 'status' ? 'Status' : field === 'assignee' ? 'Assignee' : field === 'milestone' ? 'Milestone' : 'Project'} not saved: ${reason}`
+      // A move empties its milestone in the same change (moveIssue).
+      const write = field === 'project' ? () => moveIssue(issue, value, note) : () => setIssueField(issue, field as 'status' | 'assignee' | 'milestone', value, note, undefined)
+      void act(note, write, say, () => refresh([issue.folder]), notSaved)
     },
     () => {
       if (!issue) return undefined
@@ -466,6 +493,15 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
           project: picks.valueOf('project', issue.projectAddr ?? ''),
           projects,
           onProjectChange: (value) => picks.pick('project', value, issue.projectAddr ?? ''),
+          ...(milestones.length
+            ? {
+                milestone: {
+                  value: picks.valueOf('milestone', milestone),
+                  options: [...milestones.map((m) => ({ value: m.id, label: `${m.number}. ${m.name}` })), { value: '', label: 'No milestone' }],
+                  onChange: (value: string) => picks.pick('milestone', value, milestone),
+                },
+              }
+            : {}),
           note: picks.note,
           archived: !!own,
         }}

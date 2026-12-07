@@ -79,6 +79,8 @@ export function historyFor(addr: string, state: FolderState, directory: Director
       const why = said && said !== PLACEHOLDER_NOTE && !ECHO.test(said) ? said : undefined
       const note = why && !noted.has(change.id) ? why : undefined
       if (why) noted.add(change.id)
+      // A move into another project empties its milestone in the same change (ISSU-5): the move's line says it all.
+      if (change.field === 'milestone' && !change.value && own.some((other) => other.id === change.id && other.field === 'project')) return []
       // A project's milestones (ISSU-4): one line per change, not one per field it sets, or none.
       const text = MILESTONE_FIELD.test(change.field) ? milestones(change, previous) : changeInWords(change.field, change.value, previous, state, directory, change.author, statuses)
       if (text === undefined) return []
@@ -193,6 +195,16 @@ function changeInWords(field: string, value: string, previous: string | undefine
       if (!value) return 'removed it from its project'
       const project = state.projects.find((candidate) => candidate.addr === value)
       return project ? `moved it to ${project.title}` : "moved it to a project you can't see"
+    }
+    // The milestone an issue is in (ISSU-5), by its name as the plan numbers it now; never its id.
+    case 'milestone': {
+      const named = (id: string | undefined) => state.projects.flatMap((project) => project.milestones ?? []).find((candidate) => candidate.id === id)
+      if (!value) {
+        const left = named(previous)
+        return left ? `took it out of milestone ${left.number}. ${left.name}` : 'took it out of its milestone'
+      }
+      const milestone = named(value)
+      return milestone ? `moved it to milestone ${milestone.number}. ${milestone.name}` : 'moved it to a milestone since removed'
     }
     case 'archived':
       return value ? 'archived it' : 'restored it'

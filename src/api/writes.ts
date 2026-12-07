@@ -752,8 +752,38 @@ export async function readIssueByLink(d: string): Promise<{ issue?: Issue; now?:
  * it follows the change it was edited from, as a project's does: two fields
  * both land, the later of one field stands, and a text merges or asks.
  */
-export async function setIssueField(issue: Issue, field: 'title' | 'description' | 'summary' | 'status' | 'assignee' | 'project' | 'ref', value: string, note: string, contentFormat?: string, from?: FileText): Promise<FieldWriteResult> {
+export async function setIssueField(issue: Issue, field: 'title' | 'description' | 'summary' | 'status' | 'assignee' | 'project' | 'ref' | typeof ISSUE_MILESTONE_FIELD, value: string, note: string, contentFormat?: string, from?: FileText): Promise<FieldWriteResult> {
   return writeInOrder(asOrdered(issue), field, value, note, field === 'description' ? contentFormat : undefined, from)
+}
+
+/**
+ * An issue moved into another project, or out of every one (ISSU-5): an issue
+ * in a milestone has it emptied in the same change, so the old project's
+ * milestone never comes back, as `ship edit-issue --project` writes it. One in
+ * none is the one `project` change it always was.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-milestone-is-a-property-of-its-project-and-an-issue-names-the-one-it-is-in.md
+ */
+export async function moveIssue(issue: Issue, project: string, note: string): Promise<FieldWriteResult> {
+  const milestone = issue.fields[ISSUE_MILESTONE_FIELD]
+  if (!milestone?.value || project === (issue.projectAddr ?? '')) return setIssueField(issue, 'project', project, note)
+  const clock = await clockProblem()
+  if (clock) return refused(clock)
+  const prev = issue.fields.project?.id ?? issue.rootId
+  if (!prev) return refused('reload the page and try again')
+  try {
+    const result = await store.writeFields({
+      folder: issue.folder,
+      target: issue.addr,
+      note,
+      fields: [
+        { field: 'project', value: project, prev },
+        { field: ISSUE_MILESTONE_FIELD, value: '', prev: milestone.id },
+      ],
+    })
+    return result.ok ? { ok: true } : refused('refused' in result ? result.refused : 'someone changed it at the same time. Try again')
+  } catch (error) {
+    return refused(failureReason(error))
+  }
 }
 
 /**
