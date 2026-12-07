@@ -8,7 +8,7 @@ import { knownLinkValue, links, useAskLinks } from '@/api/linkCards'
 import { MAX_LINKS_PER_MESSAGE } from '@/lib/linksNamingCards'
 import type { AttachmentIndex, EditIndex } from '@/api'
 import { signedIn } from '@/auth/estivaId'
-import { useReopenHeld } from '@/auth/heldTyping'
+import { useHeldChoice, useReopenHeld } from '@/auth/heldTyping'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { DrawnFromCopy, useHeldPick } from './useHeldPick'
 import { useUnfinished } from './creating'
@@ -623,14 +623,19 @@ export function ProjectPage({
     },
   )
   const [dialog, setDialog] = useState<'issue' | 'delete' | 'move' | 'archive' | null>(null)
-  // Which milestone "+" files the next new issue into (ISSU-3); '' for none, as Add issue does.
-  const [newIn, setNewIn] = useState('')
+  // Which milestone "+" files the next new issue into (ISSU-3); '' for none, as Add issue does. Held through an
+  // ending beside the form's words, so the form put back after the passkey tap still files there.
+  const newIn = useHeldChoice(project && `new-issue-in:${project.addr}`, dialog === 'issue')
+  const setNewInRef = newIn.set
   const unfinished = useUnfinished('Issue')
   const newIssueHold = project && `new-issue:${project.addr}`
-  useReopenHeld(newIssueHold, () => setDialog('issue'))
+  useReopenHeld(newIssueHold, () => {
+    newIn.restore()
+    setDialog('issue')
+  })
   // ⌘K's Add issue here (KIN-6): this project's own Add issue, while it takes one (not archived, not deleted).
   const takesIssues = !!project && !project.deleted && !archives.ofProject(project.addr)
-  useFormHere('issue', useMemo(() => (takesIssues ? () => (setNewIn(''), setDialog('issue')) : undefined), [takesIssues]))
+  useFormHere('issue', useMemo(() => (takesIssues ? () => (setNewInRef(''), setDialog('issue')) : undefined), [takesIssues]))
   const record = recordChannel(project?.contentFolder, teams)
   /*
     The conversations this page draws, read for it (APP-5): its own Folders,
@@ -1120,7 +1125,7 @@ export function ProjectPage({
           descriptionBy: project.fields.description && project.fields.description.by !== me ? (directory.profileOf(project.fields.description.by)?.name ?? null) : null,
         }}
         // Nothing new under an archived project, its team's archive included, until it is unarchived (Decided 2026-10-23).
-        {...(archive ? {} : { onAddIssue: () => (setNewIn(''), setDialog('issue')) })}
+        {...(archive ? {} : { onAddIssue: () => (newIn.set(''), setDialog('issue')) })}
         tab={tab}
         onTab={(next) => go({ name: 'project', d: project.id, slug: project.title, view, tab: next })}
         comments={side.comments}
@@ -1204,7 +1209,7 @@ export function ProjectPage({
         onView={(next) => go({ name: 'project', d: project.id, slug: project.title, view: next, tab })}
         issues={issues}
         {...(plan ? { plan } : {})}
-        {...(archive ? {} : { onAddIssueIn: (milestone: string) => (setNewIn(milestone), setDialog('issue')) })}
+        {...(archive ? {} : { onAddIssueIn: (milestone: string) => (newIn.set(milestone), setDialog('issue')) })}
         issueStatuses={ISSUE_STATUSES}
         hrefFor={hrefForIssue}
         related={shownRelated}
@@ -1337,11 +1342,11 @@ export function ProjectPage({
           holdKey={newIssueHold}
           onClose={() => {
             unfinished.forget()
-            setNewIn('')
+            newIn.set('')
             setDialog(null)
           }}
           onCreate={async (draft) => {
-            const result = await createIssue(project, state, draft, unfinished.held(), newIn || undefined)
+            const result = await createIssue(project, state, draft, unfinished.held(), newIn.value || undefined)
             if (!unfinished.landed(result, say)) return false
             await refresh([result.folder ?? project.contentFolder])
             say('Issue created')

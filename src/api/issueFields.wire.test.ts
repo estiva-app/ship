@@ -292,7 +292,7 @@ describe('a new issue', () => {
     expect(result.ok).toBe(true)
     const [record, text, milestone] = sent
     expect([text!.kind, tagOf(text!, 'field')]).toEqual([1851, 'description'])
-    expect([milestone!.kind, tagOf(milestone!, 'a'), tagOf(milestone!, 'field'), tagOf(milestone!, 'value'), tagOf(milestone!, 'prev'), tagOf(milestone!, 'h')]).toEqual([1851, addrOf(record!), 'milestone', 'm1aaaaaaaaaa', record!.id, FOLDER])
+    expect(milestone && [milestone.kind, tagOf(milestone, 'a'), tagOf(milestone, 'field'), tagOf(milestone, 'value'), tagOf(milestone, 'prev'), tagOf(milestone, 'h')]).toEqual([1851, addrOf(record!), 'milestone', 'm1aaaaaaaaaa', record!.id, FOLDER])
     expect(readState(held).issues[0]!.fields.milestone?.value).toBe('m1aaaaaaaaaa')
   })
 

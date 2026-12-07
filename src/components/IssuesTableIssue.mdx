@@ -1,0 +1,29 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Issues/IssuesTableIssue" />
+
+# IssuesTableIssue
+
+One issue's row in the issue table: ref, Title, Status, Assignee, Opened by, Updated.
+
+**Seen in** *Pages*: a project's Issues tab, in the flat table (`IssuesTable`)
+and under each milestone of the plan (`IssuesPlan`, ISSU-3).
+
+## When
+
+- **An issue inside `IssuesTableFrame`**, in a body the caller draws.
+
+## When not
+
+- **An issue in a list rather than the table**: `IssueRow`.
+
+## How
+
+```tsx
+<IssuesTableIssue issue={issue} statuses={statuses} hrefFor={hrefFor} />
+```
+
+## What it owns
+
+- The row's cells, a dash for an issue not numbered yet, and the title as the
+  link to the issue.

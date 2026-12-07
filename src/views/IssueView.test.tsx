@@ -15,7 +15,7 @@ import { leave, press, rewrite, stubLayout, typeAtEnd } from '@/test/inlineText'
 import { actInField } from '@/pages/act'
 import { IssueView, type IssueViewProps } from './IssueView'
 import { ProjectView, type ProjectViewProps } from './ProjectView'
-import { planOf } from '@estiva-app/interop'
+import type { PlanGroup } from '@estiva-app/interop'
 
 const view = (extra: Partial<IssueViewProps> = {}) => (
   <IssueView
@@ -431,18 +431,16 @@ describe('the page without its details column (ONE-6, step 4b)', () => {
 describe("ProjectView, the Issues tab as the project's plan (ISSU-3)", () => {
   const row = (n: number, status: string) => ({ addr: `30851:a:${n}`, id: `${n}`, ref: `REL-${n}`, title: `Issue ${n}`, status, openedBy: {}, at: 1 })
   const milestones = ['Shared package', 'Ship reads it', 'Nothing yet'].map((name, i) => ({ id: `m${i + 1}`, number: i + 1, name, listed: true, prev: { listed: '', name: '', note: '', order: '' }, prevAt: 0 }))
-  // The rows with where each sits, grouped by the rule the page uses: interop's planOf.
-  const placed: [ReturnType<typeof row>, string | undefined, number][] = [
-    [row(1, 'done'), 'm1', 1],
-    [row(4, 'done'), 'm2', 2],
-    [row(3, 'todo'), 'm2', 4],
-    [row(2, 'in_progress'), 'm2', 3],
-    [row(5, 'todo'), undefined, 0],
+  // The plan as interop's planOf groups it (its own tests hold the rule): 1 finished, 2 being built with its open
+  // issues first, 3 empty, then No milestone.
+  const [one, two, three, four, five] = [row(1, 'done'), row(2, 'in_progress'), row(3, 'todo'), row(4, 'done'), row(5, 'todo')]
+  const placed: [ReturnType<typeof row>][] = [[one!], [four!], [three!], [two!], [five!]]
+  const plan: PlanGroup<ReturnType<typeof row>>[] = [
+    { milestone: milestones[0], issues: [one!], closed: 1, state: 'finished' },
+    { milestone: milestones[1], issues: [two!, three!, four!], closed: 1, state: 'building' },
+    { milestone: milestones[2], issues: [], closed: 0 },
+    { issues: [five!], closed: 0 },
   ]
-  const plan = planOf(milestones, placed.map(([r]) => r), (r) => {
-    const [, milestone, since] = placed.find(([one]) => one === r)!
-    return { milestone, since, closed: r.status === 'done' }
-  })!
   const open = { header: { title: 'Relay Migration', description: '', descriptionFormat: 'marker' as const, archived: false, onRename: vi.fn(), onDescribe: vi.fn() } }
   const bars = () => [...document.querySelectorAll('tbody[data-milestone] tr:first-child')].map((tr) => tr.textContent)
   const titles = () => [...document.querySelectorAll('tbody[data-milestone] a')].map((a) => a.textContent)
