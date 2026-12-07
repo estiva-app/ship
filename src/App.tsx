@@ -1,23 +1,40 @@
 import { IconLink } from '@tabler/icons-react'
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useKeptLauncher } from '@estiva-app/launcher'
 import { captureOpenFile } from '@/launcher/openFile'
 
-// The box's code stays out of the cold open, but is fetched as soon as the app is idle, and once it is here the box is
-// drawn directly. Drawn through `lazy` on the first ⌘K, it suspended, and React shows suspended content no sooner than
-// ~300 ms after its fallback even when the code is already loaded: what was typed in that time went nowhere (Peek and
-// Leaf, which load the box with the app, keep every key).
-let LoadedShipLauncher: typeof import('@/launcher/ShipLauncher').ShipLauncher | null = null
+// The box's code stays out of the cold open, but is fetched as soon as the app is idle, and the box is drawn the moment
+// its code is here. Not through `lazy`: a lazy box suspended on the first ⌘K, and React shows suspended content no
+// sooner than ~300 ms after its fallback even when the code is already loaded, so what was typed in that time went
+// nowhere (Peek and Leaf, which load the box with the app, keep every key).
+type ShipLauncherPart = typeof import('@/launcher/ShipLauncher').ShipLauncher
+let loadedShipLauncher: ShipLauncherPart | null = null
+let loadingShipLauncher: Promise<ShipLauncherPart> | null = null
 const loadShipLauncher = () =>
-  import('@/launcher/ShipLauncher').then((m) => {
-    LoadedShipLauncher = m.ShipLauncher
-    return { default: m.ShipLauncher }
-  })
-const LazyShipLauncher = lazy(loadShipLauncher)
-/** Fetches the box's code once the app is idle after it draws; a failed fetch is left to `lazy` to retry at ⌘K. */
+  (loadingShipLauncher ??= import('@/launcher/ShipLauncher').then(
+    (m) => (loadedShipLauncher = m.ShipLauncher),
+    (error: unknown) => {
+      loadingShipLauncher = null // the next ⌘K asks again
+      throw error
+    },
+  ))
+/** Ship's ⌘K box, drawn as soon as its code is here (at once, once the app has been idle). */
+function ShipLauncherWhenLoaded(props: Parameters<ShipLauncherPart>[0]) {
+  const [Launcher, setLauncher] = useState<ShipLauncherPart | null>(() => loadedShipLauncher)
+  useEffect(() => {
+    if (Launcher) return
+    let live = true
+    loadShipLauncher().then((part) => live && setLauncher(() => part), () => {})
+    return () => {
+      live = false
+    }
+  }, [Launcher])
+  return Launcher ? <Launcher {...props} /> : null
+}
+/** Fetches the box's code once the app is idle after it draws. */
 function usePreloadedLauncher() {
   useEffect(() => {
-    if (LoadedShipLauncher) return
+    if (loadedShipLauncher) return
     const load = () => void loadShipLauncher().catch(() => {})
     if ('requestIdleCallback' in window) {
       const id = window.requestIdleCallback(load, { timeout: 3000 })
@@ -194,14 +211,9 @@ function Shell() {
     [mentionable, personOf],
   )
   usePreloadedLauncher()
-  const kept = useKeptLauncher(captureOpenFile, (box) => {
-    const ShipLauncher = LoadedShipLauncher ?? LazyShipLauncher
-    return (
-      <Suspense fallback={null}>
-        <ShipLauncher {...box} people={launcherPeople} say={(text) => say(text, 'error', null)} />
-      </Suspense>
-    )
-  })
+  const kept = useKeptLauncher(captureOpenFile, (box) => (
+    <ShipLauncherWhenLoaded {...box} people={launcherPeople} say={(text) => say(text, 'error', null)} />
+  ))
 
   const copyKey = useCallback(async () => {
     try {
