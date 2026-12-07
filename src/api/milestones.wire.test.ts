@@ -18,6 +18,9 @@ const sent: SignedEvent[] = []
 let count = 0
 /** While above 0, the relay refuses the next publishes as a conflict, as it does when someone changed the field first. */
 let conflicts = 0
+/** Someone else's change that lands on the relay just before it refuses the next publish. */
+let landsFirst: SignedEvent | undefined
+const refused: SignedEvent[] = []
 
 const dOf = (event: SignedEvent) => event.tags.find((t) => t[0] === 'd')?.[1]
 const tagOf = (event: SignedEvent, name: string) => event.tags.find((t) => t[0] === name)?.[1]
@@ -41,6 +44,9 @@ vi.mock('./store', async () => {
     publish: async (event: SignedEvent) => {
       if (conflicts > 0) {
         conflicts--
+        refused.push(event)
+        if (landsFirst) held.push(landsFirst)
+        landsFirst = undefined
         return { ok: false, reason: `conflict: ${fieldsSetBy(event)[0]!.field} follows ${'c'.repeat(64)}` }
       }
       sent.push(event)
@@ -63,7 +69,9 @@ const milestones = async () => milestonesOf((await openFile(async (f) => answer(
 beforeEach(() => {
   held = [record]
   sent.length = 0
+  refused.length = 0
   conflicts = 0
+  landsFirst = undefined
 })
 
 describe("a project's milestones, from its Milestones section", () => {
@@ -93,21 +101,29 @@ describe("a project's milestones, from its Milestones section", () => {
 
   it('moves one to its new place, first or after another, and the plan reads that order', async () => {
     for (const name of ['One', 'Two', 'Three']) await milestoneWrites.add(project, name, '')
-    const [one, two, three] = await milestones()
+    const [, two, three] = await milestones()
     await milestoneWrites.move(project, three!.id, null)
     expect((await milestones()).map((m) => m.name)).toEqual(['Three', 'One', 'Two'])
     await milestoneWrites.move(project, three!.id, two!.id)
     expect((await milestones()).map((m) => m.name)).toEqual(['One', 'Two', 'Three'])
     expect(Object.keys(sets(sent.at(-1)!)).every((f) => f.startsWith('milestone-order:'))).toBe(true)
-    expect(one).toBeDefined()
   })
 
   it('plans a move again on the project as it is after a conflict, never sending the same places twice', async () => {
-    for (const name of ['One', 'Two']) await milestoneWrites.add(project, name, '')
-    const [, two] = await milestones()
+    for (const name of ['One', 'Two', 'Three']) await milestoneWrites.add(project, name, '')
+    const [, two, three] = await milestones()
+    // Someone else moves Two to the top; their change reaches the relay just before ours, which is refused.
+    await milestoneWrites.move(project, two!.id, null)
+    expect(sets(held.at(-1)!)).toHaveProperty(`milestone-order:${two!.id}`)
+    landsFirst = held.pop()
+    sent.pop()
     conflicts = 1
-    expect(await milestoneWrites.move(project, two!.id, null)).toEqual({ ok: true })
-    expect((await milestones()).map((m) => m.name)).toEqual(['Two', 'One'])
+    expect(await milestoneWrites.move(project, three!.id, null)).toEqual({ ok: true })
+    expect(refused).toHaveLength(1)
+    const retried = sent.at(-1)!
+    expect(sets(retried)).not.toEqual(sets(refused[0]!))
+    // Both moves hold: Three on top, as we asked, then Two above One, as they did.
+    expect((await milestones()).map((m) => m.name)).toEqual(['Three', 'Two', 'One'])
   })
 
   it('removes one by its listing alone: no issue is rewritten, and the plan no longer lists it', async () => {

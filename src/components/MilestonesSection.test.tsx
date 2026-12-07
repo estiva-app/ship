@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { planOf, type Milestone } from '@estiva-app/interop'
 import { MilestonesSection, type MilestoneEdits } from './MilestonesSection'
@@ -67,6 +67,31 @@ describe("a project's Milestones section", () => {
     expect(e.onMove).toHaveBeenLastCalledWith('m1', 'm3')
   })
 
+  it('puts a milestone dropped on a row’s lower half just after it, and moves nothing when it is dropped on itself', async () => {
+    const e = edits()
+    render(<MilestonesSection milestones={MILESTONES} plan={PLAN} edits={e} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 completed' }))
+    const held = new Map<string, string>()
+    const data = { get types() { return [...held.keys()] }, setData: (type: string, value: string) => held.set(type, value), getData: (type: string) => held.get(type) ?? '', effectAllowed: '', dropEffect: '' }
+    const row = (title: string) => screen.getAllByRole('listitem').find((li) => li.textContent?.startsWith(title))!
+    const drop = async (from: string, on: string, clientY: number) => {
+      const target = row(on)
+      target.getBoundingClientRect = () => ({ top: 100, height: 32, bottom: 132, left: 0, right: 200, width: 200, x: 0, y: 100, toJSON: () => ({}) })
+      // jsdom has no DragEvent, so the pointer's height is set on the event by hand.
+      const at = (event: Event) => Object.defineProperty(event, 'clientY', { value: clientY })
+      fireEvent.dragStart(row(from), { dataTransfer: data })
+      fireEvent(target, at(createEvent.dragOver(target, { dataTransfer: data })))
+      await act(async () => fireEvent(target, at(createEvent.drop(target, { dataTransfer: data }))))
+    }
+    // Down by one: Prototype on Shared package's lower half lands after it, before Claude writes.
+    await drop('1. Prototype', '2. Shared package', 125)
+    expect(e.onMove).toHaveBeenLastCalledWith('m1', 'm2')
+    e.onMove.mockClear()
+    await drop('4. Ship reads', '4. Ship reads', 105)
+    await drop('4. Ship reads', '4. Ship reads', 125)
+    expect(e.onMove).not.toHaveBeenCalled()
+  })
+
   it('puts a moved milestone back where it was when the move is refused', async () => {
     const e = edits()
     e.onMove.mockResolvedValue(false)
@@ -108,9 +133,12 @@ describe("a project's Milestones section", () => {
     expect(screen.getAllByRole('listitem').some((li) => li.getAttribute('draggable') === 'true')).toBe(false)
   })
 
-  it('says a project with no milestones lists its issues as one list', () => {
-    render(<MilestonesSection milestones={[]} plan={undefined} edits={edits()} />)
-    expect(screen.getByText('No milestones. The issues are listed as one list.')).toBeInTheDocument()
+  it('says how to start a plan when a project has no milestones, and only that there are none where nothing is written', () => {
+    const { unmount } = render(<MilestonesSection milestones={[]} plan={undefined} edits={edits()} />)
+    expect(screen.getByText('No milestones yet. + adds the first.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add milestone' })).toBeInTheDocument()
+    unmount()
+    render(<MilestonesSection milestones={[]} plan={undefined} />)
+    expect(screen.getByText('No milestones.')).toBeInTheDocument()
   })
 })

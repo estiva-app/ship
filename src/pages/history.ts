@@ -128,7 +128,7 @@ function milestoneLines(own: readonly Change[]): (change: Change, previous: stri
     const name = (id: string) => `“${nameIn(id) ?? names.get(id) ?? 'a milestone'}”`
     // Added in this change: its name, note and place are the add's, not lines of their own.
     const added = (id: string) => same.some((c) => c.field === `milestones:${id}` && c.value === 'true')
-    const before = { name: names.get(at.id), order: orderOf(held) }
+    const before = { name: names.get(at.id), order: at.kind === 'milestone-order' ? orderOf(held) : [] }
     const step = seen++
     if (at.kind === 'milestone-name') names.set(at.id, change.value)
     if (at.kind === 'milestones') Object.assign(of(at.id), change.value === 'true' ? { listed: step, out: false } : { out: true })

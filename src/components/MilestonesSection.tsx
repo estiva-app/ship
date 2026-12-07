@@ -70,24 +70,30 @@ export function MilestonesSection({ milestones, plan, edits }: MilestonesSection
     const at = rest.indexOf(target.id)
     move(id, at > 0 ? rest[at - 1]! : null)
   }
-  // A drop at a place among the rows shown: before the row there, or last. The milestone is the one the drag carries.
+  // Where a drop on a row lands, as the editor's drop does: above it in its top half, below it in its lower half.
+  const placeOf = (index: number, event: DragEvent) => {
+    const box = event.currentTarget.getBoundingClientRect()
+    return box.height > 0 && event.clientY > box.top + box.height / 2 ? index + 1 : index
+  }
+  // A drop at a place among the rows shown: before the row there, or last. The milestone is the one the drag carries;
+  // dropped where it already is (on itself), nothing moves.
   const dropAt = (place: number, event: DragEvent) => {
     event.preventDefault()
     const id = event.dataTransfer.getData(DRAGGED) || dragging
     if (id && byId.has(id)) {
       const target = shown[place]
-      if (target) before(id, target)
-      else move(id, ids.filter((x) => x !== id).at(-1) ?? null)
+      if (target && target.id !== id) before(id, target)
+      else if (!target) move(id, ids.filter((x) => x !== id).at(-1) ?? null)
     }
     setDragging(undefined)
     setOver(undefined)
   }
   // Only a milestone's own drag lands here: a file or text dragged from elsewhere does not.
-  const dragOver = (place: number) => (event: DragEvent) => {
+  const dragOver = (index: number) => (event: DragEvent) => {
     if (!edits || !event.dataTransfer.types.includes(DRAGGED)) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'move'
-    setOver(place)
+    setOver(index === shown.length ? index : placeOf(index, event))
   }
   const dropLine = (key: string) => <li key={key} aria-hidden className="mx-1 h-0.5 rounded-full bg-accent-primary" />
 
@@ -100,7 +106,7 @@ export function MilestonesSection({ milestones, plan, edits }: MilestonesSection
         {...(edits ? { actions: [{ icon: <IconPlus size={16} stroke={1.5} />, tooltip: 'Add milestone', onClick: () => setDialog({ kind: 'add' }) }], showActions: 'always' as const } : {})}
       />
       {milestones.length === 0 ? (
-        <EmptyState scope="section" message="No milestones. The issues are listed as one list." />
+        <EmptyState scope="section" message={edits ? 'No milestones yet. + adds the first.' : 'No milestones.'} />
       ) : (
         <>
           {completed.length > 0 && (
@@ -132,7 +138,7 @@ export function MilestonesSection({ milestones, plan, edits }: MilestonesSection
                     setOver(undefined)
                   }}
                   onDragOver={dragOver(index)}
-                  onDrop={(event) => dropAt(index, event)}
+                  onDrop={(event) => dropAt(placeOf(index, event), event)}
                   className={cn('group/row flex h-8 items-center gap-2 rounded-md px-1 hover:bg-bg-hover', dragging === m.id && 'opacity-50')}
                   data-milestone-row={m.id}
                 >
@@ -149,7 +155,7 @@ export function MilestonesSection({ milestones, plan, edits }: MilestonesSection
                         </IconButton>
                       }
                     >
-                      <MenuItem label="Edit…" description="Its name and note" onClick={() => setDialog({ kind: 'edit', milestone: m })} />
+                      <MenuItem label="Edit…" onClick={() => setDialog({ kind: 'edit', milestone: m })} />
                       <MenuItem label="Move up" disabledReason={index === 0 ? 'It is first' : undefined} onClick={() => before(m.id, shown[index - 1]!)} />
                       <MenuItem label="Move down" disabledReason={index === shown.length - 1 ? 'It is last' : undefined} onClick={() => move(m.id, shown[index + 1]!.id)} />
                       <MenuSeparator />

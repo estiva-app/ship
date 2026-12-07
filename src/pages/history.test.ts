@@ -117,7 +117,7 @@ describe("a project's milestones in its History (ISSU-4)", () => {
     const add = (id: string, name: string) => together([`milestones:${id}`, 'true'], [`milestone-name:${id}`, name])
     // Old was placed, removed and put back: its place is older than its listing, so it is unplaced, last but one.
     const history = [...add('m1', 'First'), change('milestone-order:m1', 'a0'), ...add('m2', 'Old'), change('milestone-order:m2', 'a1'), change('milestones:m2', 'false'), change('milestones:m2', 'true'), ...add('m3', 'New')]
-    // New moved up above Old: the change places Old (unplaced, above where New lands), then New.
+    // New moved up, right after First: the change places Old, the unplaced one it passed (now below New), then New.
     expect(lines([...history, ...together(['milestone-order:m2', 'a1'], ['milestone-order:m3', 'a0V'])]).at(-1)).toBe('moved milestone “New”')
   })
 
