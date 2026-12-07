@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, userEvent, within } from 'storybook/test'
-import { Checkbox, Chip, MembersDialog, NoAccessNotice, ToastProvider, useToast } from '@estiva-app/ui'
+import { Chip, MembersDialog, NoAccessNotice, ToastProvider, useToast } from '@estiva-app/ui'
+import { ChoiceField, readsChoices, TEAM_CHOICES } from './ChoiceField'
 import { NewFolderDialog } from '@/components/NewFolderDialog'
 import { NewIssueDialog } from '@/components/NewIssueDialog'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
@@ -245,7 +246,7 @@ export const PrivateTeamInside: Story = { name: 'Private team: from inside', ren
 
 /** New team: Private is a checkbox under the name, off by default; the line says what it means. */
 function NewTeam({ fails = false }: { fails?: boolean }) {
-  const [privateTeam, setPrivate] = useState(true)
+  const [access, setAccess] = useState<'open' | 'private'>('open')
   const { showToast } = useToast()
   return (
     <Shell>
@@ -253,18 +254,14 @@ function NewTeam({ fails = false }: { fails?: boolean }) {
         onClose={fn()}
         onCreate={async (name) => {
           if (fails) {
-            showToast({ label: `Couldn't create ${name}: the server didn't answer. Try again.` })
+            showToast({ label: `Couldn't create ${name}: the server didn't answer. Try again.`, type: 'error' })
             return false
           }
           showToast({ label: `Created ${name}` })
           return true
         }}
-        conceptFields={
-          <>
-            <Checkbox label="Private" checked={privateTeam} onChange={setPrivate} />
-            <p className="text-body-2 text-text-secondary">{privateTeam ? 'Everyone sees the team, its members and what it shares. Only members read the rest, and only a member adds someone.' : 'Everyone reads everything in it and can join.'}</p>
-          </>
-        }
+        // Who can see it: Open or Private, each saying what it means, Open chosen (Miky, 7 December).
+        conceptFields={<ChoiceField label="Who can see it" value={access} onChange={setAccess} choices={TEAM_CHOICES} />}
       />
     </Shell>
   )
@@ -284,11 +281,11 @@ export const NewPrivateTeamFails: Story = {
   },
 }
 
-/** New project in Leadership: "Whole company reads" shows only when the team chosen is private, off by default. */
+/** New project in Leadership: who reads it, shown only when the team chosen is private; Leadership only chosen. */
 export const NewProjectWhoReads: Story = {
   name: 'Choosing who reads a new project',
   render: function Render() {
-    const [front, setFront] = useState(false)
+    const [reads, setReads] = useState<'team' | 'company'>('team')
     const privateIds = new Set([LEADERSHIP.id])
     return (
       <Shell team={LEADERSHIP.id} inside>
@@ -300,12 +297,7 @@ export const NewProjectWhoReads: Story = {
           onClose={fn()}
           onCreate={fn()}
           conceptFields={(teamId) =>
-            privateIds.has(teamId) ? (
-              <>
-                <Checkbox label="Whole company reads" checked={front} onChange={setFront} />
-                <p className="text-body-2 text-text-secondary">{front ? 'Anyone in the company reads it and files issues; only Leadership changes it.' : 'Leadership only.'}</p>
-              </>
-            ) : null
+            privateIds.has(teamId) ? <ChoiceField label="Who reads it" value={reads} onChange={setReads} choices={readsChoices('Leadership')} /> : null
           }
         />
       </Shell>
