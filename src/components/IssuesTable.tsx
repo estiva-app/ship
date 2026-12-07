@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Card, Link } from '@estiva-app/ui'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
@@ -48,6 +49,19 @@ const SMALL = 'text-caption'
 
 export function IssuesTable({ issues, statuses, hrefFor, className }: IssuesTableProps) {
   return (
+    <IssuesTableFrame className={className}>
+      <tbody>
+        {issues.map((issue) => (
+          <IssuesTableIssue key={issue.addr} issue={issue} statuses={statuses} hrefFor={hrefFor} />
+        ))}
+      </tbody>
+    </IssuesTableFrame>
+  )
+}
+
+/** CONCEPT (issues by milestone): the table's frame and headings, its bodies given, so the plan groups rows under its milestones in the same columns. */
+export function IssuesTableFrame({ className, children }: { className?: string; children: ReactNode }) {
+  return (
     /* A table wider than its box scrolls sideways in a ScrollArea (D40): the
        bar takes no height, so the box is exactly as tall with a bar as
        without. `overflow-hidden` keeps the corners round, as the scrolling
@@ -82,9 +96,17 @@ export function IssuesTable({ issues, statuses, hrefFor, className }: IssuesTabl
             <th className={cn(TH_CLASSES, 'w-24')}>Updated</th>
           </tr>
         </thead>
-        <tbody>
-          {issues.map((issue) => (
-            <tr key={issue.addr} className="relative border-b border-border-subtle last:border-b-0 hover:bg-bg-hover">
+        {children}
+      </table>
+    </ScrollArea>
+    </Card>
+  )
+}
+
+/** One issue's row in the table: ref · Title · Status · Assignee · Opened by · Updated. */
+export function IssuesTableIssue({ issue, statuses, hrefFor }: { issue: IssuesTableRow; statuses: StatusEntry[]; hrefFor: (issue: IssueRowData) => string }) {
+  return (
+            <tr className="relative border-b border-border-subtle last:border-b-0 hover:bg-bg-hover">
               {/* A dash while Ship has not numbered this one yet — an issue created
                   through the manifest by another app arrives without a key, and
                   the project page assigns one. Nothing to click: it is the
@@ -112,10 +134,5 @@ export function IssuesTable({ issues, statuses, hrefFor, className }: IssuesTabl
               </td>
               <td className={cn(TD, 'whitespace-nowrap tabular-nums text-text-muted')}>{ago(issue.at)}</td>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </ScrollArea>
-    </Card>
   )
 }

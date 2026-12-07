@@ -142,6 +142,8 @@ export interface ProjectViewProps {
   entryColumn?: ReactNode
   /** Scope to decide, Later and Not doing, under the issues on the Issues tab, in both views (SCO-5). */
   scope?: ReactNode
+  /** CONCEPT (issues by milestone): the list view grouped by the project's milestones, in the table's place. Absent: the table, as today. */
+  plan?: ReactNode
 }
 
 /** Overview, Issues and the Journal (THE-28): its dot while an entry in it is new to you. */
@@ -152,7 +154,7 @@ export const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; un
 ]
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, plan }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -240,7 +242,9 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
 
         {tab === 'issues' && archivedNotice}
         {tab === 'issues' &&
-          (!issues.length ? (
+          (plan && view === 'table' ? (
+            plan
+          ) : !issues.length ? (
             <EmptyState scope="section" message="No issues yet." />
           ) : view === 'board' ? (
             <Board issues={issues} statuses={issueStatuses} hrefFor={hrefFor} />

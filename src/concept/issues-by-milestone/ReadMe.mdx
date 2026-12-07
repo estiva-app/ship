@@ -1,0 +1,47 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Prototype/Issues by milestone/Read me" />
+
+# Issues by milestone
+
+A project's Issues tab becomes its plan: the issues are listed under the project's milestones, the one being built is marked, and finished ones fold away. New work is put into a milestone, or waits in **Scope to decide** until someone places it.
+
+This is drawn on Ship as it is on production today: the Issues tab's table, its sidebar, the New issue dialog and an issue's page. The project shown is **Scope to decide in Ship** as it stood on 5 December. Its four milestones and nine issues are the real ones, and so are its To-dos. Two things are imagined: where Claude suggests each line go (Claude cannot suggest a milestone yet), and the issue moved in from Feedback & Bugs. Everything you press works in the story, and nothing is saved.
+
+## What to look at
+
+| Story | What it shows |
+| --- | --- |
+| 1. The plan | A bar for each milestone, in the plan's order: its number and name, how far it is, and **Building now** on the first one with unfinished work. Inside a milestone, open issues come first in the order they were put in, then done ones. Milestones 1–3 are finished and folded; click a bar to open it. Under the plan is **Scope to decide**, with three To-dos and Miky's filed issue SCO-9 grouped under **Into 4. Miky decides a project's scope in Ship**, with **Accept all**. |
+| 1. Reordering | Drag a bar by the handle that appears on its left, or use **Move up** and **Move down** in its ⋯. The numbers follow the new order. |
+| 1. Placing | **Accept** on SCO-9 puts it into milestone 4 and it keeps its number. Accept on a To-do makes it a new issue there. The ⋮ on a filed issue gives its three answers: **Into a milestone**, **Move to another project…** and **Cancel issue**. On a To-do, **Make it an issue in** asks which milestone. SHI-74, moved in from Feedback & Bugs, has no suggestion and waits under **No suggestion**. |
+| 2. No milestones yet | As today: one flat table, and a filed issue is just one of the issues. Only To-dos wait in Scope to decide. |
+| 3. A milestone with no issues | A fifth milestone, added with nothing in it yet. |
+| 4. All finished | Every bar ticked and folded. Nothing is marked as being built. |
+| 5–6. Loading, could not load | The milestones come with the project, so the bars draw first and their rows follow. If the issues fail, it says so with **Try again**. |
+| 7–8. Adding, renaming | **Add milestone** under the table, and **Edit…** in a bar's ⋯: a name, and a short note of what a person can do when it lands. |
+| 9. Removing | **Remove…** on a milestone that still has issues. Ship says once that they will wait in Scope to decide. Confirm it to see them there. The lines Claude had suggested for that milestone lose their **Accept**, under **Into a milestone removed since**. |
+| 10–11. New issue | **+** on a bar opens New issue with that milestone picked. **Add issue** on the tab picks none, and the dialog says the issue will wait in Scope to decide. |
+| 12. Read only | Someone who cannot change the project sees the same plan, without the handle, **+**, ⋯ or **Accept**. |
+| 13–14. Issue page | The milestone sits after the project, among the issue's fields, and is changed from there. An issue with none says **No milestone**. Moving it to another project clears its milestone. |
+
+## Changed from today
+
+- **The table** gets a bar for each milestone across its columns. The columns, the rows and the Board are unchanged.
+- **Scope to decide** also lists issues: one filed with no milestone, or moved in from another project. Each shows its ref and the issue icon, and where it came from in **Found in**. One more group appears, **Into 4. …**, with **Accept all**.
+- **Make it an issue** asks which milestone. On a waiting line, the ⋮ stands in for the buttons of the opened line, which this story does not draw. Those buttons stay as they are today.
+- **New issue** gets a **Milestone** field, but only in a project that has milestones.
+- **An issue's page** gets a **Milestone** picker after **Project**, but only in a project that has milestones.
+
+## New here
+
+| Control | What it could have been |
+| --- | --- |
+| **Dragging a milestone's bar** by its handle. The kit has no control for putting a list in a new order. | Only **Move up** and **Move down** in the ⋯. You asked for both, as Linear has them (7 Dec). |
+
+Everything else is a control the kit already has. The bar is **SectionHeader**, with its chevron, its **+** action and its ⋯ menu, as Peek's folder headings have them, and **ProgressRing**, as a project's own fields have it. **Building now** is a **Chip**. Adding, renaming and removing use **FormDialog** and **ConfirmDialog**, as New project and Delete do. The milestone picker is the same **Select** as Project.
+
+## Your calls to make
+
+- **Where finished milestones go.** Here they stay in their place in the order, each folded with a tick. The November stories gathered them at the foot instead ("3 completed"), as Linear does.
+- **Add issue on the tab** picks no milestone, so the issue waits in Scope to decide. It could pick the milestone being built instead.
