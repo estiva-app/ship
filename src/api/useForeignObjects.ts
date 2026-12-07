@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { resolveForeign, type ForeignObject } from '@/api/foreign'
+import { cardsFromCopy, resolveForeign, type ForeignObject } from '@/api/foreign'
 import { useRefresh } from '@/lib/useRefresh'
 
 /** A resolve that threw — not an answer, unlike `null`. */
@@ -60,7 +60,21 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
       return undefined
     }
     let cancelled = false
+    let landed = false
+    // A reference with no answer yet draws as the copy on the device last saw it, until the relay's answer below
+    // replaces it (8f26f67d): on a reopen, a conversation's chips and cards are there with the rest of the screen.
+    const waiting = references.filter((r) => !answers.current.has(r))
+    if (waiting.length) {
+      void cardsFromCopy(waiting).then(
+        (held) => {
+          if (cancelled || landed || held.size === 0) return
+          setObjects(references.map((r) => (answers.current.has(r) ? answers.current.get(r) : held.get(r))))
+        },
+        () => undefined,
+      )
+    }
     Promise.all(references.map((r) => resolveForeign(r).catch((): typeof FAILED => FAILED))).then((found) => {
+      landed = true
       // The body can change while this is in flight, and a late answer about a
       // reference that is no longer there would be worse than none.
       if (cancelled) return
