@@ -27,7 +27,7 @@ import {
   type CommentRef,
 } from './events'
 import { findNaddrs, naddrToAddr, buildReaction, buildResolution, buildEdit, buildDeletion as buildEventDeletion, imetaTag, needsRelayKey, RELAY_KEY_FILTER, type Authored } from '@estiva-app/protocol'
-import { DELETED_FIELD, FORM_FIELD, ISSUE_MILESTONE_FIELD, createFile, finishCreating, listFiles, listsField, openFile, writeChange, TEXT_FIELD, type CreateFileArgs, type CreateFileResult, type FileFields, type WriteChangeResult } from '@estiva-app/interop'
+import { DELETED_FIELD, FORM_FIELD, ISSUE_MILESTONE_FIELD, createFile, finishCreating, listFiles, listsField, openFile, writeChange, writeMilestoneChange, TEXT_FIELD, type CreateFileArgs, type CreateFileResult, type FileFields, type WriteChangeResult } from '@estiva-app/interop'
 import { createLoadQuery, withTimes, type TimesFn, planArchiveFolder, planCreateFolder, planDeleteFolder, planListInTopic, planMoveFromFolders, planPlaceFile, planRemoveFromTopic, planRenameFolder, readMentionedIn, readMoveRefusal, type ListHolder, type FolderRef, type MovableFile, type MoveRefusal } from '@estiva-app/interop'
 import { readState, type FolderState } from './read'
 import { type Issue } from './files'
@@ -1459,6 +1459,36 @@ export class Store {
       query: this.read,
       current: this.currentOf(args.target),
     })
+  }
+
+  /**
+   * One change to a project's milestones (ISSU-4), planned by interop on the
+   * project as the relay answers it now, and planned again on what is there
+   * after a `conflict:` (§6.14: never the same places sent again). `plan`
+   * returns `null` when there is nothing to change.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-milestone-is-a-property-of-its-project-and-an-issue-names-the-one-it-is-in.md
+   */
+  async writeMilestones(args: { target: string; plan: (project: FileFields, createdAtMs: number, pubkey: string) => UnsignedEvent | null }): Promise<PublishResult> {
+    const [kind, pubkey, ...d] = args.target.split(':')
+    const unread = 'The project could not be read just now, so nothing was changed. Try again.'
+    const read = async () => {
+      const file = await openFile(this.read, { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }, { text: false })
+      if (!file) throw new Error(unread)
+      return file
+    }
+    const file = await read().catch(() => undefined)
+    if (!file) return { ok: false, reason: unread }
+    const result = await writeMilestoneChange({
+      file,
+      read,
+      plan: (project, createdAtMs) => args.plan(project, createdAtMs, this.signer.pubkey),
+      sign: (event) => this.signer.sign(event),
+      publish: async (event) => {
+        const answer = await this.relay.publish(event)
+        return { ok: answer.ok, ...(answer.reason ? { reason: answer.reason } : {}) }
+      },
+    }).catch((error: unknown) => ({ ok: false as const, refused: error instanceof Error ? error.message : String(error) }))
+    return result.ok ? { ok: true } : { ok: false, reason: result.refused }
   }
 
   /**

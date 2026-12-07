@@ -87,11 +87,12 @@ import { issueAnswerOf, moveOf, ScopeToDecide, todoStanding, type TodoAnswers } 
 import { cannotTakeIn, placeOf as scopePlaceOf, useScope, type ScopeLine } from '@/api/useScope'
 import { makeTodoAnIssue, turnBackIntoTodo } from '@/api/journalWrites'
 import { acceptSuggestions } from '@/api/acceptTodos'
-import { createProject } from '@/api/writes'
+import { createProject, milestoneWrites } from '@/api/writes'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { keyProblem, suggestKey, takenKeys } from '@/nostr/keys'
 import type { Project } from '@/nostr/files'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
+import { MilestonesSection } from '@/components/MilestonesSection'
 import { hrefForIssue, rowFor } from './IssuesPage'
 import { MoveProject } from '@/components/MoveProject'
 import { ArchiveDialog, ArchivedNotice, DeletedNotice, NoAccessNotice } from '@estiva-app/ui'
@@ -1214,6 +1215,23 @@ export function ProjectPage({
         hrefFor={hrefForIssue}
         related={shownRelated}
         topics={<FileTopicsOf topics={topics} say={say} />}
+        milestones={
+          <MilestonesSection
+            milestones={project.milestones ?? []}
+            plan={plan || undefined}
+            // Nothing is written under an archived or deleted project, as "+" on its Issues tab is not (Decided 2026-10-23).
+            {...(archive || deleted
+              ? {}
+              : {
+                  edits: {
+                    onAdd: (name, note) => act('Add milestone', () => milestoneWrites.add(project, name, note), say, refresh),
+                    onEdit: (id, name, note) => act('Edit milestone', () => milestoneWrites.edit(project, id, name, note), say, refresh),
+                    onMove: (id, after) => act('Move milestone', () => milestoneWrites.move(project, id, after), say, refresh),
+                    onRemove: (id) => act('Remove milestone', () => milestoneWrites.remove(project, id), say, refresh),
+                  },
+                })}
+          />
+        }
         threads={threads}
         conversationsLoading={!held.folders}
         mentionsLoading={!held.all}

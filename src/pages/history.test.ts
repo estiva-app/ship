@@ -67,6 +67,65 @@ describe("a project's History", () => {
   })
 })
 
+describe("a project's milestones in its History (ISSU-4)", () => {
+  /** One change setting several fields: the fold lists each field it sets under the one change's id. */
+  const together = (...sets: [string, string][]): Change[] => {
+    const first = change(sets[0]![0], sets[0]![1])
+    return sets.map(([field, value]) => ({ ...first, field, value }))
+  }
+  const lines = (activity: Change[]) => history(activity).map((entry) => entry.text).reverse()
+
+  it('says each add, rename, note, removal and put-back as one line naming the milestone, never its id', () => {
+    expect(
+      lines([
+        ...together(['milestones:m1', 'true'], ['milestone-name:m1', 'Prototype'], ['milestone-note:m1', 'Miky judges it']),
+        change('milestone-name:m1', 'The prototype'),
+        change('milestone-note:m1', 'Miky judges it on a link'),
+        change('milestone-note:m1', ''),
+        change('milestones:m1', 'false'),
+        change('milestones:m1', 'true'),
+      ]),
+    ).toEqual([
+      'added milestone “Prototype”',
+      'renamed milestone “Prototype” to “The prototype”',
+      'changed the note of milestone “The prototype”',
+      'removed the note of milestone “The prototype”',
+      'removed milestone “The prototype”',
+      'put back milestone “The prototype”',
+    ])
+  })
+
+  it('says a move as one line naming the one moved, even when the change places the milestones it passed', () => {
+    const add = (id: string, name: string) => together([`milestones:${id}`, 'true'], [`milestone-name:${id}`, name])
+    // m3 dragged above m2: m1 and m2 had no place yet, so the one change places m1, then m3 (placesForMove's order).
+    const first = together(['milestone-order:m1', 'a0'], ['milestone-order:m3', 'a1'])
+    // m2 later moved first: it alone.
+    const second = change('milestone-order:m2', 'Zz')
+    // Two neighbours swapped in one change, One moved past Three: either left out gives the same order; the last placed is named.
+    const third = together(['milestone-order:m3', 'a2'], ['milestone-order:m1', 'a3'])
+    expect(lines([...add('m1', 'One'), ...add('m2', 'Two'), ...add('m3', 'Three'), ...first, second, ...third])).toEqual([
+      'added milestone “One”',
+      'added milestone “Two”',
+      'added milestone “Three”',
+      'moved milestone “Three”',
+      'moved milestone “Two”',
+      'moved milestone “One”',
+    ])
+  })
+
+  it('names the one moved when a milestone it passed has an old place that no longer counts (seen on production, ISSU-4)', () => {
+    const add = (id: string, name: string) => together([`milestones:${id}`, 'true'], [`milestone-name:${id}`, name])
+    // Old was placed, removed and put back: its place is older than its listing, so it is unplaced, last but one.
+    const history = [...add('m1', 'First'), change('milestone-order:m1', 'a0'), ...add('m2', 'Old'), change('milestone-order:m2', 'a1'), change('milestones:m2', 'false'), change('milestones:m2', 'true'), ...add('m3', 'New')]
+    // New moved up, right after First: the change places Old, the unplaced one it passed (now below New), then New.
+    expect(lines([...history, ...together(['milestone-order:m2', 'a1'], ['milestone-order:m3', 'a0V'])]).at(-1)).toBe('moved milestone “New”')
+  })
+
+  it('says an add that also gave it a place as the add alone', () => {
+    expect(lines(together(['milestones:m1', 'true'], ['milestone-name:m1', 'First'], ['milestone-order:m1', 'a0']))).toEqual(['added milestone “First”'])
+  })
+})
+
 describe('"Edited … ago" over a page (ONE-6, step 4a)', () => {
   const NOW = Math.floor(Date.now() / 1000)
   const at = (field: string, value: string, secondsAgo: number, author = AUTHOR): Change => ({ ...change(field, value), createdAt: NOW - secondsAgo, author })

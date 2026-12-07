@@ -59,6 +59,7 @@ export function historyFor(addr: string, state: FolderState, directory: Director
   const noted = new Set<string>()
   const own = state.activity.filter((change) => change.target === addr)
   const converts = new Set(own.filter((change) => change.field === 'form').map((change) => change.id))
+  const milestones = milestoneLines(own)
   return own
     // Somebody else's "false" on your membership is not a leave (§11.8): the fold ignores it, and so does the history.
     .filter((change) => { const member = memberOfField(change.field); return member === undefined || change.value !== 'false' || change.author === member })
@@ -78,10 +79,87 @@ export function historyFor(addr: string, state: FolderState, directory: Director
       const why = said && said !== PLACEHOLDER_NOTE && !ECHO.test(said) ? said : undefined
       const note = why && !noted.has(change.id) ? why : undefined
       if (why) noted.add(change.id)
-      const text = changeInWords(change.field, change.value, previous, state, directory, change.author, statuses)
+      // A project's milestones (ISSU-4): one line per change, not one per field it sets, or none.
+      const text = MILESTONE_FIELD.test(change.field) ? milestones(change, previous) : changeInWords(change.field, change.value, previous, state, directory, change.author, statuses)
+      if (text === undefined) return []
       return [{ id: change.id, by, at: change.createdAt, text, ...(note ? { note } : {}) }]
     })
     .reverse()
+}
+
+/** A project's milestone fields (interop's milestones.ts): `milestones:<id>`, `milestone-name:<id>`, `milestone-note:<id>`, `milestone-order:<id>`. */
+const MILESTONE_FIELD = /^(milestones|milestone-name|milestone-note|milestone-order):(.+)$/
+
+type Change = FolderState['activity'][number]
+
+/**
+ * A project's milestone changes in words, one line per change (ISSU-4): an add sets its listing, name, note and maybe
+ * a place in one change, and reads "added milestone …"; a move may place the milestones it passes too, and reads as
+ * the one moved. A milestone is named by its name as this stream has it, never by its id. Read in the fold's order,
+ * as `historyFor` reads: each field's change is handed with the value that field had before it.
+ */
+function milestoneLines(own: readonly Change[]): (change: Change, previous: string | undefined) => string | undefined {
+  const parse = (field: string) => {
+    const [, kind, id] = MILESTONE_FIELD.exec(field) ?? []
+    return kind && id ? { kind, id } : undefined
+  }
+  const byChange = new Map<string, Change[]>()
+  for (const change of own) if (MILESTONE_FIELD.test(change.field)) byChange.set(change.id, [...(byChange.get(change.id) ?? []), change])
+  const names = new Map<string, string>()
+  // Each milestone's listing and place as this stream has them, with when each was set (its index in the stream).
+  const held = new Map<string, { listed?: number; out?: boolean; key?: string; keyAt?: number }>()
+  const said = new Set<string>()
+  let seen = 0
+  const of = (id: string) => held.get(id) ?? (held.set(id, {}), held.get(id)!)
+  // The plan's order (interop's milestonesOf, §6.14): placed ones by key, then the rest by when they were listed; a
+  // place set before the milestone's newest listing does not count.
+  const orderOf = (state: Map<string, { listed?: number; out?: boolean; key?: string; keyAt?: number }>) => {
+    const listed = [...state].filter(([, m]) => m.listed !== undefined && !m.out)
+    const placedNow = (m: { listed?: number; key?: string; keyAt?: number }) => m.key !== undefined && m.keyAt! >= m.listed!
+    const bytes = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+    const placed = listed.filter(([, m]) => placedNow(m)).sort(([a, x], [b, y]) => bytes(x.key!, y.key!) || bytes(a, b))
+    const rest = listed.filter(([, m]) => !placedNow(m)).sort(([a, x], [b, y]) => x.listed! - y.listed! || bytes(a, b))
+    return [...placed, ...rest].map(([id]) => id)
+  }
+  return (change, previous) => {
+    const at = parse(change.field)!
+    const same = byChange.get(change.id) ?? []
+    const nameIn = (id: string) => same.find((c) => c.field === `milestone-name:${id}`)?.value
+    const name = (id: string) => `“${nameIn(id) ?? names.get(id) ?? 'a milestone'}”`
+    // Added in this change: its name, note and place are the add's, not lines of their own.
+    const added = (id: string) => same.some((c) => c.field === `milestones:${id}` && c.value === 'true')
+    const before = { name: names.get(at.id), order: at.kind === 'milestone-order' ? orderOf(held) : [] }
+    const step = seen++
+    if (at.kind === 'milestone-name') names.set(at.id, change.value)
+    if (at.kind === 'milestones') Object.assign(of(at.id), change.value === 'true' ? { listed: step, out: false } : { out: true })
+    if (at.kind === 'milestone-order') Object.assign(of(at.id), { key: change.value, keyAt: step })
+    switch (at.kind) {
+      case 'milestones':
+        if (change.value === 'false') return `removed milestone ${name(at.id)}`
+        if (change.value !== 'true' || previous === 'true') return undefined
+        return previous === 'false' ? `put back milestone ${name(at.id)}` : `added milestone ${name(at.id)}`
+      case 'milestone-name':
+        if (added(at.id)) return undefined
+        return before.name ? `renamed milestone “${before.name}” to “${change.value}”` : `named a milestone “${change.value}”`
+      case 'milestone-note':
+        if (added(at.id)) return undefined
+        return change.value ? `changed the note of milestone ${name(at.id)}` : `removed the note of milestone ${name(at.id)}`
+      default: {
+        if (added(at.id) || said.has(change.id)) return undefined
+        said.add(change.id)
+        // The one moved: a move places it and, in the same change, the unplaced ones it passed (placesForMove), which
+        // keep their order. So it is the milestone whose order, left out, is the same before the change and after. When
+        // two are (two neighbours swapped), the last one placed, as placesForMove places the moved one last.
+        const ids = same.filter((c) => c.field.startsWith('milestone-order:')).map((c) => parse(c.field)!.id)
+        const after = new Map([...held].map(([id, m]) => [id, { ...m }]))
+        for (const c of same.filter((x) => x.field.startsWith('milestone-order:'))) Object.assign(after.get(parse(c.field)!.id) ?? {}, { key: c.value, keyAt: step })
+        const now = orderOf(after)
+        const without = (list: string[], id: string) => list.filter((x) => x !== id).join()
+        const moved = [...ids].reverse().find((id) => now.join() !== before.order.join() && without(now, id) === without(before.order, id))
+        return moved ? `moved milestone ${name(moved)}` : 'reordered the milestones'
+      }
+    }
+  }
 }
 
 function changeInWords(field: string, value: string, previous: string | undefined, state: FolderState, directory: DirectoryView, author: string, statuses: VocabEntry[]): string {

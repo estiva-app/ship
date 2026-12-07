@@ -1,6 +1,7 @@
 import type { Embed, Imeta, NostrTag, PublishResult } from '@estiva-app/protocol'
 import { BLOCK_DOCUMENT_FORMAT, serializeBlockDocument, textAsksOf, toRenderTree } from '@estiva-app/protocol'
 import { MAX_MENTIONED_PEOPLE, boxLinksOf, embedsToEdit, embedsToSend, namedBefore, withoutCard } from '@estiva-app/conversation'
+import { combineChanges, planAddMilestone, planMilestoneNote, planMoveMilestone, planRemoveMilestone, planRenameMilestone } from '@estiva-app/interop'
 import { fieldsSetBy, ISSUE_MILESTONE_FIELD, linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
 import type { FileText } from '@estiva-app/conversation'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
@@ -279,6 +280,41 @@ async function writeInOrder(file: OrderedFile, field: string, value: string, not
 export async function setProjectField(project: Project, field: 'title' | 'description' | 'summary' | 'status' | 'lead' | 'key', value: string, note: string, contentFormat?: string, from?: FileText): Promise<FieldWriteResult> {
   // A description goes as the block document the editor built, its format beside it (SPEC §13.4, RIC-14).
   return writeInOrder(asOrdered(project), field, value, note, field === 'description' ? contentFormat : undefined, from)
+}
+
+/**
+ * A project's milestones, from its Milestones section (ISSU-4): each one change by interop's planners, on the project
+ * as the relay has it when it is sent, carrying the project's team as `h` as every change to it does. A person's
+ * change from Ship says no why (an agent's must). Added last, unless it is placed after; moved to just after
+ * `after` (`null`: first); removed by its listing alone, so its issues read as in No milestone and none is rewritten.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-milestone-is-a-property-of-its-project-and-an-issue-names-the-one-it-is-in.md
+ */
+export const milestoneWrites = {
+  add: (project: Project, name: string, note: string) =>
+    milestoneChange(project, (file, ms, pubkey) => planAddMilestone(pubkey, ms, { project: file, folder: project.contentFolder, name, note }).change),
+  edit: (project: Project, id: string, name: string, note: string) =>
+    milestoneChange(project, (file, ms, pubkey) => {
+      // Name and note together, as the dialog saves them: one change, or none when neither changed.
+      const parts = [planRenameMilestone(pubkey, ms, { project: file, folder: project.contentFolder, id, name }), planMilestoneNote(pubkey, ms, { project: file, folder: project.contentFolder, id, note })].filter((c) => c !== null)
+      if (parts.length < 2) return parts[0] ?? null
+      const combined = combineChanges(parts)
+      if (typeof combined === 'string') throw new Error(combined)
+      return combined
+    }),
+  move: (project: Project, id: string, after: string | null) =>
+    milestoneChange(project, (file, ms, pubkey) => planMoveMilestone(pubkey, ms, { project: file, folder: project.contentFolder, id, after })),
+  remove: (project: Project, id: string) => milestoneChange(project, (file, ms, pubkey) => planRemoveMilestone(pubkey, ms, { project: file, folder: project.contentFolder, id })),
+}
+
+async function milestoneChange(project: Project, plan: Parameters<typeof store.writeMilestones>[0]['plan']): Promise<WriteResult> {
+  const clock = await clockProblem()
+  if (clock) return refused(clock)
+  try {
+    const result = await store.writeMilestones({ target: project.addr, plan })
+    return result.ok ? { ok: true } : refused(result.reason)
+  } catch (error) {
+    return refused(failureReason(error))
+  }
 }
 
 /**
