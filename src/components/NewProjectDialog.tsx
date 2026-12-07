@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { FormDialog } from '@estiva-app/ui'
 import { Field } from '@/components/ui/Field'
 import { Select } from '@/components/ui/Select'
@@ -66,7 +66,7 @@ interface HeldProject {
   teamId: string
 }
 
-export function NewProjectDialog({ teams, team: startTeam, title: startTitle, suggestKey, keyProblem, onClose, onCreate, holdKey }: NewProjectDialogProps) {
+export function NewProjectDialog({ teams, team: startTeam, title: startTitle, suggestKey, keyProblem, onClose, onCreate, holdKey, conceptFields }: NewProjectDialogProps & { /** Concept (Private teams): fields under Team, given the chosen team's id. */ conceptFields?: (teamId: string) => ReactNode }) {
   // What was typed here when the sign-in last ended, back after the passkey tap (AUT-4).
   const [held] = useState(() => heldFields<HeldProject>(holdKey))
   const [title, setTitle] = useState(held?.title ?? startTitle ?? '')
@@ -125,6 +125,7 @@ export function NewProjectDialog({ teams, team: startTeam, title: startTitle, su
           disabledReason={teams === undefined ? 'Reading the teams…' : teams.length === 0 ? 'No teams to file into' : undefined}
         />
       </Field>
+      {conceptFields?.(teamId)}
     </FormDialog>
   )
 }

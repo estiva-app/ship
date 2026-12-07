@@ -38,6 +38,8 @@ export interface TeamViewProps {
   after?: ReactNode
   /** Concept: the actions at the header's end, in place of the ⋮ menu. */
   conceptActions?: ReactNode
+  /** Concept (Private teams): the members pill opens the list, for someone outside who wants to know whom to ask. */
+  onMembers?: () => void
   /** The team's name; absent, "Untitled team". */
   name?: string
   /** Who is in the team: up to three faces and the number, the kit's pill, nothing to press. Absent: no pill. */
@@ -70,7 +72,7 @@ export interface TeamViewProps {
 const NO_FACE = (): AvatarGroupMember => ({ name: '—' })
 
 /** A team's page, as Peek's: its header, then its initiatives, projects and issues in the kit's lists. */
-export function TeamView({ icon, after, conceptActions, name, members, onRename, onArchive, archivedNotice, initiatives, onRetryInitiatives, projects, issues, others, fromChannel = false, faceOf = NO_FACE, now, teamId }: TeamViewProps) {
+export function TeamView({ icon, after, conceptActions, onMembers, name, members, onRename, onArchive, archivedNotice, initiatives, onRetryInitiatives, projects, issues, others, fromChannel = false, faceOf = NO_FACE, now, teamId }: TeamViewProps) {
   const title = name ?? 'Untitled team'
   const nothing = Array.isArray(initiatives) && initiatives.length === 0 && projects.length === 0 && issues.length === 0
   return (
@@ -81,7 +83,7 @@ export function TeamView({ icon, after, conceptActions, name, members, onRename,
         title={title}
         {...(after ? { after } : {})}
         {...(conceptActions ? { actions: conceptActions } : {})}
-        {...(members ? { members: <MembersPill readOnly members={members.faces.slice(0, 3)} count={members.count} /> } : {})}
+        {...(members ? { members: onMembers ? <MembersPill members={members.faces.slice(0, 3)} count={members.count} onClick={onMembers} /> : <MembersPill readOnly members={members.faces.slice(0, 3)} count={members.count} /> } : {})}
         {...(onRename || onArchive
           ? {
               actions: (

@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, userEvent, within } from 'storybook/test'
-import { ToastProvider, useToast } from '@estiva-app/ui'
-import { IconDoorEnter } from '@tabler/icons-react'
+import { Checkbox, Chip, MembersDialog, NoAccessNotice, ToastProvider, useToast } from '@estiva-app/ui'
+import { NewFolderDialog } from '@/components/NewFolderDialog'
+import { NewIssueDialog } from '@/components/NewIssueDialog'
+import { NewProjectDialog } from '@/components/NewProjectDialog'
+import { IssueView } from '@/views/IssueView'
 import { AppShell } from '@/components/AppShell'
 import { IdentityMenu } from '@/components/IdentityMenu'
 import { Button } from '@/components/ui/Button'
@@ -13,7 +16,7 @@ import { useSideColumn } from '@/pages/sideColumn'
 import { editedLabel } from '@/lib/time'
 import { ACTIVITY, PEOPLE, PROJECT_STATUSES } from '@/fixtures/projects'
 import { ANA, ISSUES, ISSUE_STATUSES, MARA, RAVI, hrefFor } from '@/fixtures/issues'
-import { AudienceChip, PublishDialog, type Audience } from './privacy'
+import { AudienceChip, PublishDialog, readsLabel, type Audience } from './privacy'
 
 /*
   Private, Shared, Secret in Ship, drawn on Ship as it ships (origin/main 3ee8eb5): the frame is the app's AppShell
@@ -29,8 +32,9 @@ import { AudienceChip, PublishDialog, type Audience } from './privacy'
 const ONLY_ME: SidebarFolder = { id: 'only-me', name: 'Your projects', access: 'only-me' }
 const WITH_RAVI: SidebarFolder = { id: 'with-ravi', name: 'You, Ravi', access: 'shared' }
 const PRODUCT: SidebarFolder = { id: 'product', name: 'Product' }
-const LEADERSHIP: SidebarFolder = { id: 'leadership', name: 'Leadership', access: 'secret' }
-const HR: SidebarFolder = { id: 'hr', name: 'HR', access: 'private' }
+// Leadership is the first private team (Private teams, 7 December); the secret team keeps its own stories as Board.
+const LEADERSHIP: SidebarFolder = { id: 'leadership', name: 'Leadership', access: 'private' }
+const BOARD: SidebarFolder = { id: 'board', name: 'Board', access: 'secret' }
 const ENGINEERING: SidebarFolder = { id: 'engineering', name: 'Engineering' }
 
 const NOW = Date.now()
@@ -40,9 +44,9 @@ const faceOf = (key: string) => FACES[key as keyof typeof FACES] ?? { name: '—
 
 /** Ship's frame: its sidebar with the Mine section, and the page. */
 function Shell({ team, inside = false, children }: { team?: string; inside?: boolean; children: ReactNode }) {
-  // Leadership, a secret team, shows only in its own story (not now, 7 December); HR is yours when you are inside it.
-  const secret = team === LEADERSHIP.id
-  const inHr = team === HR.id && inside
+  // Board, a secret team, shows only in its own story (not now, 7 December); Leadership is yours when you are inside it.
+  const secret = team === BOARD.id
+  const inLeadership = team === LEADERSHIP.id && inside
   return (
     <div className="h-screen">
       <AppShell
@@ -55,8 +59,8 @@ function Shell({ team, inside = false, children }: { team?: string; inside?: boo
             hrefFor={(entry, folder) => (folder ? `#/app/teams/${folder}/${entry}` : `#/${entry}`)}
             topics={[]}
             spaces={[ONLY_ME, WITH_RAVI]}
-            folders={[PRODUCT, ...(secret ? [LEADERSHIP] : []), HR, ENGINEERING]}
-            yours={new Set([PRODUCT.id, ...(secret ? [LEADERSHIP.id] : []), ...(inHr ? [HR.id] : [])])}
+            folders={[PRODUCT, ...(secret ? [BOARD] : []), LEADERSHIP, ENGINEERING]}
+            yours={new Set([PRODUCT.id, ...(secret ? [BOARD.id] : []), ...(inLeadership ? [LEADERSHIP.id] : [])])}
             {...(team ? { current: { folderId: team } } : {})}
           />
         }
@@ -94,7 +98,7 @@ function PrivateProject({ start }: { start: Audience }) {
         <PublishDialog
           teams={[
             { id: PRODUCT.id, name: 'Product' },
-            { id: LEADERSHIP.id, name: 'Leadership' },
+            { id: ENGINEERING.id, name: 'Engineering' },
           ]}
           notes={0}
           onClose={() => setPublishing(false)}
@@ -140,42 +144,53 @@ function PrivateProject({ start }: { start: Audience }) {
   )
 }
 
-/** HR's front: the one project the whole company reads. */
-const HR_GUIDELINES = { address: '30850:a:hiring', title: 'HR guidelines', href: '#', status: { value: 'in_progress', label: 'In Progress' }, person: MARA, progress: { done: 3, total: 5 }, at: SECONDS - 26 * 3600, edited: editedLabel('Mara Sato', SECONDS - 26 * 3600, NOW) }
+/** Who reads it, after a row's title: the same words as on the thing itself. */
+const reads = (front: boolean) => <Chip type="neutral" label={readsLabel('Leadership', front)} />
 
-/** A team's page with its access: a lock or an eye before the name, and Ask to join from outside. */
-function Team({ team, outside = false, children }: { team: SidebarFolder; outside?: boolean; children?: ReactNode }) {
-  const [asked, setAsked] = useState(false)
+/** Leadership's front: the project the whole company reads and files into. */
+const ASK_LEADERSHIP = { address: '30850:a:ask', title: 'Ask Leadership', href: '#', status: { value: 'in_progress', label: 'In Progress' }, person: MARA, progress: { done: 3, total: 5 }, at: SECONDS - 26 * 3600, edited: editedLabel('Mara Sato', SECONDS - 26 * 3600, NOW) }
+const INSIDE = [
+  { address: '30850:a:changes', title: 'Team changes for 2027', href: '#', status: { value: 'in_progress', label: 'In Progress' }, person: RAVI, progress: { done: 1, total: 6 }, at: SECONDS - 3 * 3600, edited: editedLabel('Ravi Mehta', SECONDS - 3 * 3600, NOW) },
+  { address: '30850:a:budget', title: 'Budget 2027', href: '#', status: { value: 'planned', label: 'Planned' }, progress: { done: 0, total: 4 }, at: SECONDS - 2 * 86400, edited: editedLabel('Mara Sato', SECONDS - 2 * 86400, NOW) },
+]
+
+/** Leadership's members, as anyone in the company sees them: whom to ask. */
+const MEMBERS = [
+  { id: 'r', name: RAVI.name, picture: RAVI.picture, caption: 'Owner' },
+  { id: 'm', name: MARA.name, picture: MARA.picture },
+]
+
+/**
+ * A team's page with its access: the lock before the name. From outside, its members open as a list (no Join, no Add:
+ * only a member adds someone, so you ask one of them), in place of the Ask to join drawn before (Journal, 7 December).
+ */
+function Team({ team, outside = false, nothingShared = false, membersOpen = false, children }: { team: SidebarFolder; outside?: boolean; nothingShared?: boolean; membersOpen?: boolean; children?: ReactNode }) {
+  const [members, setMembers] = useState(membersOpen)
+  const privateTeam = team.access === 'private'
   return (
     <Shell team={team.id} inside={!outside}>
+      {members && (
+        <MembersDialog
+          members={MEMBERS}
+          note={`Only a member adds someone to ${team.name}. Ask one of them.`}
+          onClose={() => setMembers(false)}
+        />
+      )}
       <div className="flex min-h-0 flex-1 flex-col">
         <TeamView
           icon={<AccessIcon access={team.access} />}
           name={team.name}
-          members={{ faces: [ANA, RAVI, MARA], count: outside ? 4 : 5 }}
-          {...(outside
-            ? {
-                conceptActions: (
-                  <Button variant={asked ? 'muted' : 'outlined'} size="small" leadingIcon={<IconDoorEnter size={16} stroke={1.5} />} onClick={() => setAsked(true)} disabledReason={asked ? 'Asked: an admin of HR answers' : undefined}>
-                    {asked ? 'Asked to join' : 'Ask to join'}
-                  </Button>
-                ),
-              }
-            : {})}
+          members={{ faces: [RAVI, MARA], count: 2 }}
+          {...(outside ? { onMembers: () => setMembers(true) } : {})}
           initiatives={[]}
           projects={
-            outside
-              ? [HR_GUIDELINES]
-              : team.id === HR.id
-                ? [
-                    HR_GUIDELINES,
-                    { address: '30850:a:payroll', title: 'Payroll 2027', href: '#', status: { value: 'in_progress', label: 'In Progress' }, person: MARA, progress: { done: 2, total: 6 }, at: SECONDS - 2 * 3600, edited: editedLabel('Mara Sato', SECONDS - 2 * 3600, NOW) },
-                    { address: '30850:a:committee', title: 'Hiring committee', href: '#', status: { value: 'planned', label: 'Planned' }, progress: { done: 0, total: 3 }, at: SECONDS - 3 * 86400, edited: editedLabel('Ana Duarte', SECONDS - 3 * 86400, NOW) },
-                  ]
-                : [
-                  { address: '30850:a:changes', title: 'Team changes for 2027', href: '#', status: { value: 'in_progress', label: 'In Progress' }, person: RAVI, progress: { done: 1, total: 6 }, at: SECONDS - 3 * 3600, edited: editedLabel('Ravi Mehta', SECONDS - 3 * 3600, NOW) },
-                  { address: '30850:a:budget', title: 'Budget 2027', href: '#', status: { value: 'planned', label: 'Planned' }, progress: { done: 0, total: 4 }, at: SECONDS - 2 * 86400, edited: editedLabel('Ana Duarte', SECONDS - 2 * 86400, NOW) },
-                ]
+            !privateTeam
+              ? INSIDE
+              : outside
+                ? nothingShared
+                  ? []
+                  : [{ ...ASK_LEADERSHIP, after: reads(true) }]
+                : [{ ...ASK_LEADERSHIP, after: reads(true) }, ...INSIDE.map((p) => ({ ...p, after: reads(false) }))]
           }
           issues={[]}
           others={0}
@@ -213,11 +228,184 @@ export const Publish: Story = {
 /** Shared with Ravi: the same project, the two of you, no team. The chip names you both. */
 export const Shared: Story = { name: 'Shared: with Ravi', render: () => <PrivateProject start={{ level: 'shared', names: ['Ravi'] }} /> }
 
-/** A private team you are not in: HR. Its name and its front (the HR guidelines, which the whole company reads), and Ask to join. The lock's tooltip says what it means. */
-export const PrivateTeamFront: Story = { name: 'Private team: its front, from outside', render: () => <Team team={HR} outside /> }
+/** A private team you are not in: Leadership. Its name, its lock, what it shares (Ask Leadership, which the whole company reads), and its members: press them to see whom to ask. The lock's tooltip says what it means. */
+export const PrivateTeamFront: Story = { name: 'Private team: from outside', render: () => <Team team={LEADERSHIP} outside /> }
 
-/** …and from inside, as a member: the guidelines, Payroll 2027 and the hiring committee, which only HR reads. */
-export const PrivateTeamInside: Story = { name: 'Private team: from inside', render: () => <Team team={HR} /> }
+/** From outside, the members open as a list: no Join and no Add. */
+export const PrivateTeamMembers: Story = {
+  name: 'Private team: its members, from outside',
+  render: () => <Team team={LEADERSHIP} outside membersOpen />,
+}
 
-/** A secret team you are in: Leadership. Nobody outside it sees it in their sidebar, search or mentions. */
-export const SecretTeam: Story = { name: 'Secret team: from inside', render: () => <Team team={LEADERSHIP} /> }
+/** A private team that shares nothing yet, from outside: its name, lock and members only. */
+export const PrivateTeamNothingShared: Story = { name: 'Private team: nothing shared, from outside', render: () => <Team team={LEADERSHIP} outside nothingShared /> }
+
+/** …and from inside, as a member: each project says who reads it, "Whole company reads" or "Leadership only". */
+export const PrivateTeamInside: Story = { name: 'Private team: from inside', render: () => <Team team={LEADERSHIP} /> }
+
+/** New team: Private is a checkbox under the name, off by default; the line says what it means. */
+function NewTeam({ fails = false }: { fails?: boolean }) {
+  const [privateTeam, setPrivate] = useState(true)
+  const { showToast } = useToast()
+  return (
+    <Shell>
+      <NewFolderDialog
+        onClose={fn()}
+        onCreate={async (name) => {
+          if (fails) {
+            showToast({ label: `Couldn't create ${name}: the server didn't answer. Try again.` })
+            return false
+          }
+          showToast({ label: `Created ${name}` })
+          return true
+        }}
+        conceptFields={
+          <>
+            <Checkbox label="Private" checked={privateTeam} onChange={setPrivate} />
+            <p className="text-body-2 text-text-secondary">{privateTeam ? 'Everyone sees the team, its members and what it shares. Only members read the rest, and only a member adds someone.' : 'Everyone reads everything in it and can join.'}</p>
+          </>
+        }
+      />
+    </Shell>
+  )
+}
+
+export const NewPrivateTeam: Story = { name: 'Creating a private team', render: () => <NewTeam /> }
+
+/** The create did not go through: the dialog stays open with what was typed, and the toast says so. */
+export const NewPrivateTeamFails: Story = {
+  name: 'Creating a private team: it fails',
+  render: () => <NewTeam fails />,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body)
+    await userEvent.type(await body.findByPlaceholderText('What is it for?'), 'Leadership')
+    await userEvent.click(await body.findByRole('button', { name: 'Create team' }))
+    await expect(await body.findByText(/Couldn't create Leadership/)).toBeVisible()
+  },
+}
+
+/** New project in Leadership: "Whole company reads" shows only when the team chosen is private, off by default. */
+export const NewProjectWhoReads: Story = {
+  name: 'Choosing who reads a new project',
+  render: function Render() {
+    const [front, setFront] = useState(false)
+    const privateIds = new Set([LEADERSHIP.id])
+    return (
+      <Shell team={LEADERSHIP.id} inside>
+        <NewProjectDialog
+          teams={[PRODUCT, LEADERSHIP, ENGINEERING].map((t) => ({ id: t.id, name: t.name ?? '', hasState: true }))}
+          team={LEADERSHIP.id}
+          suggestKey={(title) => title.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()}
+          keyProblem={() => undefined}
+          onClose={fn()}
+          onCreate={fn()}
+          conceptFields={(teamId) =>
+            privateIds.has(teamId) ? (
+              <>
+                <Checkbox label="Whole company reads" checked={front} onChange={setFront} />
+                <p className="text-body-2 text-text-secondary">{front ? 'Anyone in the company reads it and files issues; only Leadership changes it.' : 'Leadership only.'}</p>
+              </>
+            ) : null
+          }
+        />
+      </Shell>
+    )
+  },
+}
+
+/** Ask Leadership from outside: you read it and file issues; its title, description and fields are Leadership's to change. */
+function AskLeadership({ filing = false }: { filing?: boolean }) {
+  const [tab, setTab] = useState<'overview' | 'issues' | 'journal'>('issues')
+  const [view, setView] = useState<'table' | 'board'>('table')
+  const side = useSideColumn('comments')
+  const [open, setOpen] = useState(filing)
+  const mine = { ...ISSUES[1]!, title: 'Can we get a second laptop for new hires?', openedBy: ANA, assignee: undefined, project: { title: 'Ask Leadership', href: '#' } }
+  return (
+    <Shell team={LEADERSHIP.id}>
+      {open && (
+        <NewIssueDialog
+          projects={[]}
+          project={{ addr: '30850:a:ask', title: 'Ask Leadership' }}
+          onClose={() => setOpen(false)}
+          onCreate={() => (setOpen(false), true)}
+          conceptNote={<p className="text-body-2 text-text-secondary">Leadership sorts it: they set its status and who takes it.</p>}
+        />
+      )}
+      <ProjectView
+        crumbs={{ projectsHref: '#/projects', title: 'Ask Leadership' }}
+        team={{ id: LEADERSHIP.id, name: 'Leadership' }}
+        audience={<AudienceChip audience={{ level: 'front', name: 'Leadership' }} />}
+        header={{ title: 'Ask Leadership', summary: 'Questions and requests for Leadership, from anyone in the company.', description: 'File a question or a request. Leadership answers here.', descriptionFormat: 'marker', archived: false, onRename: () => false, onDescribe: () => false }}
+        conceptOutsideReason="Only Leadership changes this project"
+        onAddIssue={() => setOpen(true)}
+        tab={tab}
+        onTab={setTab}
+        view={view}
+        onView={setView}
+        issues={[mine, ...ISSUES.slice(2, 4)]}
+        issueStatuses={ISSUE_STATUSES}
+        hrefFor={hrefFor}
+        threads={[]}
+        onStartConversation={fn()}
+        onReply={fn()}
+        activity={[]}
+        history={ACTIVITY}
+        fields={{ status: 'in_progress', statuses: PROJECT_STATUSES, onStatusChange: fn(), lead: 'm', people: PEOPLE, onLeadChange: fn(), done: 3, total: 5 }}
+        menu={{ archive: 'none', onCopyLink: fn(), onArchive: fn(), onDelete: fn() }}
+        comments={side.comments}
+        overview={side.overview}
+      />
+    </Shell>
+  )
+}
+
+export const OutsiderOnFront: Story = { name: 'Someone outside: a project the company reads', render: () => <AskLeadership /> }
+
+/** Filing from outside: the title and text only; Leadership sorts it (Journal, 7 December). */
+export const OutsiderFilesIssue: Story = { name: 'Someone outside: filing an issue', render: () => <AskLeadership filing /> }
+
+/** The issue you filed, from outside: its title and text are yours to edit; its status and assignee are Leadership's. */
+export const OutsiderOwnIssue: Story = {
+  name: 'Someone outside: the issue they filed',
+  render: function Render() {
+    const side = useSideColumn('comments')
+    const [title, setTitle] = useState('Can we get a second laptop for new hires?')
+    const [description, setDescription] = useState('New hires wait a week for a laptop. Could we keep one spare?')
+    return (
+      <Shell team={LEADERSHIP.id}>
+        <IssueView
+          crumbs={{ issuesHref: '#/issues', project: { title: 'Ask Leadership', href: '#' }, ref: 'ASK-4' }}
+          team={{ id: LEADERSHIP.id, name: 'Leadership' }}
+          title={title}
+          description={description}
+          descriptionFormat="marker"
+          onRename={(v) => (setTitle(v), true)}
+          onDescribe={(v) => (setDescription(v), true)}
+          threads={[]}
+          onStartConversation={fn()}
+          onReply={fn()}
+          activity={[]}
+          history={ACTIVITY}
+          conceptFieldsReason="Leadership sets its status and who takes it"
+          fields={{ status: 'todo', statuses: ISSUE_STATUSES, onStatusChange: fn(), assignee: '', people: PEOPLE, onAssigneeChange: fn(), project: 'ask', projects: [{ value: 'ask', label: 'Ask Leadership' }], onProjectChange: fn() }}
+          menu={{ archive: 'none', onCopyLink: fn(), onArchive: fn(), onDelete: fn() }}
+          comments={side.comments}
+          overview={side.overview}
+        />
+      </Shell>
+    )
+  },
+}
+
+/** A link to a project inside Leadership, opened from outside: no title, nothing about it. */
+export const OutsiderOpensInsideLink: Story = {
+  name: 'Someone outside: a link to something inside',
+  render: () => (
+    <Shell>
+      <NoAccessNotice what="project" />
+    </Shell>
+  ),
+}
+
+/** A secret team you are in: Board. Nobody outside it sees it in their sidebar, search or mentions. */
+export const SecretTeam: Story = { name: 'Secret team: from inside', render: () => <Team team={BOARD} /> }

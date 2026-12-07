@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { FormDialog } from '@estiva-app/ui'
 import { Field } from '@/components/ui/Field'
 import { TextInput } from '@/components/ui/TextInput'
@@ -20,9 +20,11 @@ export interface NewFolderDialogProps {
   onClose: () => void
   /** Resolve `false` to keep the dialog open (the caller has said why). */
   onCreate: (name: string) => Promise<boolean>
+  /** Concept (Private teams): fields under the name, e.g. Private. */
+  conceptFields?: ReactNode
 }
 
-export function NewFolderDialog({ rename, onClose, onCreate }: NewFolderDialogProps) {
+export function NewFolderDialog({ rename, onClose, onCreate, conceptFields }: NewFolderDialogProps) {
   const [name, setName] = useState(rename ?? '')
   const trimmed = name.trim()
   // A rename to the name it already has would write and change nothing.
@@ -42,6 +44,7 @@ export function NewFolderDialog({ rename, onClose, onCreate }: NewFolderDialogPr
       <Field label="Team name">
         <TextInput value={name} onChange={(event) => setName(event.target.value)} placeholder="What is it for?" autoFocus />
       </Field>
+      {conceptFields}
     </FormDialog>
   )
 }

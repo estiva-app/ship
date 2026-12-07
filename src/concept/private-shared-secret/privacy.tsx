@@ -14,7 +14,15 @@ export type Audience =
   | { level: 'shared'; names: string[] }
   | { level: 'team'; name: string }
   | { level: 'private-team'; name: string }
+  /** On a private team's front: the whole company reads it. */
+  | { level: 'front'; name: string }
   | { level: 'secret-team'; name: string }
+
+/** Who reads a private team's thing, in the one set of words every app uses: "Leadership only" or "Whole company reads". */
+export const readsLabel = (team: string, front: boolean) => (front ? 'Whole company reads' : `${team} only`)
+
+/** The tooltip on a private team's lock, the same in every app. */
+export const LOCK_TOOLTIP = 'Private team: everyone sees the team and what it shares; only members see the rest'
 
 /** The page's concept settings: who reads it, whether you can leave private notes, and Publish for a private draft. */
 export interface PagePrivacy {
@@ -35,7 +43,10 @@ export function AudienceChip({ audience }: { audience: Audience }) {
     case 'team':
       return <TeamChip name={audience.name} />
     case 'private-team':
-      return <Chip type="neutral" leadingIcon={<IconLock size={12} stroke={1.5} />} label={audience.name} />
+      // The lock stays on the team; a thing says who reads it in words (Private teams kickoff, 7 December).
+      return <Chip type="neutral" label={readsLabel(audience.name, false)} />
+    case 'front':
+      return <Chip type="neutral" label={readsLabel(audience.name, true)} />
     case 'secret-team':
       return <Chip type="neutral" leadingIcon={<IconEyeOff size={12} stroke={1.5} />} label={audience.name} />
   }

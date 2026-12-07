@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { FormDialog } from '@estiva-app/ui'
 import { Button } from '@/components/ui/Button'
 import { DialogShell } from '@/components/ui/DialogShell'
@@ -40,7 +40,7 @@ export interface NewIssueDialogProps {
   holdKey?: string
 }
 
-export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey }: NewIssueDialogProps) {
+export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey, conceptNote }: NewIssueDialogProps & { /** Concept (Private teams): one line at the end, e.g. who sorts it. */ conceptNote?: ReactNode }) {
   // What was typed here when the sign-in last ended, back after the passkey tap (AUT-4).
   const [held] = useState(() => heldFields<NewIssueDraft>(holdKey))
   const [title, setTitle] = useState(held?.title ?? '')
@@ -97,6 +97,7 @@ export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey }
           <Select value={projectAddr} onChange={setProjectAddr} options={projects} ariaLabel="Project" />
         </Field>
       )}
+      {conceptNote}
     </FormDialog>
   )
 }
