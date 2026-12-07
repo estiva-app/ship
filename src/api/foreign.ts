@@ -380,13 +380,56 @@ export async function cardsFromCopy(references: readonly string[]): Promise<Map<
   const keys = [...new Set(objects.flatMap((object) => [object, ...(object.children ?? [])].flatMap(pubkeysOf)))]
   const people = keys.length ? await peopleViaRelay(fromCopy.query)(keys).catch(() => ({})) : {}
   const byAddress = new Map(objects.map((object) => [object.address, object]))
+  // Each card's team and each of its rows', the `h` on its event in the copy: a file in a team the person has left drops
+  // once the screen is live (Miky, 7 Dec). A copy that cannot say leaves the team unknown, and such a file drops too.
+  const addresses = [...new Set(objects.flatMap((object) => [object, ...(object.children ?? [])].flatMap((o) => (o.address ? [o.address] : []))))]
+  const teams = await read(
+    addresses.map((address) => {
+      const [kind, author, ...d] = address.split(':')
+      return { kinds: [Number(kind)], authors: [author], '#d': [d.join(':')] }
+    }),
+  )
+    .then((events) => new Map(events.map((event) => [`${event.kind}:${event.pubkey}:${event.tags.find((t) => t[0] === 'd')?.[1] ?? ''}`, event.tags.find((t) => t[0] === 'h')?.[1] ?? null])))
+    .catch(() => new Map<string, string | null>())
+  const teamOf = (object: ForeignObject) => (object.address ? teams.get(object.address) : undefined)
   return new Map(
     addressed.flatMap(([reference, address]) => {
       const object = byAddress.get(address)
       if (!object || object.unreachable) return []
-      return [[reference, { ...object, people, ...(object.children ? { children: object.children.map((child) => ({ ...child, people })) } : {}) }] as const]
+      const children = object.children?.map((child) => {
+        const row = { ...child, people }
+        copyCards.set(row, teamOf(child))
+        return row
+      })
+      const card = { ...object, people, ...(children ? { children } : {}) }
+      copyCards.set(card, teamOf(object))
+      return [[reference, card] as const]
     }),
   )
+}
+
+/** A card or row drawn from the copy, by itself, and its team: `null` in none, `undefined` when the copy could not say. */
+const copyCards = new WeakMap<ForeignObject, string | null | undefined>()
+
+/** A card or row from the copy in a team the person is not in, by the relay's rosters, or in a team the copy could not name. */
+const leftBehind = (object: ForeignObject, teamsYouAreIn: ReadonlySet<string> | undefined) => {
+  if (!copyCards.has(object)) return false
+  const team = copyCards.get(object)
+  if (team === null) return false
+  return team === undefined || !teamsYouAreIn?.has(team)
+}
+
+/**
+ * A link's card from the copy as it may stay now the screen is live: `undefined` when it is in a team the person has
+ * left (its link then waits for the relay), else the card without the rows that are. A card the relay answered, or one
+ * in no team, comes back as it is.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
+ */
+export function copyCardOnceLive(card: ForeignObject, teamsYouAreIn: ReadonlySet<string> | undefined): ForeignObject | undefined {
+  if (!copyCards.has(card)) return card
+  if (leftBehind(card, teamsYouAreIn)) return undefined
+  const children = card.children?.filter((child) => !leftBehind(child, teamsYouAreIn))
+  return children && children.length !== card.children?.length ? { ...card, children } : card
 }
 
 /**
