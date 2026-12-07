@@ -21,14 +21,20 @@ const loadShipLauncher = () =>
 /** Ship's ⌘K box, drawn as soon as its code is here (at once, once the app has been idle). */
 function ShipLauncherWhenLoaded(props: Parameters<ShipLauncherPart>[0]) {
   const [Launcher, setLauncher] = useState<ShipLauncherPart | null>(() => loadedShipLauncher)
+  const [failed, setFailed] = useState<unknown>(null)
   useEffect(() => {
     if (Launcher) return
     let live = true
-    loadShipLauncher().then((part) => live && setLauncher(() => part), () => {})
+    loadShipLauncher().then(
+      (part) => live && setLauncher(() => part),
+      (error: unknown) => live && setFailed(() => error ?? new Error('The ⌘K box could not load')),
+    )
     return () => {
       live = false
     }
   }, [Launcher])
+  // Fails as `lazy` did: to the error boundary, which shows it and reports it (a new version's reload hides it).
+  if (failed) throw failed
   return Launcher ? <Launcher {...props} /> : null
 }
 /** Fetches the box's code once the app is idle after it draws. */
