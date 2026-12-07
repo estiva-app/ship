@@ -15,6 +15,7 @@ import { leave, press, rewrite, stubLayout, typeAtEnd } from '@/test/inlineText'
 import { actInField } from '@/pages/act'
 import { IssueView, type IssueViewProps } from './IssueView'
 import { ProjectView, type ProjectViewProps } from './ProjectView'
+import { planOf } from '@estiva-app/interop'
 
 const view = (extra: Partial<IssueViewProps> = {}) => (
   <IssueView
@@ -424,6 +425,65 @@ describe('the page without its details column (ONE-6, step 4b)', () => {
     render(projectView('issues'))
     expect(document.querySelector('[data-page-fields]')).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Status' })).toBeNull()
+  })
+})
+
+describe("ProjectView, the Issues tab as the project's plan (ISSU-3)", () => {
+  const row = (n: number, status: string) => ({ addr: `30851:a:${n}`, id: `${n}`, ref: `REL-${n}`, title: `Issue ${n}`, status, openedBy: {}, at: 1 })
+  const milestones = ['Shared package', 'Ship reads it', 'Nothing yet'].map((name, i) => ({ id: `m${i + 1}`, number: i + 1, name, listed: true, prev: { listed: '', name: '', note: '', order: '' }, prevAt: 0 }))
+  // The rows with where each sits, grouped by the rule the page uses: interop's planOf.
+  const placed: [ReturnType<typeof row>, string | undefined, number][] = [
+    [row(1, 'done'), 'm1', 1],
+    [row(4, 'done'), 'm2', 2],
+    [row(3, 'todo'), 'm2', 4],
+    [row(2, 'in_progress'), 'm2', 3],
+    [row(5, 'todo'), undefined, 0],
+  ]
+  const plan = planOf(milestones, placed.map(([r]) => r), (r) => {
+    const [, milestone, since] = placed.find(([one]) => one === r)!
+    return { milestone, since, closed: r.status === 'done' }
+  })!
+  const open = { header: { title: 'Relay Migration', description: '', descriptionFormat: 'marker' as const, archived: false, onRename: vi.fn(), onDescribe: vi.fn() } }
+  const bars = () => [...document.querySelectorAll('tbody[data-milestone] tr:first-child')].map((tr) => tr.textContent)
+  const titles = () => [...document.querySelectorAll('tbody[data-milestone] a')].map((a) => a.textContent)
+
+  it('lists each milestone in order, the one being built marked, open issues first, No milestone last, a finished one folded', async () => {
+    render(projectView('issues', { ...open, issues: placed.map(([r]) => r), plan, onAddIssueIn: vi.fn() }))
+    const drawn = bars()
+    expect(drawn.map((text) => text?.match(/^(\d\. [\w ]+?|No milestone)(?=Building|\d|$)/)?.[1])).toEqual(['1. Shared package', '2. Ship reads it', '3. Nothing yet', 'No milestone'])
+    expect(screen.getAllByText('Building now')).toHaveLength(1)
+    expect(drawn[1]).toContain('Building now')
+    // Milestone 1 is finished and starts folded; 2 lists open issues in the order they were put in, then the done one.
+    expect(titles()).toEqual(['Issue 2', 'Issue 3', 'Issue 4', 'Issue 5'])
+    expect(screen.getByText('No issues yet.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /1\. Shared package/ }))
+    expect(titles()).toContain('Issue 1')
+    cleanup()
+  })
+
+  it('"+" on a bar asks for a new issue in that milestone, and none is offered where Add issue is not', async () => {
+    const onAddIssueIn = vi.fn()
+    const { unmount } = render(projectView('issues', { ...open, issues: placed.map(([r]) => r), plan, onAddIssueIn }))
+    const plus = screen.getAllByRole('button', { name: 'New issue in this milestone' })
+    expect(plus).toHaveLength(3)
+    await userEvent.click(plus[1]!)
+    expect(onAddIssueIn).toHaveBeenCalledWith('m2')
+    unmount()
+    // An archived project takes no issue: the same plan, with no "+".
+    render(projectView('issues', { issues: placed.map(([r]) => r), plan, onAddIssueIn, onAddIssue: undefined }))
+    expect(bars()).toHaveLength(4)
+    expect(screen.queryByRole('button', { name: /New issue/ })).toBeNull()
+    cleanup()
+  })
+
+  it('a project with no milestones lists its issues flat, and the Board is unchanged', () => {
+    const { unmount } = render(projectView('issues', { ...open, issues: placed.map(([r]) => r) }))
+    expect(document.querySelector('tbody[data-milestone]')).toBeNull()
+    expect(screen.getByText('Issue 1')).toBeInTheDocument()
+    unmount()
+    render(projectView('issues', { ...open, issues: placed.map(([r]) => r), plan, view: 'board' }))
+    expect(document.querySelector('tbody[data-milestone]')).toBeNull()
+    cleanup()
   })
 })
 

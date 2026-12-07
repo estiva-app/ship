@@ -2,7 +2,7 @@ import { newestDrawn, useMarkRead, useShownThreads } from '@/lib/useMarkRead'
 import { useNewSince } from '@/lib/useNewSince'
 import { ownConversations, recordChannel } from '@/lib/ownConversation'
 import { resolveBlockAnchor, toRenderTree, type ContentFormat, type Embed, type LinkResolver, type PartPointer, type SignedEvent } from '@estiva-app/protocol'
-import { fileUrlOf, linksIn, mentionedInOf } from '@estiva-app/interop'
+import { fileUrlOf, linksIn, mentionedInOf, planOf } from '@estiva-app/interop'
 import { fileUrl, heldLinkWords } from '@/api/fileLinks'
 import { knownLinkValue, links, useAskLinks } from '@/api/linkCards'
 import { MAX_LINKS_PER_MESSAGE } from '@/lib/linksNamingCards'
@@ -623,12 +623,14 @@ export function ProjectPage({
     },
   )
   const [dialog, setDialog] = useState<'issue' | 'delete' | 'move' | 'archive' | null>(null)
+  // Which milestone "+" files the next new issue into (ISSU-3); '' for none, as Add issue does.
+  const [newIn, setNewIn] = useState('')
   const unfinished = useUnfinished('Issue')
   const newIssueHold = project && `new-issue:${project.addr}`
   useReopenHeld(newIssueHold, () => setDialog('issue'))
   // ⌘K's Add issue here (KIN-6): this project's own Add issue, while it takes one (not archived, not deleted).
   const takesIssues = !!project && !project.deleted && !archives.ofProject(project.addr)
-  useFormHere('issue', useMemo(() => (takesIssues ? () => setDialog('issue') : undefined), [takesIssues]))
+  useFormHere('issue', useMemo(() => (takesIssues ? () => (setNewIn(''), setDialog('issue')) : undefined), [takesIssues]))
   const record = recordChannel(project?.contentFolder, teams)
   /*
     The conversations this page draws, read for it (APP-5): its own Folders,
@@ -667,6 +669,18 @@ export function ProjectPage({
         return { ...rowFor(issue, state, directory), openedBy: directory.personOf(issue.author), at: Math.max(touched?.createdAt ?? issue.createdAt, changedAt[issue.addr] ?? 0) }
       }),
     [listed, state, directory, changedAt],
+  )
+  // The list view as the project's plan (ISSU-3): its issues under its milestones, as interop's `planOf` groups them
+  // for every app. Undefined for a project with none, which lists flat. `listed` and `issues` are the same issues, in order.
+  const plan = useMemo(
+    () =>
+      project?.milestones &&
+      planOf(project.milestones, issues, (row) => {
+        const issue = listed[issues.indexOf(row)]
+        const into = issue?.fields.milestone
+        return { milestone: into?.value || undefined, since: into?.at ?? 0, closed: issue?.stage === 'done' || issue?.stage === 'dropped' }
+      }),
+    [project, listed, issues],
   )
 
   const { events: elsewhere, reread: rereadElsewhere } = useMentionsElsewhere(project?.addr, state)
@@ -1106,7 +1120,7 @@ export function ProjectPage({
           descriptionBy: project.fields.description && project.fields.description.by !== me ? (directory.profileOf(project.fields.description.by)?.name ?? null) : null,
         }}
         // Nothing new under an archived project, its team's archive included, until it is unarchived (Decided 2026-10-23).
-        {...(archive ? {} : { onAddIssue: () => setDialog('issue') })}
+        {...(archive ? {} : { onAddIssue: () => (setNewIn(''), setDialog('issue')) })}
         tab={tab}
         onTab={(next) => go({ name: 'project', d: project.id, slug: project.title, view, tab: next })}
         comments={side.comments}
@@ -1189,6 +1203,8 @@ export function ProjectPage({
         view={view}
         onView={(next) => go({ name: 'project', d: project.id, slug: project.title, view: next, tab })}
         issues={issues}
+        {...(plan ? { plan } : {})}
+        {...(archive ? {} : { onAddIssueIn: (milestone: string) => (setNewIn(milestone), setDialog('issue')) })}
         issueStatuses={ISSUE_STATUSES}
         hrefFor={hrefForIssue}
         related={shownRelated}
@@ -1321,10 +1337,11 @@ export function ProjectPage({
           holdKey={newIssueHold}
           onClose={() => {
             unfinished.forget()
+            setNewIn('')
             setDialog(null)
           }}
           onCreate={async (draft) => {
-            const result = await createIssue(project, state, draft, unfinished.held())
+            const result = await createIssue(project, state, draft, unfinished.held(), newIn || undefined)
             if (!unfinished.landed(result, say)) return false
             await refresh([result.folder ?? project.contentFolder])
             say('Issue created')

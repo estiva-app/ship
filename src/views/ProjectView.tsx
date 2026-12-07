@@ -19,6 +19,8 @@ import type { ActivityItem } from '@/components/Activity'
 import type { HistoryEntry } from '@/components/History'
 import type { IssueRowData } from '@/components/IssueRow'
 import { IssuesTable, type IssuesTableRow } from '@/components/IssuesTable'
+import { IssuesPlan } from '@/components/IssuesPlan'
+import type { PlanGroup } from '@estiva-app/interop'
 import { ProjectFields, type ProjectFieldsProps } from '@/components/PageFields'
 import { PageActions, type PageActionsProps } from '@/components/PageActions'
 import { OverviewPanel, type OverviewPanelProps } from '@/components/OverviewPanel'
@@ -71,6 +73,10 @@ export interface ProjectViewProps {
   view: 'table' | 'board'
   onView: (view: 'table' | 'board') => void
   issues: IssuesTableRow[]
+  /** The list view grouped under the project's milestones (ISSU-3); absent for a project with none, which lists flat. The Board is unchanged. */
+  plan?: PlanGroup<IssuesTableRow>[]
+  /** "+" on a milestone's bar: Add issue, filed into it (`''`: none). Shown only where Add issue is. */
+  onAddIssueIn?: (milestone: string) => void
   issueStatuses: StatusEntry[]
   hrefFor: (issue: IssueRowData) => string
   /** Foreign files placed under this project — RFC 0.5 §10.7: the Overview's "Related", drawn only when there is something to say; see `hasRelated`. */
@@ -152,7 +158,7 @@ export const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; un
 ]
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -240,7 +246,10 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
 
         {tab === 'issues' && archivedNotice}
         {tab === 'issues' &&
-          (!issues.length ? (
+          (plan && view === 'table' ? (
+            // Its milestones draw even before an issue is in one: each says it has none yet.
+            <IssuesPlan plan={plan} statuses={issueStatuses} hrefFor={hrefFor} {...(onAddIssue && onAddIssueIn && !readOnlyReason ? { onNew: onAddIssueIn } : {})} />
+          ) : !issues.length ? (
             <EmptyState scope="section" message="No issues yet." />
           ) : view === 'board' ? (
             <Board issues={issues} statuses={issueStatuses} hrefFor={hrefFor} />

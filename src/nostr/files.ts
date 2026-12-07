@@ -10,7 +10,7 @@
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-is-its-fields-each-kept-in-order-by-the-relay.md
  */
 import { contentFormatOf, type ContentFormat, type SignedEvent } from '@estiva-app/protocol'
-import { historyOf, projectEvents, textOf, type FileChange, type ForeignObject, type Stage } from '@estiva-app/interop'
+import { historyOf, milestonesOfObject, projectEvents, textOf, type FileChange, type ForeignObject, type Milestone, type Stage } from '@estiva-app/interop'
 import { DEFAULT_ISSUE_STATUS, DEFAULT_PROJECT_STATUS, KIND, projectStage } from './kinds'
 import { manifestContent } from './manifest'
 
@@ -118,6 +118,13 @@ export interface Project {
   rootId?: string
   /** Provenance for every field a change touched. Drives "changed by" in the UI. */
   fields: FoldedFields
+  /**
+   * Its milestones in the plan's order, numbered from 1 (ISSU-3); absent for a
+   * project with none, whose issues list flat. An issue names one by id in its
+   * `milestone` field, counted only while this list holds it.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-milestone-is-a-property-of-its-project-and-an-issue-names-the-one-it-is-in.md
+   */
+  milestones?: Milestone[]
 }
 
 export interface Issue {
@@ -298,6 +305,9 @@ export function readFiles(events: readonly SignedEvent[]): { projects: Project[]
       // read as written.
       project.stage = object.slots.status?.stage ?? projectStage(status, object.fields?.status?.stage)
       project.archived = !!object.archived
+      // Its plan (ISSU-3): the milestones on its list, in their order, from the changes this read counted.
+      const milestones = milestonesOfObject(object)
+      if (milestones.length) project.milestones = milestones
       projects.push(project)
       named.set(object, project)
       records.set(project, object.record!)
