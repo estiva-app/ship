@@ -9,8 +9,8 @@ import type { ForeignObject } from './foreign'
 const resolveForeign = vi.fn<(reference: string) => Promise<ForeignObject | null>>()
 const cardsFromCopy = vi.fn<(references: readonly string[]) => Promise<Map<string, ForeignObject>>>()
 // Which cards from the copy are in a team the person has left: here, any card titled 'left team'.
-const copyCardDrops = (object: ForeignObject) => (object as unknown as { title: string }).title === 'left team'
-vi.mock('@/api/foreign', () => ({ resolveForeign: (r: string) => resolveForeign(r), cardsFromCopy: (refs: readonly string[]) => cardsFromCopy(refs), copyCardDrops: (o: ForeignObject) => copyCardDrops(o) }))
+const copyCardOnceLive = (object: ForeignObject) => ((object as unknown as { title: string }).title === 'left team' ? undefined : object)
+vi.mock('@/api/foreign', () => ({ resolveForeign: (r: string) => resolveForeign(r), cardsFromCopy: (refs: readonly string[]) => cardsFromCopy(refs), copyCardOnceLive: (o: ForeignObject) => copyCardOnceLive(o) }))
 
 const { useForeignObjects } = await import('./useForeignObjects')
 

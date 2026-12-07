@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { cardsFromCopy, copyCardDrops, resolveForeign, type ForeignObject } from '@/api/foreign'
+import { cardsFromCopy, copyCardOnceLive, resolveForeign, type ForeignObject } from '@/api/foreign'
 import { DrawnFromCopy, TeamsYouAreIn } from '@/pages/useHeldPick'
 import { useRefresh } from '@/lib/useRefresh'
 
@@ -174,7 +174,7 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   // Once the screen is live, a card from the copy in a team the person has left drops at once (Miky, 7 Dec): its link
   // waits for the relay. Every other card from the copy stays until the relay answers for its link.
   return useMemo(
-    () => (objects && !fromCopyNow ? objects.map((object) => (object && copyCardDrops(object, teamsYouAreIn) ? undefined : object)) : objects),
+    () => (objects && !fromCopyNow ? objects.map((object) => (object ? copyCardOnceLive(object, teamsYouAreIn) : object)) : objects),
     [objects, fromCopyNow, teamsYouAreIn],
   )
 }
