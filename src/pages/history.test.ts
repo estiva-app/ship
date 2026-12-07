@@ -137,21 +137,18 @@ describe("an issue's milestone in its History (ISSU-5)", () => {
       .map((entry) => entry.text)
       .reverse()
 
-  it('names the milestone it was put in as the plan numbers it, and says when it was taken out, never an id', () => {
-    expect(lines([change('milestone', 'm2', ISSUE), change('milestone', '', ISSUE), change('milestone', 'gone', ISSUE)])).toEqual([
+  it('names the milestone it was put in and the one it was taken out of, as the plan numbers them, never an id', () => {
+    expect(lines([change('milestone', 'm2', ISSUE), change('milestone', '', ISSUE), change('milestone', 'gone', ISSUE), change('milestone', '', ISSUE)])).toEqual([
       'moved it to milestone 2. Ship reads it',
-      'took it out of its milestone',
+      'took it out of milestone 2. Ship reads it',
       'moved it to a milestone since removed',
+      'took it out of its milestone',
     ])
   })
 
-  it('says a move to another project and its milestone emptied, written as one change, as both', () => {
+  it('says a move to another project that empties its milestone, written as one change, as the move alone', () => {
     const move = change('project', OTHER, ISSUE)
-    expect(lines([change('milestone', 'm1', ISSUE), move, { ...move, field: 'milestone', value: '' }])).toEqual([
-      'moved it to milestone 1. Shared package',
-      'moved it to Another',
-      'took it out of its milestone',
-    ])
+    expect(lines([change('milestone', 'm1', ISSUE), move, { ...move, field: 'milestone', value: '' }])).toEqual(['moved it to milestone 1. Shared package', 'moved it to Another'])
   })
 })
 
