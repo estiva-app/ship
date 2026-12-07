@@ -6,13 +6,10 @@ import { numbered } from './Plan'
 import type { Line, Milestone, Place } from './fixtures'
 
 /*
-  CONCEPT — Scope to decide as it ships (ScopeToDecide.tsx, SCO-5 to SCO-8), with what this project adds:
-  - an issue filed into the project with no milestone, or moved in from another project, waits here beside the To-dos
-    (Miky, 18 Nov: "both the rough notes and the issues to sort out, one list"); it is an ordinary issue, and "Scope to
-    decide" is where it is listed, not a status;
+  CONCEPT — Scope to decide as it ships (ScopeToDecide.tsx, SCO-5 to SCO-8), still To-dos only: an issue with no
+  milestone is under No milestone in the plan instead (Miky, 7 Dec, on the prototype). What this project adds:
   - Claude's suggestion can name a milestone, one more group, "Into 4. …", with Accept all as every group has it;
-  - Make it an issue asks which milestone; a waiting issue's three answers are into a milestone, to another project, or
-    cancelled (Decided, 7 Dec).
+  - Make it an issue asks which milestone, No milestone last.
   The ⋮ on a waiting line stands in for the buttons of the opened line, which this story does not draw: they are
   today's, with Make it an issue asking which milestone.
 */
@@ -77,6 +74,8 @@ function LineMenu({ line, milestones, onAnswer }: { line: Line; milestones: Mile
       {milestones.map((m) => (
         <MenuItem key={m.id} label={numbered(m, milestones)} onClick={() => onAnswer([{ line, to: { to: 'milestone', id: m.id } }])} />
       ))}
+      <MenuSeparator />
+      <MenuItem label="No milestone" onClick={() => onAnswer([{ line, to: { to: 'milestone', id: '' } }])} />
     </MenuSub>
   )
   return (
@@ -88,22 +87,11 @@ function LineMenu({ line, milestones, onAnswer }: { line: Line; milestones: Mile
         </IconButton>
       }
     >
-      {line.kind === 'todo' ? (
-        <>
-          {into('Make it an issue in')}
-          <MenuItem label="Make it an issue in another project…" onClick={() => onAnswer([{ line, to: { to: 'project', title: 'another project' } }])} />
-          <MenuSeparator />
-          <MenuItem label="Keep for Later" onClick={() => onAnswer([{ line, to: { to: 'keep' } }])} />
-          <MenuItem label="Not doing" onClick={() => onAnswer([{ line, to: { to: 'turn-down' } }])} />
-        </>
-      ) : (
-        <>
-          {into('Into a milestone')}
-          <MenuItem label="Move to another project…" onClick={() => onAnswer([{ line, to: { to: 'project', title: 'another project' } }])} />
-          <MenuSeparator />
-          <MenuItem label="Cancel issue" destructive onClick={() => onAnswer([{ line, to: 'cancel' }])} />
-        </>
-      )}
+      {into('Make it an issue in')}
+      <MenuItem label="Make it an issue in another project…" onClick={() => onAnswer([{ line, to: { to: 'project', title: 'another project' } }])} />
+      <MenuSeparator />
+      <MenuItem label="Keep for Later" onClick={() => onAnswer([{ line, to: { to: 'keep' } }])} />
+      <MenuItem label="Not doing" onClick={() => onAnswer([{ line, to: { to: 'turn-down' } }])} />
     </Menu>
   )
 }

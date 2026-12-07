@@ -30,6 +30,8 @@ export interface OverviewPanelProps {
   /** The page's own address: its links in the mentions keep their chip and draw no card (WID-3). */
   about?: string
   nameOf?: (pubkey: string) => string
+  /** CONCEPT (issues by milestone): a project's Milestones, first, where they are added and managed (Miky, 7 Dec). */
+  milestones?: ReactNode
 }
 
 /**
@@ -38,9 +40,10 @@ export interface OverviewPanelProps {
  * draws them; then its "History"; then its "Topics", the rail's until the rail went (TOP-5); then "Related", what
  * was placed under it, when there is any. One scroll for all four, as Peek's (27 September).
  */
-export function OverviewPanel({ activity, activityTruncated, loading, history, historyFold, topics, related, about, nameOf }: OverviewPanelProps) {
+export function OverviewPanel({ activity, activityTruncated, loading, history, historyFold, topics, related, about, nameOf, milestones }: OverviewPanelProps) {
   return (
     <Panel title="Overview" className="min-h-0 w-96 flex-1" bodyClassName="flex flex-col pb-4">
+      {milestones}
       {/* Peek's spacing: 16px above the heading, its own 8px inset brought to the cards' 16px edge, its count beside it. */}
       <SectionHeader title="Activity" count={activity.length > 0 ? activity.length : undefined} hover="none" className="mx-2 mt-4" />
       <div className="px-4 pb-4 pt-1">

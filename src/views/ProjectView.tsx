@@ -144,6 +144,8 @@ export interface ProjectViewProps {
   scope?: ReactNode
   /** CONCEPT (issues by milestone): the list view grouped by the project's milestones, in the table's place. Absent: the table, as today. */
   plan?: ReactNode
+  /** CONCEPT (issues by milestone): the Milestones section, first in the Overview beside the page. */
+  milestones?: ReactNode
 }
 
 /** Overview, Issues and the Journal (THE-28): its dot while an entry in it is new to you. */
@@ -154,7 +156,7 @@ export const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; un
 ]
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, plan }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, issueStatuses, hrefFor, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, plan, milestones }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -263,7 +265,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
       {/* Its Overview, in the comments' place (ONE-6, step 4d): Activity, History, and what is placed under it ("Related"). */}
       {overview.shown && !entryColumn && (
         <div className="flex shrink-0 flex-col border-l border-border-default" data-overview-column>
-          <OverviewPanel activity={activity} activityTruncated={activityTruncated} loading={mentionsLoading} history={history} historyFold={historyFold} topics={topics} related={related} about={about} nameOf={header.nameOf} />
+          <OverviewPanel activity={activity} activityTruncated={activityTruncated} loading={mentionsLoading} history={history} historyFold={historyFold} topics={topics} related={related} about={about} nameOf={header.nameOf} milestones={milestones} />
         </div>
       )}
       {/* Its comments, the kit's one column, 384px beside the page on both tabs, Issues too (Katerina, 2 November: A). */}

@@ -66,7 +66,7 @@ export const ISSUES: PlanIssue[] = [
   issue(8, 'Accept and Accept all put To-dos where Claude suggested', 'todo', 'm-ship', 0.5),
 ]
 
-/** Filed straight into the project by Miky with no milestone: it waits in Scope to decide (Decided, 7 Dec). */
+/** Filed straight into the project by Miky with no milestone: it is under No milestone (Miky, 7 Dec, on the prototype). */
 export const FILED: PlanIssue = issue(9, 'A To-do turned back keeps its issue number, and Ship’s next new issue can take the same number', 'todo', '', 0.1, { openedBy: MIKY, assignee: undefined })
 
 /** Imagined: an issue moved in from the Feedback & Bugs project; it arrives with no milestone. */
@@ -78,10 +78,13 @@ export const MOVED: PlanIssue = {
   movedFrom: 'Ship: Feedback & Bugs',
 }
 
+/** Every issue of the project, the two with no milestone last, as they were put in. */
+export const PLAN_ISSUES: PlanIssue[] = [...ISSUES, MOVED, FILED]
+
 /** Where Claude would put a line: a milestone of this project, another project, Later or Not doing; none when it has not said. */
 export type Place = { to: 'milestone'; id: string } | { to: 'project'; title: string } | { to: 'keep' } | { to: 'turn-down' } | { to: 'none' }
 
-/** A line waiting in Scope to decide: a To-do (a rough note), or an issue filed or moved in with no milestone. */
+/** A To-do (a rough note) in Scope to decide, Later or Not doing. */
 export interface Line {
   id: string
   kind: 'todo' | 'issue'
@@ -100,13 +103,12 @@ export interface Line {
 
 const todo = (id: string, title: string, foundIn: string, hoursAgo: number, suggestion: Place, reason?: string): Line => ({ id, kind: 'todo', title, foundIn, at: NOW - hoursAgo * 3600, suggestion, ...(reason ? { reason } : {}) })
 
+/** To-dos waiting in Scope to decide. An issue with no milestone is not here: it is under No milestone in the plan (Miky, 7 Dec). */
 export const WAITING: Line[] = [
-  { id: FILED.id, kind: 'issue', title: FILED.title, ref: FILED.ref, filedBy: 'Miky', at: FILED.at, suggestion: { to: 'milestone', id: 'm-ship' }, reason: 'Two issues with one number, made by the convert this milestone ships.' },
   todo('t-retry', 'If Ship’s whole read fails after a project opened, Scope to decide keeps its loading list with no Try again', 'SCO-5', 5, { to: 'milestone', id: 'm-ship' }, 'A list that never finishes, on the screen this milestone builds.'),
   todo('t-fail', 'When Claude’s suggestions fail to load, Scope to decide still lists the To-dos under No suggestion instead of an error', 'SCO-5', 6, { to: 'milestone', id: 'm-ship' }, 'The same screen: it says nothing is suggested when the read failed.'),
   todo('t-undo', 'Undo of a To-do made an issue is only in the opened To-do’s panel; once it is closed, turning it back needs Claude', 'SCO-7', 3, { to: 'keep' }, 'Rare, and Claude can turn it back meanwhile.'),
   todo('t-peek', 'Peek shows no suggestion on a To-do, so a person can accept Claude’s pick only in Ship', '', 20, { to: 'project', title: 'Issues grouped by milestone in Ship' }, 'Peek reads the plan there; the suggestion goes with it.'),
-  { id: MOVED.id, kind: 'issue', title: MOVED.title, ref: MOVED.ref, filedBy: 'Miky', movedFrom: MOVED.movedFrom, at: MOVED.at, suggestion: { to: 'none' } },
   todo('t-found', 'A To-do about the project itself shows where it came up in the Found in column, not an empty cell', 'SCO-5', 7, { to: 'none' }),
 ]
 

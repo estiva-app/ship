@@ -26,8 +26,6 @@ export interface NewIssueDraft {
   summary: string
   description: string
   projectAddr: string
-  /** CONCEPT (issues by milestone): the milestone it goes into, by id; `''` for none, so it waits in Scope to decide. */
-  milestone?: string
 }
 
 export interface NewIssueDialogProps {
@@ -40,15 +38,9 @@ export interface NewIssueDialogProps {
   onCreate: (draft: NewIssueDraft) => Promise<boolean | void> | boolean | void
   /** Where its unsaved fields are held when the sign-in ends while it is open (AUT-4); the page reopens it from there. */
   holdKey?: string
-  /**
-   * CONCEPT (issues by milestone): the project's milestones, `''` first for none; `start` is the one a milestone's "+"
-   * opened it from. Absent for a project with no milestones: no field, as today.
-   */
-  milestones?: { options: SelectOption[]; start: string }
 }
 
-export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey, milestones }: NewIssueDialogProps) {
-  const [milestone, setMilestone] = useState(milestones?.start ?? '')
+export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey }: NewIssueDialogProps) {
   // What was typed here when the sign-in last ended, back after the passkey tap (AUT-4).
   const [held] = useState(() => heldFields<NewIssueDraft>(holdKey))
   const [title, setTitle] = useState(held?.title ?? '')
@@ -90,7 +82,7 @@ export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey, 
       title={heading}
       submitLabel="Create issue"
       ready={canSubmit}
-      onSubmit={() => onCreate({ title: title.trim(), summary: summaryText(summary), description: description.trim(), projectAddr, ...(milestones ? { milestone } : {}) })}
+      onSubmit={() => onCreate({ title: title.trim(), summary: summaryText(summary), description: description.trim(), projectAddr })}
       onClose={close}
     >
       <Field label="Title" required>
@@ -103,11 +95,6 @@ export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey, 
       {!project && (
         <Field label="Project" required>
           <Select value={projectAddr} onChange={setProjectAddr} options={projects} ariaLabel="Project" />
-        </Field>
-      )}
-      {milestones && (
-        <Field label="Milestone" helper={milestone ? undefined : 'It waits in Scope to decide until someone places it.'}>
-          <Select value={milestone} onChange={setMilestone} options={milestones.options} ariaLabel="Milestone" />
         </Field>
       )}
     </FormDialog>
