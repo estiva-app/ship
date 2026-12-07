@@ -26,7 +26,7 @@ export function SummaryField({ value, onChange }: { value: string; onChange: (va
   const long = summaryLength(value) > SUMMARY_LIMIT
   return (
     // @estiva-escape(no-field-outside-a-form): one field of the New issue and New project forms, drawn only inside their Form
-    <Field label="Summary" helper={long ? undefined : 'One or two sentences. It shows under the title, in lists and on cards.'}>
+    <Field label="Summary">
       <Textarea value={value} onChange={(e) => onChange(e.target.value)} placeholder="What is it for, in a sentence?" className={long ? 'h-[80px]' : 'h-[60px]'} />
       <SummaryCount text={value} />
     </Field>

@@ -40,7 +40,6 @@ export function NewFolderDialog({ rename, onClose, onCreate, conceptFields }: Ne
       onSubmit={() => onCreate(trimmed)}
       onClose={onClose}
     >
-      {rename === undefined && <p className="text-body-2 text-text-secondary">A place for projects, shown to everyone at the top of the sidebar.</p>}
       <Field label="Team name">
         <TextInput value={name} onChange={(event) => setName(event.target.value)} placeholder="What is it for?" autoFocus />
       </Field>

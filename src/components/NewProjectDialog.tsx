@@ -114,7 +114,7 @@ export function NewProjectDialog({ teams, team: startTeam, title: startTitle, su
       <Field
         label="Team"
         required
-        helper={teams?.length === 0 ? 'No teams to file into — the relay did not answer, or there are none yet.' : 'Its issues and conversation live in this team.'}
+        helper={teams?.length === 0 ? 'No teams to file into — the relay did not answer, or there are none yet.' : undefined}
       >
         <Select
           value={teamId}
