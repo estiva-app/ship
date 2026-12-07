@@ -1,0 +1,33 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Issues/IssuesTableFrame" />
+
+# IssuesTableFrame
+
+The issue table's card, scroll area and column headings, with its bodies given.
+
+**Seen in** *Pages*: a project's Issues tab, as the flat table (`IssuesTable`)
+and as the plan grouped under its milestones (`IssuesPlan`, ISSU-3).
+
+## When
+
+- **Rows of issues in the table's columns**, grouped by something the caller
+  draws as its own `tbody`, as the plan draws one per milestone.
+
+## When not
+
+- **A plain list of issues**: `IssuesTable` already puts them in one body.
+- **Issues in a list rather than a table**: `IssueList`, one `IssueRow` each.
+
+## How
+
+```tsx
+<IssuesTableFrame className="w-full">
+  <tbody>{issues.map((issue) => <IssuesTableIssue key={issue.addr} issue={issue} statuses={statuses} hrefFor={hrefFor} />)}</tbody>
+</IssuesTableFrame>
+```
+
+## What it owns
+
+- The card, and the scroll area a table wider than its box scrolls in sideways.
+- The column headings: ref, Title, Status, Assignee, Opened by, Updated.

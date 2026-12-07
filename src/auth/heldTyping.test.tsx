@@ -47,9 +47,9 @@ async function load() {
   const { SessionGate } = await import('./SessionGate')
   const { LiveDescription } = await import('@/components/editing/LiveDescription')
   const { NewIssueDialog } = await import('@/components/NewIssueDialog')
-  const { useReopenHeld } = await import('./heldTyping')
+  const { useReopenHeld, useHeldChoice } = await import('./heldTyping')
   const { ConversationBox } = await import('@/components/conversations/ConversationBox')
-  return { id, stop, SessionGate, LiveDescription, NewIssueDialog, ConversationBox, useReopenHeld }
+  return { id, stop, SessionGate, LiveDescription, NewIssueDialog, ConversationBox, useReopenHeld, useHeldChoice }
 }
 
 /** Estiva ID refuses the next renewal: the sign-in has ended. */
@@ -177,6 +177,55 @@ it('keeps a New issue dialog open through the passkey trip, with what was typed 
   expect(((await screen.findByRole('textbox', { name: /Title/ })) as HTMLInputElement).value).toBe('Sign-in keeps my text')
   expect((screen.getByRole('textbox', { name: /Description/ }) as HTMLTextAreaElement).value).toBe('Seen on 18 Aug')
   expect(create).not.toHaveBeenCalled()
+  page.stop()
+})
+
+/** A project's plan, as `ProjectPage` wires it (ISSU-3): "+" on milestone m2 opens New issue filed there. */
+function PlanHarness({ p, filed }: { p: Awaited<ReturnType<typeof load>>; filed: (milestone: string) => void }) {
+  const [adding, setAdding] = useState(false)
+  const into = p.useHeldChoice('new-issue-in:p', adding)
+  p.useReopenHeld('new-issue:p', () => {
+    into.restore()
+    setAdding(true)
+  })
+  return (
+    <>
+      <button onClick={() => (into.set('m2'), setAdding(true))}>New issue in this milestone</button>
+      {adding && (
+        <p.NewIssueDialog
+          projects={[{ value: '30850:x:p', label: 'Plan' }]}
+          holdKey="new-issue:p"
+          onClose={() => (into.set(''), setAdding(false))}
+          onCreate={() => (filed(into.value), true)}
+        />
+      )}
+    </>
+  )
+}
+
+it('keeps a New issue opened by "+" on a milestone filing into that milestone after the passkey trip', async () => {
+  signIn()
+  const filed = vi.fn()
+  let page = await load()
+  const plan = (p: typeof page) => (
+    <p.SessionGate>
+      <PlanHarness p={p} filed={filed} />
+    </p.SessionGate>
+  )
+  render(plan(page))
+  fireEvent.click(screen.getByRole('button', { name: 'New issue in this milestone' }))
+  fireEvent.change(screen.getByRole('textbox', { name: /Title/ }), { target: { value: 'Placed in two' } })
+
+  await signInEnds(page.id)
+
+  page.stop()
+  cleanup()
+  signIn()
+  page = await load()
+  render(plan(page))
+  expect(((await screen.findByRole('textbox', { name: /Title/ })) as HTMLInputElement).value).toBe('Placed in two')
+  fireEvent.click(screen.getByRole('button', { name: 'Create issue' }))
+  await waitFor(() => expect(filed).toHaveBeenCalledWith('m2'))
   page.stop()
 })
 

@@ -286,6 +286,23 @@ describe('a new issue', () => {
     expect(sent).toEqual([])
   })
 
+  it('"+" on a milestone files it there: its milestone is a first change after its text, and it reads in that milestone (ISSU-3)', async () => {
+    const planned = { ...(project as object), milestones: [{ id: 'm1aaaaaaaaaa', number: 1, name: 'Ship reads it', listed: true }] } as never
+    const result = await createIssue(planned, { projects: [planned], issues: [] }, { title: 'Two', description: 'Its words' }, undefined, 'm1aaaaaaaaaa')
+    expect(result.ok).toBe(true)
+    const [record, text, milestone] = sent
+    expect([text!.kind, tagOf(text!, 'field')]).toEqual([1851, 'description'])
+    expect(milestone && [milestone.kind, tagOf(milestone, 'a'), tagOf(milestone, 'field'), tagOf(milestone, 'value'), tagOf(milestone, 'prev'), tagOf(milestone, 'h')]).toEqual([1851, addrOf(record!), 'milestone', 'm1aaaaaaaaaa', record!.id, FOLDER])
+    expect(readState(held).issues[0]!.fields.milestone?.value).toBe('m1aaaaaaaaaa')
+  })
+
+  it('Add issue, or "+" on a milestone removed meanwhile, files it under No milestone: no milestone change is sent', async () => {
+    const planned = { ...(project as object), milestones: [{ id: 'm1aaaaaaaaaa', number: 1, name: 'Ship reads it', listed: true }] } as never
+    await createIssue(planned, { projects: [planned], issues: [] }, { title: 'Two', description: 'd' })
+    await createIssue(planned, { projects: [planned], issues: [] }, { title: 'Three', description: 'd' }, undefined, 'removed00000')
+    expect(sent.filter((e) => tagOf(e, 'field') === 'milestone')).toEqual([])
+  })
+
   it('keeps the words when the text did not land, and Create again sends the text, never a second issue', async () => {
     refuseOnce = { field: 'description', reason: 'invalid: blocked for the test' }
     const first = await createIssue(project, { projects: [project], issues: [] }, { title: 'Two', description: 'Its words' })
@@ -295,6 +312,35 @@ describe('a new issue', () => {
     const again = await createIssue(project, { projects: [project], issues: [] }, { title: 'Two', description: 'Its words' }, !first.ok ? first.unfinished : undefined)
     expect(again.ok).toBe(true)
     expect(sent.map((e) => [e.kind, tagOf(e, 'field')])).toEqual([[1851, 'description']])
+  })
+})
+
+describe("a project's plan, as Ship reads it (ISSU-3)", () => {
+  const projectRoot = { id: 'pr'.padEnd(64, '0'), kind: 30850, pubkey: PK, created_at: 90, content: '', sig: '0'.repeat(128), tags: [['d', 'p'], ['title', 'Payments'], ['h', FOLDER]] } as SignedEvent
+  const onProject = (id: string, at: number, sets: [string, string][]) =>
+    ({ id: id.padEnd(64, '0'), kind: 1851, pubkey: OTHER, created_at: at, content: '', sig: '0'.repeat(128), tags: [['a', `30850:${PK}:p`], ['O', 'p'], ['h', FOLDER], ['ts', String(at * 1000)], ...sets.map(([f, v]) => ['set', f, v, projectRoot.id])] }) as SignedEvent
+
+  it("reads the project's milestones in their order, a removed one gone, and an issue's milestone beside them", () => {
+    held = [
+      projectRoot,
+      onProject('m1', 100, [['milestones:aaaaaaaaaaaa', 'true'], ['milestone-name:aaaaaaaaaaaa', 'Shared package']]),
+      onProject('m2', 101, [['milestones:bbbbbbbbbbbb', 'true'], ['milestone-name:bbbbbbbbbbbb', 'Ship reads it'], ['milestone-note:bbbbbbbbbbbb', 'Miky reads the plan.']]),
+      onProject('m3', 102, [['milestones:cccccccccccc', 'true'], ['milestone-name:cccccccccccc', 'Gone']]),
+      issueRoot('i', 'PAY-1'),
+      change('i', 'c1', 'milestone', 'bbbbbbbbbbbb', 110, issueRoot('i').id),
+    ]
+    held.push({ ...onProject('m4', 103, []), tags: [...onProject('m4', 103, []).tags, ['field', 'milestones:cccccccccccc'], ['value', 'false'], ['prev', 'm3'.padEnd(64, '0')]] } as SignedEvent)
+    const state = readState(held)
+    expect(state.projects[0]!.milestones?.map((m) => [m.number, m.name, m.note ?? ''])).toEqual([
+      [1, 'Shared package', ''],
+      [2, 'Ship reads it', 'Miky reads the plan.'],
+    ])
+    expect(state.issues[0]!.fields.milestone?.value).toBe('bbbbbbbbbbbb')
+  })
+
+  it('a project with no milestones has none, so its issues list flat', () => {
+    held = [projectRoot, issueRoot('i', 'PAY-1')]
+    expect(readState(held).projects[0]!.milestones).toBeUndefined()
   })
 })
 

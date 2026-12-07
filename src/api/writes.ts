@@ -1,7 +1,7 @@
 import type { Embed, Imeta, NostrTag, PublishResult } from '@estiva-app/protocol'
 import { BLOCK_DOCUMENT_FORMAT, serializeBlockDocument, textAsksOf, toRenderTree } from '@estiva-app/protocol'
 import { MAX_MENTIONED_PEOPLE, boxLinksOf, embedsToEdit, embedsToSend, namedBefore, withoutCard } from '@estiva-app/conversation'
-import { fieldsSetBy, linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
+import { fieldsSetBy, ISSUE_MILESTONE_FIELD, linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
 import type { FileText } from '@estiva-app/conversation'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
 import { failureReason } from './failureReason'
@@ -553,17 +553,19 @@ async function keyFor(project: Project, visible: Visible): Promise<string> {
  * `settleClaims`'s. The address is still the identity — a ref is never
  * resolved by. Says which Folder it went into, for the page to re-read.
  */
-export async function createIssue(project: Project, visible: Visible, draft: { title: string; description: string; summary?: string }, unfinished?: Unfinished): Promise<CreateResult & { folder?: string }> {
+export async function createIssue(project: Project, visible: Visible, draft: { title: string; description: string; summary?: string }, unfinished?: Unfinished, milestone?: string): Promise<CreateResult & { folder?: string }> {
   const clock = await clockProblem()
   if (clock) return { ok: false, reason: clock }
   try {
+    // "+" on a milestone (ISSU-3) files into it, while the project still lists it; else under No milestone.
+    const into = milestone && project.milestones?.some((m) => m.id === milestone) ? milestone : undefined
     // Create again after the text did not land: the rest is sent, never a second first record (SPEC §6.1).
-    if (unfinished) return { ...(await finish(unfinished, draft, project.addr, 'project')), folder: unfinished.folder }
+    if (unfinished) return { ...(await finish(unfinished, draft, project.addr, 'project', into ? [{ field: ISSUE_MILESTONE_FIELD, value: into }] : [])), folder: unfinished.folder }
     const folder = workFolder(project)
     // A deleted issue keeps its number, so a new one never takes it (SPEC §6.1).
     const numbering = await withDeleted(visible)
     const key = await keyFor(project, numbering)
-    const issue = { folder, title: draft.title, description: draft.description, summary: draft.summary, projectAddr: project.addr, ref: nextRef(key, refsOf(numbering)) }
+    const issue = { folder, title: draft.title, description: draft.description, summary: draft.summary, projectAddr: project.addr, ref: nextRef(key, refsOf(numbering)), ...(into ? { milestone: into } : {}) }
     const created = await store.createIssueInOrder(issue)
     if (created.ok || created.created) claimedHere.add(created.address)
     return { ...createdOf(created, folder, draft.title, project.addr), folder }
@@ -612,9 +614,9 @@ function createdOf(created: CreateFileResult, folder: string, title: string, pla
  * when the person changed it since. Its text goes where it was created, so a
  * project or team picked since is refused, never written to the first one.
  */
-async function finish(unfinished: Unfinished, draft: { title: string; description: string }, place: string, what: 'project' | 'team'): Promise<CreateResult> {
+async function finish(unfinished: Unfinished, draft: { title: string; description: string }, place: string, what: 'project' | 'team', rest: readonly { field: string; value: string }[] = []): Promise<CreateResult> {
   if (place !== unfinished.place) return { ok: false, reason: `It was created in another ${what}. Choose that one again to send its description.`, unfinished, elsewhere: true }
-  const created = await store.finishCreating(unfinished.root, unfinished.folder, draft.description, draft.title !== unfinished.title ? draft.title : undefined)
+  const created = await store.finishCreating(unfinished.root, unfinished.folder, draft.description, draft.title !== unfinished.title ? draft.title : undefined, rest)
   return createdOf(created, unfinished.folder, unfinished.title, unfinished.place)
 }
 

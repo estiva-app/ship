@@ -27,7 +27,7 @@ import {
   type CommentRef,
 } from './events'
 import { findNaddrs, naddrToAddr, buildReaction, buildResolution, buildEdit, buildDeletion as buildEventDeletion, imetaTag, needsRelayKey, RELAY_KEY_FILTER, type Authored } from '@estiva-app/protocol'
-import { DELETED_FIELD, FORM_FIELD, createFile, finishCreating, listFiles, listsField, openFile, writeChange, TEXT_FIELD, type CreateFileArgs, type CreateFileResult, type FileFields, type WriteChangeResult } from '@estiva-app/interop'
+import { DELETED_FIELD, FORM_FIELD, ISSUE_MILESTONE_FIELD, createFile, finishCreating, listFiles, listsField, openFile, writeChange, TEXT_FIELD, type CreateFileArgs, type CreateFileResult, type FileFields, type WriteChangeResult } from '@estiva-app/interop'
 import { createLoadQuery, withTimes, type TimesFn, planArchiveFolder, planCreateFolder, planDeleteFolder, planListInTopic, planMoveFromFolders, planPlaceFile, planRemoveFromTopic, planRenameFolder, readMentionedIn, readMoveRefusal, type ListHolder, type FolderRef, type MovableFile, type MoveRefusal } from '@estiva-app/interop'
 import { readState, type FolderState } from './read'
 import { type Issue } from './files'
@@ -1125,9 +1125,11 @@ export class Store {
    * what it is (title, team, project, ref, summary) and carries no text; the
    * text is its first change (SPEC §6.1, `createInOrder`).
    */
-  async createIssueInOrder(args: { folder: string; title: string; description?: string; summary?: string; projectAddr?: string; ref?: string }): Promise<CreateFileResult> {
-    const { description, ...record } = args
-    return this.createInOrder(buildIssue(this.signer.pubkey, Date.now(), { issueId: crypto.randomUUID(), ...record }), args.folder, description)
+  async createIssueInOrder(args: { folder: string; title: string; description?: string; summary?: string; projectAddr?: string; ref?: string; milestone?: string }): Promise<CreateFileResult> {
+    const { description, milestone, ...record } = args
+    // "+" on a milestone (ISSU-3): the issue's `milestone` is a first value after its text, as `ship create-issue --milestone` writes it.
+    const others = milestone ? [{ field: ISSUE_MILESTONE_FIELD, value: milestone }] : []
+    return this.createInOrder(buildIssue(this.signer.pubkey, Date.now(), { issueId: crypto.randomUUID(), ...record }), args.folder, description, others)
   }
 
   /**
@@ -1477,13 +1479,13 @@ export class Store {
    * words and sends them again with `finishCreating`, never the record.
    * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-new-files-text-is-its-first-change.md
    */
-  async createInOrder(root: UnsignedEvent, folder: string, text: string | undefined): Promise<CreateFileResult> {
-    return createFile({ root, ...(await this.creating(root, folder, text)) })
+  async createInOrder(root: UnsignedEvent, folder: string, text: string | undefined, others: readonly { field: string; value: string }[] = []): Promise<CreateFileResult> {
+    return createFile({ root, ...(await this.creating(root, folder, text)), ...(others.length ? { others } : {}) })
   }
 
-  /** The rest of a creation whose text did not land: the text, and a title the person changed since, after the first record. */
-  async finishCreating(root: SignedEvent, folder: string, text: string | undefined, title?: string): Promise<CreateFileResult> {
-    const others = title !== undefined ? [{ field: 'title', value: title }] : []
+  /** The rest of a creation whose text did not land: the text, a title the person changed since, and its other first values, after the first record. */
+  async finishCreating(root: SignedEvent, folder: string, text: string | undefined, title?: string, rest: readonly { field: string; value: string }[] = []): Promise<CreateFileResult> {
+    const others = [...(title !== undefined ? [{ field: 'title', value: title }] : []), ...rest]
     return finishCreating({ ...(await this.creating(root, folder, text)), others }, root)
   }
 

@@ -17,7 +17,7 @@
  *
  * Kept per person: whoever signs in next on this device gets only their own.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DRAFT_MAX_AGE_MS } from '../lib/drafts'
 
 const PREFIX = 'ship.held-typing'
@@ -134,6 +134,17 @@ export function useReopenHeld(key: string | undefined, open: () => void): void {
   useEffect(() => {
     if (key && heldText(key) !== undefined) latest.current()
   }, [key])
+}
+
+/**
+ * What a form was opened for (the milestone "+" chose, ISSU-3), kept through an
+ * ending beside its words while the form is open with one. `restore` gives it
+ * back when the form is put back, `''` when nothing was held.
+ */
+export function useHeldChoice(key: string | undefined, open: boolean): { value: string; set: (value: string) => void; restore: () => void } {
+  const [value, set] = useState('')
+  useHeldTyping(open && value ? key : undefined, () => value || undefined)
+  return { value, set, restore: () => set((key && heldText(key)) || '') }
 }
 
 /**
