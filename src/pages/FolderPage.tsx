@@ -18,6 +18,7 @@ import { href } from '@/router'
 import { reloadFolders } from '@/api/useFolders'
 import { NewFolderDialog } from '@/components/NewFolderDialog'
 import { SkeletonList } from '@/components/ui/Skeleton'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { TeamView, type TeamFileRow, type TeamInitiativeRow } from '@/views/TeamView'
 import { act, type Say } from '@/pages/act'
 import { useTabTitle } from '@/lib/tabTitle'
@@ -268,9 +269,8 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
 
   if (failed) {
     return (
-      <div className="p-6 text-body-2 text-text-muted" data-folder-error={id}>
-        {failed === 'busy' ? 'Server busy. Try again in a moment.' : 'This team could not be read.'}
-      </div>
+      // The kit's empty state, as the hand-off and the sidebar say the same words (SHIPP-3 product review).
+      <EmptyState scope="page" message={failed === 'busy' ? 'Server busy. Try again in a moment.' : 'This team could not be read.'} />
     )
   }
 

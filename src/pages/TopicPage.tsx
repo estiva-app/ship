@@ -97,9 +97,9 @@ export function TopicPage({
   const documentsKey = page ? [...page.documents, ...page.files].join(' ') : ''
   const { documents: listed, retry: retryDocuments } = useTopicDocuments(documentsKey)
   const { nameOf, personOf } = directory
-  const documents = useMemo((): TopicDocument[] | 'loading' | 'failed' => {
+  const documents = useMemo((): TopicDocument[] | 'loading' | 'failed' | 'busy' => {
     if (listed === undefined) return 'loading'
-    if (listed === 'failed') return 'failed'
+    if (listed === 'failed' || listed === 'busy') return listed
     if (!page) return []
     const order = new Map(page.documents.map((address, at) => [address, at]))
     // An archived document or page is left out, as Leaf's own lists leave it.

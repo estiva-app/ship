@@ -59,7 +59,11 @@ export async function readPastLimit<T>(read: () => Promise<T>, live: () => boole
         busySince ??= Date.now()
         if (Date.now() - busySince >= BUSY_WAIT_MS) throw error
         await sleep(BUSY_PACE_MS)
-        await whenShown()
+        // A hidden tab's wait is not the minute's: shown again, the minute starts over.
+        if (document.visibilityState !== 'visible') {
+          await whenShown()
+          busySince = undefined
+        }
         if (!live()) throw error
         continue
       }

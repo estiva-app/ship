@@ -202,6 +202,22 @@ describe('FolderPage — past the per-minute limit a team page waits (SHI-71)', 
     expect(readFolder).toHaveBeenCalledTimes(asked)
   })
 
+  it('shown again after a long time hidden while the server was busy, it waits the server out again before saying busy (SHIPP-3)', async () => {
+    readFolder.mockImplementation(busy)
+    render(<FolderPage id="f1" say={say} />)
+    await pass(0)
+    show('hidden')
+    await pass(180_000)
+    expect(readFolder).toHaveBeenCalledTimes(1)
+
+    readFolder.mockImplementationOnce(busy).mockResolvedValue(team())
+    show('visible')
+    await pass(5_100)
+    expect(screen.queryByText('Server busy. Try again in a moment.')).toBeNull()
+    await pass(5_100)
+    expect(screen.getByRole('heading', { name: 'Onboarding' })).toBeInTheDocument()
+  })
+
   it('asks nothing more for a team the person has left, and draws the one they opened', async () => {
     readFolder.mockImplementation(async (id: string) => (id === 'f1' ? refusedOnQuota() : team('f2', 'Design')))
     const page = render(<FolderPage id="f1" say={say} />)
