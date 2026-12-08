@@ -17,20 +17,25 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/**
- * For Miky's look, option A: the Journal lists the project's highlights of every word — the Decision from the call, the
- * waiting Concern and To-do with Accept and ✕ — beside its own entries, and there are no Insights and Risks tabs.
+/*
+ * An added highlight goes to the tab of its word (Miky, 8 Dec): a Decision or an Update to the Journal, an Insight to
+ * Insights, a Concern, Blocker or Question to Risks & questions, and a To-do to Issues, under Scope to decide.
  */
-export const JournalListsEveryWord: Story = { render: () => <Shell><ProjectPage start="journal" every /></Shell> }
 
-/** Option B, the 29 November tabs: the waiting Concern from the call sits under Risks' "Newly suggested". */
+/** The Journal: the Decision from the call, added by Miky, beside the project's own entries. */
+export const JournalHoldsTheDecision: Story = { render: () => <Shell><ProjectPage start="journal" /></Shell> }
+
+/** Risks & questions: the Concern from the call, suggested, under "Newly suggested" with Add and ✕. */
 export const RisksTabHoldsTheConcern: Story = { render: () => <Shell><ProjectPage start="risks" /></Shell> }
 
-/** The waiting Concern opened beside the list: who marked it and why, Accept and ✕, and Katerina's words as marked in Leaf. */
-export const WaitingConcernOpen: Story = { render: () => <Shell><ProjectPage start="journal" every open="L2" /></Shell> }
+/** The suggested Concern opened beside Risks: who marked it and why, Add and ✕ ("not for this project"), and Katerina's words as marked in Leaf. */
+export const WaitingConcernOpen: Story = { render: () => <Shell><ProjectPage start="risks" open="L2" /></Shell> }
+
+/** Issues: a suggested To-do waits under Scope to decide, as Ship draws To-dos today. */
+export const IssuesTabHoldsTheToDo: Story = { render: () => <Shell><ProjectPage start="issues" /></Shell> }
 
 /** The accepted Decision's page: its source, the passage in the Leaf page, opens back to the words. */
-export const HighlightPage: Story = { render: () => <Shell><ProjectPage start="journal" every open="L1" /></Shell> }
+export const HighlightPage: Story = { render: () => <Shell><ProjectPage start="journal" open="L1" /></Shell> }
 
 /** The passage was reworded in Leaf after Miky accepted it: the words as marked, "edited since marked", and See it now. */
 export const HighlightEditedSinceMarked: Story = { render: () => <Shell><ItemPage item={LEAF_REWORDED} /></Shell> }
