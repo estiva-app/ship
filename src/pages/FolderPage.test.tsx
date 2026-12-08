@@ -334,6 +334,13 @@ describe('FolderPage, a private team from outside (PRI-5)', () => {
     expect(await screen.findByText('Nothing shared yet.')).toBeInTheDocument()
   })
 
+  it('a private front reads “Nothing shared yet.” when its members could not be read, never “Nothing in this team yet.”', async () => {
+    readFolder.mockResolvedValue(folder({ private: true, files: [] }))
+    readTeamMembers.mockRejectedValue(new Error('busy'))
+    render(<FolderPage id="f1" say={say} />)
+    expect(await screen.findByText(/^Nothing (shared|in this team) yet\.$/)).toHaveTextContent('Nothing shared yet.')
+  })
+
   it('a member’s pill stays nothing to press, and an open team keeps its people icon', async () => {
     readFolder.mockResolvedValue(folder({ files: [] }))
     readTeamMembers.mockResolvedValue([{ pubkey: ME, since: 1 }])

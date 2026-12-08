@@ -646,6 +646,8 @@ export async function readFileTopics(file: string): Promise<TopicOfFile[]> {
     .flatMap((object) => {
       const root = object.address ? roots.get(object.address) : undefined
       const folder = root ? folderOf(root) : null
+      // Its team remembered before its chip draws a link, so one inside a private team has no title (PRI-5).
+      if (folder && object.address) rememberFileTeams([{ address: object.address, team: folder }])
       return root && folder && !object.unreachable ? [topicAsDrawn(object.address!, folder, object)] : []
     })
     .sort((a, b) => a.title.localeCompare(b.title))

@@ -41,6 +41,12 @@ describe('a link into a private team carries no title', () => {
     expect(pagePathOf(30850, OPEN, 'Launch plan')).not.toContain('launch')
   })
 
+  test('a file another author holds by the same id in an open team still gets no title', () => {
+    rememberFileTeams([{ address: `30850:${'d'.repeat(64)}:${INSIDE}`, team: 'open-team' }])
+    rememberPrivateTeams([{ id: PRIVATE_TEAM, private: true }, { id: 'open-team' }])
+    expect(pagePathOf(30850, INSIDE, 'Budget 2027')).not.toMatch(/budget/i)
+  })
+
   test('a topic inside a private team: its link to Peek has no title either', () => {
     rememberFileTeams([{ address: `${KIND_BARE_FILE}:${PK}:${INSIDE}`, team: PRIVATE_TEAM }])
     rememberPrivateTeams([{ id: PRIVATE_TEAM, private: true }])

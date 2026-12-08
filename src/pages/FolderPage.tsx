@@ -290,7 +290,9 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
         {...(members ? { members } : {})}
         {...(contents.private ? { private: true } : {})}
         // From outside a private team: its members open as a list, whom to ask, and an empty front says so (PRI-1's stories).
-        {...(outsidePrivate ? { onMembers: () => setMembersOpen(true), emptyMessage: 'Nothing shared yet.' } : {})}
+        {...(outsidePrivate ? { onMembers: () => setMembersOpen(true) } : {})}
+        // Only someone known to be in it reads "Nothing in this team yet.": while the roster is read, a front is what shows.
+        {...(contents.private && member !== true ? { emptyMessage: 'Nothing shared yet.' } : {})}
         {...(isFolderAdmin ? { onRename: () => setRenaming(true) } : {})}
         {...(canArchive && !contents.archived ? { onArchive: () => void askToArchive() } : {})}
         initiatives={initiatives}
