@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { IconListSearch, IconPlus } from '@tabler/icons-react'
+import { IconListSearch, IconNote, IconPlus } from '@tabler/icons-react'
 import { TeamIcon } from '@/components/TeamIcon'
 import { CollapsibleSection, KindIcon, NavItem, NavTree, Sidebar as SidebarShell, useRememberedOpen } from '@estiva-app/ui'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -58,7 +58,7 @@ import { forgetOpenedFromInitiative, rememberClickUnderInitiative, useOpenedFrom
 const STORAGE_KEY = 'ship.sidebar.folder'
 
 /** The three pages, at the top and in every team. */
-export type SidebarEntry = 'topics' | 'projects' | 'issues'
+export type SidebarEntry = 'desk' | 'topics' | 'projects' | 'issues'
 
 /** A top-level Folder — a team — as the sidebar needs it. */
 export interface SidebarFolder {
@@ -110,6 +110,8 @@ export interface ShipSidebarProps {
    * `loading` before the topics and their order land, `failed` when either did not.
    */
   topics: SidebarTopic[] | 'loading' | 'failed' | 'busy'
+  /** CONCEPT (insights-journal-risks): draw the Desk first. Only the concept's stories turn it on; the app has no Desk yet. */
+  desk?: boolean
   /** The topic whose page is open, by address: its row is lit, its fold left as it is. */
   openTopic?: string
   /** The project or issue open, by address: lit under the initiative it was clicked under, which opens; else under its team. */
@@ -137,13 +139,16 @@ const ENTRIES: { entry: SidebarEntry; label: string; icon: ReactNode }[] = [
   { entry: 'projects', label: 'Projects', icon: <KindIcon kind="project" tone="inherit" /> },
   { entry: 'issues', label: 'Issues', icon: <KindIcon kind="issue" tone="inherit" /> },
 ]
-/** The top: Projects and Issues. Topics is the section under them now (TOPI-9); a team's fold keeps all three. */
-const TOP = ENTRIES.filter(({ entry }) => entry !== 'topics')
+/**
+ * The top: the Desk, then Projects and Issues. Topics is the section under them now (TOPI-9); a team's fold keeps all
+ * three. CONCEPT (insights-journal-risks): the Desk, with Peek's Desk icon, is yours alone, so no team folds one.
+ */
+const TOP = [{ entry: 'desk' as const, label: 'Desk', icon: <IconNote size={16} stroke={1.5} /> }, ...ENTRIES.filter(({ entry }) => entry !== 'topics')]
 
 /** A team entry's row id: the tree's `selected` names one. */
 const rowId = (folder: string, entry: SidebarEntry) => `${folder}/${entry}`
 
-export function ShipSidebar({ openIssues, activeProjects, hrefFor, folders = [], onNewFolder, current, topics, openTopic, openFile, loading = false, foldersLoading = false, yours, className }: ShipSidebarProps) {
+export function ShipSidebar({ openIssues, activeProjects, hrefFor, folders = [], onNewFolder, current, topics, desk = false, openTopic, openFile, loading = false, foldersLoading = false, yours, className }: ShipSidebarProps) {
   useReportFailure(topics === 'failed' || topics === 'busy' ? 'not-loaded' : undefined)
   const from = useOpenedFromInitiative()
   // The click is spent once another page opens: the same project opened later some other way is lit under its team.
@@ -173,7 +178,7 @@ export function ShipSidebar({ openIssues, activeProjects, hrefFor, folders = [],
       }
   return (
     <SidebarShell className={className}>
-      {TOP.map(({ entry, label, icon }) => (
+      {TOP.filter(({ entry }) => desk || entry !== 'desk').map(({ entry, label, icon }) => (
         <NavItem key={entry} label={label} href={hrefFor(entry)} icon={icon} {...counts[entry]} active={!!at && !at.folder && at.entry === entry} />
       ))}
       {/* Your five newest topics, each folding to what Ship opens of it; then the way to every topic. */}
