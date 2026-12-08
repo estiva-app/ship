@@ -49,6 +49,9 @@ export const Default: Story = {}
 /** An owner or admin: the ⋮ holds Rename and Archive… (Peek’s words), where the old page had the editable title and a button. */
 export const ForAnOwner: Story = { args: { onRename: fn(), onArchive: fn() } }
 
+/** A private team seen from outside (PRI-5): the lock before its name, and its members pill opens whom to ask. */
+export const PrivateFromOutside: Story = { args: { private: true, onMembers: fn() } }
+
 /** Its initiatives still being read: the heading, and a skeleton in their place. */
 export const InitiativesLoading: Story = { args: { initiatives: 'loading' } }
 
