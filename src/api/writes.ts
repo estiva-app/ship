@@ -493,11 +493,11 @@ export async function moveProject(
  * caller opens it: reporting it as a failure would leave the dialog open, and
  * Create again would mint a second channel beside an orphan nobody can reach.
  */
-export async function createFolder(name: string): Promise<{ ok: true; id: string; unlisted?: string } | { ok: false; reason: string }> {
+export async function createFolder(name: string, visibility?: 'open' | 'private'): Promise<{ ok: true; id: string; unlisted?: string } | { ok: false; reason: string }> {
   const clock = await clockProblem()
   if (clock) return { ok: false, reason: clock }
   try {
-    const { id, refusedAt, result } = await store.createFolder(name)
+    const { id, refusedAt, result } = await store.createFolder(name, visibility)
     if (refusedAt === undefined) return { ok: true, id }
     if (refusedAt === 0) return { ok: false, reason: result.reason ?? 'no reason given' }
     return { ok: true, id, unlisted: result.reason ?? 'no reason given' }

@@ -55,6 +55,15 @@ check('…open, as Peek makes it: no visibility on the channel', !sent[0]?.tags.
 check('…and nothing was refused', created.refusedAt === undefined && created.result.ok)
 check('a create mints a fresh uuid each time', created.id !== (await store.createFolder('again')).id)
 
+// 1b. Private (PRI-5): the same two events, the channel saying `visibility private`, as Peek's create writes it.
+reset()
+const privateTeam = await store.createFolder('Leadership', 'private')
+check('a private team is kind:9007 with visibility private, then the same kind:1852', JSON.stringify(shape()) === JSON.stringify(['9007 - Leadership', '1852 add -']) && tag(sent[0], 'visibility') === 'private', JSON.stringify(sent[0]?.tags))
+check('…both on the id it returns', sent.every((event) => tag(event, 'h') === privateTeam.id))
+reset()
+await store.createFolder('Open again', 'open')
+check('Open chosen writes no visibility, the relay’s default', !sent[0]?.tags.some((t) => t[0] === 'visibility'), JSON.stringify(sent[0]?.tags))
+
 // 2. A refused channel sends nothing more.
 reset(9007)
 const noChannel = await store.createFolder('FOL-8 check')

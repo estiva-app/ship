@@ -64,6 +64,7 @@ export { pickWidget } from '@estiva-app/interop'
 import { KIND_CHANGE, placeFilters, placeListing, teamMembersOf, type Listed, type ReferenceCandidate, type TeamMember } from '@estiva-app/conversation'
 import { relatedTo } from '@/lib/ownKinds'
 import { safeLink } from '@/lib/handoff'
+import { rememberFileTeams, rememberPrivateTeams } from '@/lib/insideLinks'
 import { KIND } from '../nostr/kinds'
 import { DOCUMENT_TYPE, ISSUE_TYPE, PROJECT_TYPE, TOPIC_TYPE } from '@estiva-app/protocol'
 import { relay, searchedTypes, signer, times } from './store'
@@ -235,9 +236,10 @@ export interface ResolveOptions {
  * What a reference draws as: a message, or a file as a chip, row or card draws it. A file is read as it is now and
  * once for every component drawing it (`resolveCard`), unless `full` or `folderFiles` asks for more.
  */
-export function resolveForeign(reference: string, { folderFiles, full, fresh }: ResolveOptions = {}): Promise<ForeignObject | null> {
-  if (full || folderFiles) return readFull(reference, { folderFiles })
-  return resolveCard(reference, { fresh })
+export async function resolveForeign(reference: string, { folderFiles, full, fresh }: ResolveOptions = {}): Promise<ForeignObject | null> {
+  const object = await (full || folderFiles ? readFull(reference, { folderFiles }) : resolveCard(reference, { fresh }))
+  if (object) withFileTeams([object])
+  return object
 }
 
 function readFull(reference: string, { folderFiles }: Pick<ResolveOptions, 'folderFiles'> = {}): Promise<ForeignObject | null> {
@@ -578,7 +580,9 @@ export async function applyCardAction(args: { reference: string; actionId: strin
  * has heard of still arrives through the widget chain like everything else.
  */
 export async function readFolder(id: string, read: QueryFn = loadQuery()): Promise<FolderContents> {
-  return resolveFolderContents(id, read, profiles.viaRelay(query), manifests)
+  const contents = await resolveFolderContents(id, read, profiles.viaRelay(query), manifests)
+  withFileTeams(contents.files)
+  return contents
 }
 
 /**
@@ -642,6 +646,8 @@ export async function readFileTopics(file: string): Promise<TopicOfFile[]> {
     .flatMap((object) => {
       const root = object.address ? roots.get(object.address) : undefined
       const folder = root ? folderOf(root) : null
+      // Its team remembered before its chip draws a link, so one inside a private team has no title (PRI-5).
+      if (folder && object.address) rememberFileTeams([{ address: object.address, team: folder }])
       return root && folder && !object.unreachable ? [topicAsDrawn(object.address!, folder, object)] : []
     })
     .sort((a, b) => a.title.localeCompare(b.title))
@@ -655,9 +661,24 @@ export async function readFileTopics(file: string): Promise<TopicOfFile[]> {
  * field's current change, never every move or look someone set (TOPI-5, ALL-6).
  */
 export async function readAllTopics(from: 'relay' | 'copy' = 'relay'): Promise<TopicsRead> {
-  if (from === 'copy') return readTopics(withTimes(fromCopy.queryAll, fromCopy.times), signer.pubkey, { cache: manifests })
-  // The parents walked for an archive include a deleted one, read by the times read (aa0ddf0c).
-  return readTopics(withTimes((filters) => relay.queryAll(filters as never), (filters) => times(filters)), signer.pubkey, { cache: manifests })
+  const read =
+    from === 'copy'
+      ? await readTopics(withTimes(fromCopy.queryAll, fromCopy.times), signer.pubkey, { cache: manifests })
+      : // The parents walked for an archive include a deleted one, read by the times read (aa0ddf0c).
+        await readTopics(withTimes((filters) => relay.queryAll(filters as never), (filters) => times(filters)), signer.pubkey, { cache: manifests })
+  return withTopicTeams(read)
+}
+
+/** Each topic's team remembered before it is drawn, so a link to one inside a private team carries no title (PRI-5). */
+function withTopicTeams<R extends { topics: readonly { address: string; folder: string }[] }>(read: R): R {
+  rememberFileTeams(read.topics.map((topic) => ({ address: topic.address, team: topic.folder })))
+  return read
+}
+
+/** Each file's team (its `h`, `scopedTo`) remembered before it is drawn (PRI-5). */
+function withFileTeams<F extends { address?: string; scopedTo?: string }>(files: readonly F[]): readonly F[] {
+  rememberFileTeams(files.flatMap((file) => (file.address ? [{ address: file.address, team: file.scopedTo }] : [])))
+  return files
 }
 
 /** The same reads, answered only from the copy on the device (SPD-5): `NotInCopy` where it cannot. */
@@ -677,8 +698,8 @@ export const fromCopy = {
  * to one goes to Peek on every page; the sidebar leaves them out itself.
  */
 export async function readSidebarTopics(decrypt: (ciphertext: string) => Promise<string | undefined>, from: 'relay' | 'copy' = 'relay'): Promise<YourTopicsRead> {
-  if (from === 'copy') return readYourTopics(fromCopy.query, signer.pubkey, { cache: manifests, decrypt, spaces: true, times: fromCopy.times })
-  return readYourTopics(query, signer.pubkey, { cache: manifests, decrypt, spaces: true, times })
+  if (from === 'copy') return withTopicTeams(await readYourTopics(fromCopy.query, signer.pubkey, { cache: manifests, decrypt, spaces: true, times: fromCopy.times }))
+  return withTopicTeams(await readYourTopics(query, signer.pubkey, { cache: manifests, decrypt, spaces: true, times }))
 }
 
 /**
@@ -691,7 +712,7 @@ export async function readSidebarTopics(decrypt: (ciphertext: string) => Promise
  */
 export async function readTopicDocuments(addresses: readonly string[]): Promise<ForeignObject[]> {
   if (addresses.length === 0) return []
-  return resolveForeignRoots(addresses, query, manifests, { archivedWith: true, children: true })
+  return [...withFileTeams(await resolveForeignRoots(addresses, query, manifests, { archivedWith: true, children: true }))]
 }
 
 const KIND_ROSTER = 39002
@@ -906,7 +927,10 @@ export async function readRelated(folder: string, address: string): Promise<Rela
 
 /** Every Folder this identity can see, for the sidebar. */
 export async function readFolders(read: QueryFn = loadQuery()): Promise<FolderSummary[]> {
-  return listFolders(read)
+  const folders = await listFolders(read)
+  // Which teams are private, before anything draws a link into one (PRI-5).
+  rememberPrivateTeams(folders)
+  return folders
 }
 
 /**

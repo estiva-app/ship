@@ -20,7 +20,20 @@ export type { FolderState } from '../nostr/read'
 export type { ThreadsWanted, WorkspaceEvents, WorkspaceState } from '../nostr/store'
 import { holdsThreads, type ThreadsWanted as Wanted } from '../nostr/store'
 export { holdsThreads }
-export { foldWorkspace } from '../nostr/store'
+import { foldWorkspace as foldEvents } from '../nostr/store'
+import { rememberFileTeams } from '@/lib/insideLinks'
+/**
+ * The workspace folded from its events, each project's and issue's team remembered before anything draws it, so a link
+ * to one inside a private team carries no title (PRI-5, SPEC §7.7).
+ */
+export function foldWorkspace(...args: Parameters<typeof foldEvents>): ReturnType<typeof foldEvents> {
+  const state = foldEvents(...args)
+  rememberFileTeams([
+    ...state.projects.map((project) => ({ address: project.addr, team: project.contentFolder })),
+    ...[...state.issues, ...(state.deletedIssues ?? [])].map((issue) => ({ address: issue.addr, team: issue.folder })),
+  ])
+  return state
+}
 export { rememberScreen, screenAt } from '../nostr/deviceCopy'
 export { useMentionsElsewhere } from './mentionsElsewhere'
 export type { Directory, Profile } from '../nostr/profiles'

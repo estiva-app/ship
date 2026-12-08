@@ -3,6 +3,7 @@ import { useNewSince } from '@/lib/useNewSince'
 import { ownConversations, recordChannel } from '@/lib/ownConversation'
 import { resolveBlockAnchor, toRenderTree, type ContentFormat, type Embed, type LinkResolver, type PartPointer, type SignedEvent } from '@estiva-app/protocol'
 import { fileUrlOf, linksIn, mentionedInOf, planOf } from '@estiva-app/interop'
+import { isInside } from '@/lib/insideLinks'
 import { fileUrl, heldLinkWords } from '@/api/fileLinks'
 import { knownLinkValue, links, useAskLinks } from '@/api/linkCards'
 import { MAX_LINKS_PER_MESSAGE } from '@/lib/linksNamingCards'
@@ -543,7 +544,8 @@ export async function copyFileLink(address: string, title: string | undefined, s
   // Written in the click itself when the words are held (App reads them once the workspace is drawn): a browser may
   // refuse a clipboard write that waits on the network after the click.
   const held = heldLinkWords()
-  const url = held ? fileUrlOf(address, held, window.location.origin, title) : await fileUrl(address, title)
+  // Inside a private team, no title (PRI-5, SPEC §7.7), as `fileUrl` writes it.
+  const url = held ? fileUrlOf(address, held, window.location.origin, title, { inside: isInside(address) }) : await fileUrl(address, title)
   if (url) return copyText(url, 'Link copied', 'Copy this link:', say)
   say('This file has no link.', 'error')
 }

@@ -4,7 +4,7 @@ import { archiveFolder, me, renameFolder, type DirectoryView, type WorkspaceStat
 import { folderArchiveImpact, loadQuery, readFolder, readTeamMembers, type FolderContents, type FolderSummary } from '@/api/foreign'
 import { readPastLimit } from '@/api/waitedRead'
 import { reloadTopics, useMuted, useTopicActivity, useTopicMembers, useTopics } from '@/api/topics'
-import { ArchiveDialog, ArchivedNotice, type AvatarGroupMember } from '@estiva-app/ui'
+import { ArchiveDialog, ArchivedNotice, MembersDialog, type AvatarGroupMember } from '@estiva-app/ui'
 import { ARCHIVE_WORDS, archivedNoticeOf, type Archives } from '@/lib/archive'
 import { dOf } from '@/lib/fileLinks'
 import { statusLabel } from '@/lib/issues'
@@ -76,6 +76,7 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
   const [now] = useState(() => Date.now())
   // Who is in the team: `loading` until its roster is read, `failed` when that read did not land.
   const [roster, setRoster] = useState<TeamMember[] | 'loading' | 'failed'>('loading')
+  const [membersOpen, setMembersOpen] = useState(false)
   // The Folder on screen now, so a rename's re-read that lands after navigating away is dropped.
   const shown = useRef(id)
   // The tab names the Folder from this page's own read, as its heading does (SFX-2).
@@ -228,7 +229,16 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
     not on every page load.
   */
   // Only the Folder's owners and admins, and on a team nobody owns the workspace's owners and admins (interop's `admins`, TEA-10): the relay refuses a rename (9002) from anybody else, and every reader ignores their archive (SPEC §3.2, §3.3).
-  const isFolderAdmin = !!contents?.admins?.includes(me)
+  // A private team's own (PRI-5): whether you are in it, once its roster is read; until then, neither.
+  const member = Array.isArray(roster) ? roster.some((m) => m.pubkey === me) : undefined
+  const outsidePrivate = !!contents?.private && member === false
+  /*
+    On a private team, only its members rename or archive it: a workspace admin outside it is drawn as anyone outside
+    (PRI-5; the admin's Add an owner is Peek's alone, PRI-1), even on a team nobody owns, where interop names them.
+
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
+  */
+  const isFolderAdmin = !!contents?.admins?.includes(me) && (!contents?.private || member === true)
   const canArchive = !!contents?.channel && isFolderAdmin
   const reread = useCallback(async () => {
     const read = loadQuery()
@@ -278,6 +288,11 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
         {...(contents.name ? { name: contents.name } : {})}
         // Who is in it, once read; while it is read, or when the read failed, no pill: nothing is claimed (absence, not "nobody").
         {...(members ? { members } : {})}
+        {...(contents.private ? { private: true } : {})}
+        // From outside a private team: its members open as a list, whom to ask, and an empty front says so (PRI-1's stories).
+        {...(outsidePrivate ? { onMembers: () => setMembersOpen(true) } : {})}
+        // Only someone known to be in it reads "Nothing in this team yet.": while the roster is read, a front is what shows.
+        {...(contents.private && member !== true ? { emptyMessage: 'Nothing shared yet.' } : {})}
         {...(isFolderAdmin ? { onRename: () => setRenaming(true) } : {})}
         {...(canArchive && !contents.archived ? { onArchive: () => void askToArchive() } : {})}
         initiatives={initiatives}
@@ -298,6 +313,15 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
           )
         }
       />
+      {membersOpen && Array.isArray(roster) && (
+        // No Join and no Add: only a member adds someone, so someone outside asks one of them (Journal, 7 December).
+        <MembersDialog
+          members={roster.map((m) => ({ id: m.pubkey, ...faceOf(m.pubkey), ...(contents.admins?.includes(m.pubkey) ? { caption: 'Owner' } : {}) }))}
+          count={roster.length}
+          note="Ask a member to add you."
+          onClose={() => setMembersOpen(false)}
+        />
+      )}
       {renaming && <NewFolderDialog rename={contents.name ?? ''} onClose={() => setRenaming(false)} onCreate={rename} />}
       {archiving && (
         <ArchiveDialog

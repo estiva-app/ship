@@ -148,7 +148,8 @@ describe('NewFolderDialog (FOL-8)', () => {
     expect(screen.getByRole('button', { name: 'Create team' })).toBeDisabled()
     fireEvent.change(screen.getByPlaceholderText('What is it for?'), { target: { value: '  Steer  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create team' }))
-    expect(onCreate).toHaveBeenCalledWith('Steer')
+    // Open is already chosen (PRI-5).
+    expect(onCreate).toHaveBeenCalledWith('Steer', 'open')
     await waitFor(() => expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled())
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
     answer(true)
@@ -162,6 +163,21 @@ describe('NewFolderDialog (FOL-8)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create team' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Create team' })).toBeEnabled())
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('asks who can see it, Open chosen, and hands over Private when chosen (PRI-5)', async () => {
+    const onCreate = vi.fn().mockResolvedValue(true)
+    render(<NewFolderDialog onClose={vi.fn()} onCreate={onCreate} />)
+    expect(screen.getByRole('radio', { name: /Open/ })).toBeChecked()
+    fireEvent.change(screen.getByPlaceholderText('What is it for?'), { target: { value: 'Leadership' } })
+    fireEvent.click(screen.getByRole('radio', { name: /Private/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create team' }))
+    await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Leadership', 'private'))
+  })
+
+  it('a rename asks the name alone: a team never changes between open and private', () => {
+    render(<NewFolderDialog rename="Leadership" onClose={vi.fn()} onCreate={vi.fn()} />)
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
   })
 })
 

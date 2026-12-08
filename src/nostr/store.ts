@@ -767,8 +767,9 @@ export class Store {
    * `kind:1852 add + name` listing nothing, planned by `planCreateFolder`.
    *
    * **Peek's `createFolderAsViewer`, event for event**, so a Folder made here
-   * and one made there are the same wire object: no visibility (the relay's
-   * default, open) and no channel type. The command gives it state from birth,
+   * and one made there are the same wire object: no visibility for an open
+   * team (the relay's default), `visibility private` for a private one, and no
+   * channel type. The command gives it state from birth,
    * which is what makes it a top-level Folder in both apps' navigation — the
    * listings show only Folders with state that nothing lists.
    *
@@ -776,9 +777,11 @@ export class Store {
    * index. 0 is no Folder at all; 1 is a channel that exists by its id and is
    * listed nowhere.
    */
-  async createFolder(name: string): Promise<{ id: string; refusedAt?: number; result: PublishResult }> {
+  async createFolder(name: string, visibility?: 'open' | 'private'): Promise<{ id: string; refusedAt?: number; result: PublishResult }> {
     const id = crypto.randomUUID()
-    const { refusedAt, result } = await this.publishInOrder(planCreateFolder(this.signer.pubkey, Date.now(), { folder: id, name }))
+    // A private team says so on its 9007 (PRI-5, SPEC §3.3), and the relay mints its front; an open one stays the default.
+    const plan = planCreateFolder(this.signer.pubkey, Date.now(), { folder: id, name, ...(visibility === 'private' ? { visibility } : {}) })
+    const { refusedAt, result } = await this.publishInOrder(plan)
     return { id, ...(refusedAt === undefined ? {} : { refusedAt }), result }
   }
 

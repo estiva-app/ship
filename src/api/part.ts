@@ -20,6 +20,7 @@ import { pausedForMs } from '@/lib/relayBudget'
 import { resolveForeign, type ForeignObject } from './foreign'
 import { declaredManifests } from './handoff'
 import { safeLink } from '@/lib/handoff'
+import { isInside } from '@/lib/insideLinks'
 import { relay } from './store'
 
 /**
@@ -55,13 +56,15 @@ async function urlShapes() {
 const links = new Map<string, Promise<string | undefined>>()
 
 function blockLinkOf(address: string, title: string | undefined, block: string): Promise<string | undefined> {
-  const key = `${address}\u0000${block}\u0000${title ?? ''}`
+  // Inside a private team, no title (PRI-5, SPEC §7.7); kept apart, as a team's listing can arrive after the first ask.
+  const inside = isInside(address)
+  const key = `${address}\u0000${block}\u0000${title ?? ''}\u0000${inside}`
   let link = links.get(key)
   if (!link) {
     const [kind, , d] = address.split(':')
     link = d
       ? urlShapes().then(
-          (shapes) => blockUrlOf(shapes, { kind: Number(kind), d, title, block }),
+          (shapes) => blockUrlOf(shapes, { kind: Number(kind), d, title, block, inside }),
           // A failed read is not the answer: the next tick asks again.
           () => {
             links.delete(key)

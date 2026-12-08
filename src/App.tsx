@@ -65,7 +65,7 @@ import { placedIn } from '@/lib/placement'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { reloadFolders, topLevelFolders, useFolders } from '@/api/useFolders'
 import { useTeamsYouAreIn } from '@/api/useTeamsYouAreIn'
-import { NewFolderDialog } from '@/components/NewFolderDialog'
+import { NewFolderDialog, type TeamVisibility } from '@/components/NewFolderDialog'
 import { FolderPage } from '@/pages/FolderPage'
 import { HandoffPage } from '@/pages/HandoffPage'
 import { IssuePage } from '@/pages/IssuePage'
@@ -154,18 +154,20 @@ function Shell() {
     new Folder's page, which is where it is renamed.
   */
   const newFolder = useCallback(
-    async (name: string) => {
+    async (name: string, visibility?: TeamVisibility) => {
       let id: string | undefined
       let unlisted: string | undefined
       const ok = await act(
         'New team',
         async () => {
-          const result = await createFolder(name)
+          const result = await createFolder(name, visibility)
           if (result.ok) ({ id, unlisted } = result)
           return result
         },
         say,
         reloadFolders,
+        // The dialog stays, with what was typed and chosen (PRI-1's story "fails"), in Peek's words.
+        () => `Couldn't create ${name}. Try again.`,
       )
       if (!ok || !id) return false
       // Created and not listed: opened anyway, so the one Folder that exists is the one on screen rather than a retry's second.
@@ -302,7 +304,7 @@ function Shell() {
           {...sidebarProps(
             partial ? null : state,
             route,
-            (teams ?? []).map((f) => ({ id: f.id, name: f.name, addresses: f.addresses, ids: f.ids })),
+            (teams ?? []).map((f) => ({ id: f.id, name: f.name, addresses: f.addresses, ids: f.ids, ...(f.private ? { private: true } : {}) })),
             archives,
           )}
           {...sidebarTopics}
