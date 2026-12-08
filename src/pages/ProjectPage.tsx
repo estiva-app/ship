@@ -11,7 +11,7 @@ import type { AttachmentIndex, EditIndex } from '@/api'
 import { signedIn } from '@/auth/estivaId'
 import { useHeldChoice, useReopenHeld } from '@/auth/heldTyping'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { DrawnFromCopy, useHeldPick } from './useHeldPick'
+import { DrawnFromCopy, TeamsYouAreIn, useHeldPick } from './useHeldPick'
 import { useUnfinished } from './creating'
 import { useFormHere } from '@/launcher/forms'
 import {
@@ -73,6 +73,7 @@ import { NewIssueDialog } from '@/components/NewIssueDialog'
 import { PageSkeleton } from '@/components/PageSkeleton'
 import type { WorkspacePerson } from '@/components/PageFields'
 import { placedIn } from '@/lib/placement'
+import { outsideOf, privateRoomOf, readsLabel } from '@/lib/privateTeams'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ProjectView } from '@/views/ProjectView'
 import { go, href, type ProjectTab, type ProjectView as ProjectViewName } from '../router'
@@ -594,7 +595,7 @@ export function ProjectPage({
    * Folder's chat (`recordChannel`), and so Related and Move to Folder… know the
    * one it is in (`placedIn`). `undefined` while they are read.
    */
-  teams: readonly { id: string; name?: string; hasState: boolean; addresses?: readonly string[]; ids?: readonly string[] }[] | undefined
+  teams: readonly { id: string; name?: string; hasState: boolean; addresses?: readonly string[]; ids?: readonly string[]; private?: true; front?: string }[] | undefined
   /** The object's `d`, which is all a §7.2 URL carries. */
   d: string
   view: ProjectViewName
@@ -609,6 +610,7 @@ export function ProjectPage({
   const project = state.projects.find((candidate) => candidate.id === d)
   // A status or assignee picked while the page is drawn from the copy waits for the relay's read (SPD-5).
   const fromCopy = useContext(DrawnFromCopy)
+  const yours = useContext(TeamsYouAreIn)
   const picks = useHeldPick(
     fromCopy,
     (field) => (field === 'status' ? projectStatus(project?.status ?? '').value : (project?.lead ?? '')),
@@ -893,8 +895,9 @@ export function ProjectPage({
       for (const line of lines) holdConvert(line.todo.address, false)
     }
   }
+  // Someone outside a private team answers no To-do on its front: answering one is the members' (PRI-7).
   const todoAnswers: TodoAnswers | undefined =
-    project && !project.deleted && !archives?.ofProject(project.addr)
+    project && !project.deleted && !archives?.ofProject(project.addr) && !outsideOf(teams, yours, project.contentFolder)
       ? {
           answer: (line, move) => {
             const { status, answers } = moveOf(line, move)
@@ -1044,6 +1047,17 @@ export function ProjectPage({
   // A deleted project reached by navigating is held by its newest change only (ALO-5): its first title would show until the rest lands.
   if (project.deleted && state.texts && !state.texts.includes(project.addr)) return <PageSkeleton shape="project" />
 
+  /*
+    In a private team (PRI-7): the header says who sees it, "Everyone" on the front or "Leadership only" inside. Someone
+    outside, on the front, files issues and comments; the project's title, text, fields, milestones, Journal and ⋯ are
+    its members'.
+
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/on-a-private-teams-front-anyone-adds-and-only-its-members-change.md
+  */
+  const room = privateRoomOf(teams, project.contentFolder)
+  const outsideTeam = outsideOf(teams, yours, project.contentFolder)
+  const outsideReason = outsideTeam && `Only ${outsideTeam.name ?? 'its team'} changes this project`
+
   const progress = progressOf(issues)
   const set = (field: 'title' | 'description' | 'status' | 'lead', value: string, note: string, contentFormat?: string) => act(note, () => setProjectField(project, field, value, note, contentFormat), say, refresh)
   // Its own archive, which the ⋯ toggles; and the one the page shows, which may be its team's (FOL-46).
@@ -1093,7 +1107,8 @@ export function ProjectPage({
         }
         // Archived, its own fields stay shut until it is unarchived (SHI-36), and it takes no comment or reaction (Decided 2026-10-17).
         // Deleted, the same until it is restored.
-        lockedReason={deleted ? 'Restore to edit' : lockedReason(archive)}
+        lockedReason={deleted ? 'Restore to edit' : (lockedReason(archive) ?? outsideReason)}
+        {...(room ? { readers: readsLabel(room.team.name, room.front) } : {})}
         commentsClosed={deleted ? 'This project is deleted.' : archivedLine(archive)}
         members={
           <Members
@@ -1106,6 +1121,8 @@ export function ProjectPage({
             roles={[{ pubkey: project.author, role: 'Author' }, ...(project.lead ? [{ pubkey: project.lead, role: 'Lead' }] : [])]}
             // Membership is per file: leaving the project leaves its issues as they are (Miky, 2026-10-06).
             note="Your issues here still notify you."
+            // Someone outside a private team joins nothing on its front: its membership is the members' (PRI-7).
+            {...(outsideReason ? { readOnlyReason: outsideReason } : {})}
             {...membershipActions({ kind: 'project', project }, project.title, directory.nameOf, say, async () => {
               await Promise.all([judges.reload(), refresh([project.contentFolder])])
               history.again()
@@ -1164,7 +1181,7 @@ export function ProjectPage({
             pictureOf={(key) => directory.personOf(key)?.picture}
             isBot={(key) => directory.personOf(key)?.bot === true}
             // Archived or deleted, nothing is written to its Journal, as nothing is commented (Decided 2026-10-17).
-            {...(deleted || archive
+            {...(deleted || archive || outsideReason
               ? {}
               : {
                   onAnswer: journalActions.onAnswer,
@@ -1217,7 +1234,7 @@ export function ProjectPage({
               entry={entry}
               entries={journal.state === 'ready' ? journal.entries : []}
               hrefOf={(other) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', entry: other.d })}
-              {...(deleted || archive || entry.word === 'todo' ? {} : { actions: journalActions })}
+              {...(deleted || archive || outsideReason || entry.word === 'todo' ? {} : { actions: journalActions })}
               // A To-do reached on the Journal tab reads as it does beside Scope to decide: its notice, never a status word.
               {...(entry.word === 'todo' && todoShown ? { todo: todoShown } : {})}
               state={state}
@@ -1233,7 +1250,7 @@ export function ProjectPage({
         onView={(next) => go({ name: 'project', d: project.id, slug: project.title, view: next, tab })}
         issues={issues}
         {...(plan ? { plan } : {})}
-        {...(archive ? {} : { onAddIssueIn: (milestone: string) => (newIn.set(milestone), setDialog('issue')) })}
+        {...(archive || outsideReason ? {} : { onAddIssueIn: (milestone: string) => (newIn.set(milestone), setDialog('issue')) })}
         issueStatuses={ISSUE_STATUSES}
         hrefFor={hrefForIssue}
         related={shownRelated}
@@ -1243,7 +1260,7 @@ export function ProjectPage({
             milestones={project.milestones ?? []}
             plan={plan || undefined}
             // Nothing is written under an archived or deleted project, as "+" on its Issues tab is not (Decided 2026-10-23).
-            {...(archive || deleted
+            {...(archive || deleted || outsideReason
               ? {}
               : {
                   edits: {
@@ -1368,6 +1385,7 @@ export function ProjectPage({
           // The page never names its Folder (Katerina, 1 November); Move to Folder… is the ⋯'s first row, once there
           // are Folders to move between (FOL-7).
           ...(teams?.length ? { onMove: () => setDialog('move') } : {}),
+          ...(outsideReason ? { outsideReason } : {}),
           // Archiving asks first — it hides the issues too; restoring does not need to (FOL-46).
           // The ⋯ says the project's own state: archived with its team, there is nothing here to unarchive.
           archive: own ? 'own' : archive ? 'with' : 'none',
@@ -1383,6 +1401,7 @@ export function ProjectPage({
           projects={[{ value: project.addr, label: project.title }]}
           project={{ addr: project.addr, title: project.title }}
           holdKey={newIssueHold}
+          {...(outsideTeam ? { note: `${outsideTeam.name ?? 'Its team'} sets its status and owner.` } : {})}
           onClose={() => {
             unfinished.forget()
             newIn.set('')
@@ -1400,9 +1419,14 @@ export function ProjectPage({
 
       {newProjectFor && (
         // New project… from a To-do (SCO-7, story 7b): Ship's own dialog, in this project's team only (a convert never
-        // changes a file's team); made, it is Planned, and the To-do becomes its first issue.
+        // changes a file's team); made, it is Planned, and the To-do becomes its first issue. In a private team it stays
+        // in the room the To-do is in, front or inside, with no "Who can see it" (PRI-7): a thing is made in one room and
+        // stays there until Publish has its record.
+        // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
         <NewProjectDialog
-          teams={teams?.filter((t) => t.id === project.contentFolder).map((t) => ({ id: t.id, name: t.name ?? 'Untitled team', hasState: t.hasState }))}
+          teams={teams
+            ?.filter((t) => t.id === project.contentFolder || (!!t.front && t.front === project.contentFolder))
+            .map((t) => ({ id: project.contentFolder!, name: t.name ?? 'Untitled team', hasState: t.hasState }))}
           {...(project.contentFolder ? { team: project.contentFolder } : {})}
           {...(newProjectFor.title ? { title: newProjectFor.title } : {})}
           suggestKey={(title) => suggestKey(title, takenKeys(state.projects, state.issues))}

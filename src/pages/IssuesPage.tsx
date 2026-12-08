@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useFormHere } from '@/launcher/forms'
 import { useUnfinished } from './creating'
 import { ISSUE_STATUSES, conversationsAbout, createIssue, me, setIssueDeleted, type DirectoryView, type FolderState, type WorkspaceState } from '@/api'
@@ -16,6 +16,8 @@ import { useReopenHeld } from '@/auth/heldTyping'
 import { useThreads } from '@/api/useThreads'
 import type { FolderSummary } from '@estiva-app/interop'
 import { folderName, projectsIn } from '@/lib/placement'
+import { outsideOf } from '@/lib/privateTeams'
+import { TeamsYouAreIn } from './useHeldPick'
 
 /** Where the Issues page's New issue dialog holds its fields through a passkey trip (AUT-4). */
 const NEW_ISSUE_HOLD = 'new-issue'
@@ -68,6 +70,7 @@ export function IssuesPage({ state, directory, teams, archives, folder, say, ref
   // ⌘K's Add issue with no project open comes here, and opens this page's (KIN-6).
   useFormHere('issue', openAdding)
   // A Folder's Issues are the issues of the projects in it (SHIPS-5), and its Add issue offers only those projects.
+  const yours = useContext(TeamsYouAreIn)
   const projects = useMemo(() => (folder ? projectsIn(state.projects, teams ?? [], folder) : state.projects), [state, folder, teams])
   const { live, archivedIssues } = useMemo(() => {
     const here = folder ? new Set(projects.map((project) => project.addr)) : undefined
@@ -121,6 +124,11 @@ export function IssuesPage({ state, directory, teams, archives, folder, say, ref
         <NewIssueDialog
           projects={projectOptions}
           holdKey={NEW_ISSUE_HOLD}
+          // A project on a private team's front, chosen by someone outside it: who sorts what they file (PRI-7).
+          note={(addr) => {
+            const outside = outsideOf(teams, yours, state.projects.find((p) => p.addr === addr)?.contentFolder)
+            return outside && `${outside.name ?? 'Its team'} sets its status and owner.`
+          }}
           onClose={() => {
             unfinished.forget()
             setAdding(false)

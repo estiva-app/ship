@@ -38,9 +38,15 @@ export interface NewIssueDialogProps {
   onCreate: (draft: NewIssueDraft) => Promise<boolean | void> | boolean | void
   /** Where its unsaved fields are held when the sign-in ends while it is open (AUT-4); the page reopens it from there. */
   holdKey?: string
+  /**
+   * One line at its end for someone outside a private team filing on its front (PRI-7, PRI-1's story "Someone outside:
+   * filing an issue"): who sorts it, "Leadership sets its status and owner." Opened from the Issues list, it follows
+   * the project chosen: a function of that project's address.
+   */
+  note?: string | ((projectAddr: string) => string | undefined)
 }
 
-export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey }: NewIssueDialogProps) {
+export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey, note }: NewIssueDialogProps) {
   // What was typed here when the sign-in last ended, back after the passkey tap (AUT-4).
   const [held] = useState(() => heldFields<NewIssueDraft>(holdKey))
   const [title, setTitle] = useState(held?.title ?? '')
@@ -49,6 +55,7 @@ export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey }
   const [projectAddr, setProjectAddr] = useState(project?.addr ?? (held?.projectAddr && projects.some((p) => p.value === held.projectAddr) ? held.projectAddr : projects[0]?.value ?? ''))
   const none = !project && projects.length === 0
   const canSubmit = title.trim().length > 0 && projectAddr !== ''
+  const noteShown = typeof note === 'function' ? note(projectAddr) : note
 
   useHeldTyping(holdKey, () => (title.trim() || summary.trim() || description.trim() ? JSON.stringify({ title, summary, description, projectAddr }) : undefined))
   const close = () => {
@@ -97,6 +104,7 @@ export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey }
           <Select value={projectAddr} onChange={setProjectAddr} options={projects} ariaLabel="Project" />
         </Field>
       )}
+      {noteShown && <p className="text-body-2 text-text-secondary">{noteShown}</p>}
     </FormDialog>
   )
 }

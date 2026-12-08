@@ -17,16 +17,16 @@ export function SummaryCount({ text }: { text: string }) {
 /**
  * The optional Summary field of the New issue and New project dialogs, under the title: one or two sentences, with a count past about 240.
  *
- * Drawn as the short-summary prototype's `SummaryField` (Miky, 15 Oct): the
- * helper says what it is for until the text runs past 240, then the count
- * takes its place and the box grows a line. Empty is fine — a file with no
- * summary is created without one.
+ * Drawn as the short-summary prototype's `SummaryField` (Miky, 15 Oct), with no
+ * helper line since PRI-1 (no explaining lines in create dialogs): past 240 the
+ * count shows and the box grows a line. Empty is fine — a file with no summary
+ * is created without one.
  */
 export function SummaryField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const long = summaryLength(value) > SUMMARY_LIMIT
   return (
     // @estiva-escape(no-field-outside-a-form): one field of the New issue and New project forms, drawn only inside their Form
-    <Field label="Summary" helper={long ? undefined : 'One or two sentences. It shows under the title, in lists and on cards.'}>
+    <Field label="Summary">
       <Textarea value={value} onChange={(e) => onChange(e.target.value)} placeholder="What is it for, in a sentence?" className={long ? 'h-[80px]' : 'h-[60px]'} />
       <SummaryCount text={value} />
     </Field>

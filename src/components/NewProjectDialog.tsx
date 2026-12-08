@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FormDialog } from '@estiva-app/ui'
+import { FormDialog, RadioGroup } from '@estiva-app/ui'
 import { Field } from '@/components/ui/Field'
 import { Select } from '@/components/ui/Select'
 import { TextInput } from '@/components/ui/TextInput'
@@ -22,13 +22,26 @@ import { SummaryField } from './SummaryField'
  * the title — the shortest free 3–6 letters — until the person types their
  * own, and one another project holds is refused here, before anything is
  * published. It is fixed once the project exists.
+ *
+ * **In a private team it asks who can see it** (PRI-7, PRI-1's story "Choosing who reads a new project"): the team's
+ * members only, already chosen, or Everyone, which stores it on the team's front. It stays where it is made. No line
+ * explains a field (PRI-1: no explaining lines in create dialogs).
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
  */
 export interface NewProjectTeam {
   id: string
   name: string
   /** From the Folder read — whether the team lists by state, which the listing command needs. */
   hasState: boolean
+  /** A private team: the dialog asks who can see the project. */
+  private?: boolean
+  /** A private team's front, where a project everyone sees is stored. */
+  front?: string
 }
+
+/** Who can see a project in a private team: its members, or everyone in the company. */
+type Readers = 'team' | 'everyone'
 
 export interface NewProjectDraft {
   title: string
@@ -64,6 +77,7 @@ interface HeldProject {
   description: string
   typedKey: string
   teamId: string
+  readers?: Readers
 }
 
 export function NewProjectDialog({ teams, team: startTeam, title: startTitle, suggestKey, keyProblem, onClose, onCreate, holdKey }: NewProjectDialogProps) {
@@ -75,9 +89,10 @@ export function NewProjectDialog({ teams, team: startTeam, title: startTitle, su
   // Undefined until the person types one: until then the key follows the title.
   const [typedKey, setTypedKey] = useState<string | undefined>(held?.typedKey)
   const [teamId, setTeamId] = useState(held?.teamId ?? startTeam ?? '')
+  const [readers, setReaders] = useState<Readers>(held?.readers ?? 'team')
 
   useHeldTyping(holdKey, () =>
-    title.trim() || summary.trim() || description.trim() || typedKey ? JSON.stringify({ title, summary, description, typedKey, teamId }) : undefined,
+    title.trim() || summary.trim() || description.trim() || typedKey ? JSON.stringify({ title, summary, description, typedKey, teamId, readers }) : undefined,
   )
   const close = () => {
     if (holdKey) releaseHeld(holdKey)
@@ -87,6 +102,9 @@ export function NewProjectDialog({ teams, team: startTeam, title: startTitle, su
   const key = typedKey ?? (title.trim() ? suggestKey(title) : '')
   const problem = key ? keyProblem(key) : undefined
   const canSubmit = title.trim().length > 0 && key.length > 0 && !problem && team !== undefined
+  // A private team whose front is not read offers no Everyone, rather than filing it inside under that word.
+  const asks = !!team?.private && !!team.front
+  const folder = !team ? undefined : asks && readers === 'everyone' ? team.front! : team.id
 
   return (
     // The kit's FormDialog owns the send: everything waits, a refusal keeps it open, a create closes it.
@@ -94,7 +112,7 @@ export function NewProjectDialog({ teams, team: startTeam, title: startTitle, su
       title="New project"
       submitLabel="Create project"
       ready={canSubmit}
-      onSubmit={() => team && onCreate({ title: title.trim(), summary: summaryText(summary), description: description.trim(), key, team: { folder: team.id, hasState: team.hasState } })}
+      onSubmit={() => team && folder !== undefined && onCreate({ title: title.trim(), summary: summaryText(summary), description: description.trim(), key, team: { folder, hasState: team.hasState } })}
       onClose={close}
     >
       <Field label="Title" required>
@@ -114,7 +132,7 @@ export function NewProjectDialog({ teams, team: startTeam, title: startTitle, su
       <Field
         label="Team"
         required
-        helper={teams?.length === 0 ? 'No teams to file into — the server did not answer, or there are none yet.' : 'Its issues and conversation live in this team.'}
+        helper={teams?.length === 0 ? 'No teams to file into — the server did not answer, or there are none yet.' : undefined}
       >
         <Select
           value={teamId}
@@ -125,6 +143,17 @@ export function NewProjectDialog({ teams, team: startTeam, title: startTitle, su
           disabledReason={teams === undefined ? 'Reading the teams…' : teams.length === 0 ? 'No teams to file into' : undefined}
         />
       </Field>
+      {asks && team && (
+        <Field label="Who can see it">
+          <RadioGroup value={readers} onChange={setReaders} options={readersChoices(team.name)} />
+        </Field>
+      )}
     </FormDialog>
   )
 }
+
+/** PRI-1's words: the team's members only, already chosen, or Everyone. */
+const readersChoices = (team: string): { value: Readers; label: string; description: string }[] => [
+  { value: 'team', label: `${team} only`, description: 'Only members see it.' },
+  { value: 'everyone', label: 'Everyone', description: 'Anyone can see it and comment.' },
+]

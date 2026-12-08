@@ -75,6 +75,10 @@ describe('ownConversations — a project filed into its team (FOL-2)', () => {
     expect(recordChannel(RECORD, [{ id: TEAM }])).toBe(RECORD)
   })
 
+  it('has no record channel on a private team’s front, which is the team’s too (PRI-7)', () => {
+    expect(recordChannel('front', [{ id: TEAM, front: 'front' }])).toBeUndefined()
+  })
+
   it('has none until the teams are read, rather than taking a team for one', () => {
     expect(recordChannel(RECORD, undefined)).toBeUndefined()
   })

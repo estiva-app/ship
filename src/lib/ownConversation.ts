@@ -20,9 +20,10 @@ export interface ConversationHome {
  * legacy project's unanchored chat arrives a moment late, rather than a
  * team's appearing on every project filed in it.
  */
-export function recordChannel(contentFolder: string | undefined, teams: readonly { id: string }[] | undefined): string | undefined {
+export function recordChannel(contentFolder: string | undefined, teams: readonly { id: string; front?: string }[] | undefined): string | undefined {
   if (!contentFolder || !teams) return undefined
-  return teams.some((team) => team.id === contentFolder) ? undefined : contentFolder
+  // A private team's front is the team's too (PRI-7): a project everyone sees is filed there.
+  return teams.some((team) => team.id === contentFolder || team.front === contentFolder) ? undefined : contentFolder
 }
 
 /**

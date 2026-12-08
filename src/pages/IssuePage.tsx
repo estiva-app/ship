@@ -3,7 +3,7 @@ import { ISSUE_MILESTONE_FIELD } from '@estiva-app/interop'
 import { newestDrawn, useMarkRead, useShownThreads } from '@/lib/useMarkRead'
 import { useNewSince } from '@/lib/useNewSince'
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { DrawnFromCopy, useHeldPick } from './useHeldPick'
+import { DrawnFromCopy, TeamsYouAreIn, useHeldPick } from './useHeldPick'
 import { ArchiveDialog, ArchivedNotice, DeletedNotice } from '@estiva-app/ui'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
 import { PageSkeleton } from '@/components/PageSkeleton'
@@ -24,6 +24,7 @@ import { IssueView } from '@/views/IssueView'
 import { go, href, replace } from '../router'
 import { addrToNaddr } from '@estiva-app/protocol'
 import { placedIn } from '@/lib/placement'
+import { outsideOf } from '@/lib/privateTeams'
 import { act, actInField, answerOf, deleteAnswer, sayOnceLeft, type Say } from './act'
 import { editedFor, historyFor, withChangesOf } from './history'
 import { useHistoryFold } from '@/api/useFileChanges'
@@ -49,7 +50,7 @@ import { useJournalActions } from './journalActions'
  * field edit is one change event to the issue's own Folder, followed by a
  * re-read; a refused one leaves the field as the relay has it.
  */
-export function IssuePage({ state, directory, teams, archives, d, say, refresh }: { state: WorkspaceState; directory: DirectoryView; /** The top-level Folders, for the team its project is in (its header's chip); `undefined` while they are read. */ teams?: readonly { id: string; name?: string; addresses?: readonly string[] }[]; /** What is archived, and what with — FOL-46. */ archives: Archives; /** The object's `d`, which is all a §7.2 URL carries. */ d: string; say: Say; refresh: (folders?: string[]) => Promise<void> }) {
+export function IssuePage({ state, directory, teams, archives, d, say, refresh }: { state: WorkspaceState; directory: DirectoryView; /** The top-level Folders, for the team its project is in (its header's chip); `undefined` while they are read. */ teams?: readonly { id: string; name?: string; addresses?: readonly string[]; private?: true; front?: string }[]; /** What is archived, and what with — FOL-46. */ archives: Archives; /** The object's `d`, which is all a §7.2 URL carries. */ d: string; say: Say; refresh: (folders?: string[]) => Promise<void> }) {
   // A deleted issue leaves the lists and still opens by its link, with who deleted it and Restore (SPEC §6.5).
   const loaded = state.issues.find((candidate) => candidate.id === d) ?? state.deletedIssues?.find((candidate) => candidate.id === d)
   // No load carries a deleted issue's first record, so its link reads it by its `d`.
@@ -78,6 +79,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   }
   // A status, assignee, project or milestone picked while the page is drawn from the copy waits for the relay's read (SPD-5).
   const fromCopy = useContext(DrawnFromCopy)
+  const yours = useContext(TeamsYouAreIn)
   const picks = useHeldPick(
     fromCopy,
     (field) => (field === 'status' ? issue?.status : field === 'assignee' ? issue?.assignee : field === 'milestone' ? milestone : issue?.projectAddr) ?? '',
@@ -272,6 +274,16 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
     act('Unarchive', () => archiveIssue(issue, false), say, () => refresh([issue.folder])).then((ok) => {
       if (ok) say('Issue restored')
     })
+  /*
+    Someone outside a private team, on its front (PRI-7): an issue they filed keeps its title and text theirs, and its
+    status, owner, project and milestone are the team's; anyone else's is the team's alone. Comments stay open.
+
+    why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/on-a-private-teams-front-anyone-adds-and-only-its-members-change.md
+  */
+  const outsideTeam = outsideOf(teams, yours, issue.folder)
+  const teamName = outsideTeam?.name ?? 'its team'
+  const ownWords = !!outsideTeam && issue.author === me
+  const outsideReason = outsideTeam && (ownWords ? `${teamName} sets its status and who takes it` : `Only ${teamName} changes this issue`)
 
   return (
     <>
@@ -296,7 +308,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
             nameOf={directory.nameOf}
             pictureOf={(key) => directory.personOf(key)?.picture}
             isBot={(key) => directory.personOf(key)?.bot === true}
-            {...(deleted || archive ? {} : { onAnswer: journalActions.onAnswer, answering: journalActions.answering })}
+            {...(deleted || archive || outsideReason ? {} : { onAnswer: journalActions.onAnswer, answering: journalActions.answering })}
           />
         }
         entryColumn={
@@ -308,7 +320,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
               journalOf="issue"
               // Another entry opens beside its project's Journal, where every entry of the project is.
               {...(project ? { hrefOf: (other: JournalEntry) => href({ name: 'project', d: project.id, slug: project.title, view: 'table', tab: 'journal', entry: other.d }) } : {})}
-              {...(deleted || archive ? {} : { actions: journalActions })}
+              {...(deleted || archive || outsideReason ? {} : { actions: journalActions })}
               state={state}
               directory={directory}
               say={say}
@@ -350,7 +362,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
         }
         // Archived, its own fields stay shut until it is unarchived (SHI-36), and it takes no comment or reaction (Decided 2026-10-17).
         // Deleted, the same until it is restored.
-        lockedReason={deleted ? 'Restore to edit' : lockedReason(archive)}
+        lockedReason={deleted ? 'Restore to edit' : (lockedReason(archive) ?? (ownWords ? undefined : outsideReason))}
+        {...(outsideReason ? { fieldsReason: outsideReason } : {})}
         commentsClosed={deleted ? 'This issue is deleted.' : archivedLine(archive)}
         members={
           <Members
@@ -362,6 +375,9 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
             nameOf={directory.nameOf}
             personOf={directory.personOf}
             roles={[{ pubkey: issue.author, role: 'Author' }, ...(issue.assignee ? [{ pubkey: issue.assignee, role: 'Assignee' }] : [])]}
+            // Someone outside a private team joins nothing on its front, their own issue included: the relay takes
+            // no membership from them there (PRI-7).
+            {...(outsideReason ? { readOnlyReason: outsideReason } : {})}
             {...membershipActions({ kind: 'issue', issue }, issue.title, directory.nameOf, say, async () => {
               await Promise.all([judges.reload(), refresh([issue.folder])])
             })}
@@ -511,6 +527,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
           onArchive: () => (own ? unarchive() : setArchiving(true)),
           onDelete: () => setConfirmingDelete(true),
           onCopyLink: () => void copyFileLink(issue.addr, issue.title, say),
+          ...(outsideReason ? { outsideReason, ownWords } : {}),
         }}
       />
       {archiving && (
@@ -570,6 +587,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
           projects={[{ value: project.addr, label: project.title }]}
           project={{ addr: project.addr, title: project.title }}
           holdKey={`new-issue:${project.addr}`}
+          {...(outsideTeam ? { note: `${outsideTeam.name ?? 'Its team'} sets its status and owner.` } : {})}
           onClose={() => {
             newIssue.forget()
             setAddingIssue(false)
