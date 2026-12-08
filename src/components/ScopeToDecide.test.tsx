@@ -289,6 +289,28 @@ describe('a suggestion into a milestone (ISSU-6)', () => {
     expect(document.body.textContent).toContain('Claude suggests: Make it an issue in Payroll, 1. Polish.')
   })
 
+  it('a suggestion read after the line opened starts the picker on its milestone, but never replaces a pick made before it', async () => {
+    const make = vi.fn()
+    const issue = { here: { addr: PROJECT, title: 'This project' }, projects: [{ value: PROJECT, label: 'This project' }], milestones: (p: string) => plan[p] ?? [], make, makeInNew: vi.fn() }
+    const answers = { answer: vi.fn(), accept: vi.fn(), busy: () => false, issue }
+    const unread = { ...intoShip[0]!, suggestion: undefined }
+    const actions = (line: typeof unread) =>
+      todoStanding(line, { project: PROJECT, projectTitle: titled.projectTitle, milestoneLabel, foundIn: props.foundIn, nameOf: () => 'Claude', answers }).actions
+    const view = render(<>{actions(unread)}</>)
+    expect(screen.getByRole('combobox', { name: 'Milestone' }).textContent).toContain('No milestone')
+    view.rerender(<>{actions(intoShip[0]!)}</>)
+    expect(screen.getByRole('combobox', { name: 'Milestone' }).textContent).toContain('2. Ship')
+    view.unmount()
+
+    const picked = render(<>{actions(unread)}</>)
+    await userEvent.click(screen.getByRole('combobox', { name: 'Milestone' }))
+    await userEvent.click(await screen.findByRole('option', { name: '1. Build' }))
+    picked.rerender(<>{actions(intoShip[0]!)}</>)
+    expect(screen.getByRole('combobox', { name: 'Milestone' }).textContent).toContain('1. Build')
+    fireEvent.click(screen.getByRole('button', { name: 'Make it an issue' }))
+    expect(make).toHaveBeenLastCalledWith(intoShip[0], PROJECT, 'm-build')
+  })
+
   it('Make it an issue starts on the suggested milestone, another project starts it on No milestone, and the pick is what is made', async () => {
     const make = vi.fn()
     const answers = {

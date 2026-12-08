@@ -429,7 +429,7 @@ function TodoButtons({ line, answers }: { line: ScopeLine; answers: TodoAnswers 
     </Button>
   )
   // Make it an issue first, on its own line: the picker starts where Claude would put it, else in this project (story 2).
-  const make = answers.issue && line.place !== 'done' ? <MakeIssue key={`issue-${line.todo.address}-${line.suggestion?.waiting ? line.suggestion.id : ''}`} line={line} issue={answers.issue} busy={busy} /> : undefined
+  const make = answers.issue && line.place !== 'done' ? <MakeIssue key={`issue-${line.todo.address}`} line={line} issue={answers.issue} busy={busy} /> : undefined
   switch (line.place) {
     case 'decide': {
       // Accept first, then the other answers (story 2); Later or Not doing hides when it is the very move suggested.
@@ -474,11 +474,29 @@ function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<
     return waiting?.to === 'issue' && waiting.project === on && waiting.milestone && offered.some((m) => m.value === waiting.milestone) ? waiting.milestone : NONE
   }
   const [milestone, setMilestone] = useState(() => startOn(project))
+  // A suggestion read after the line opened sets where both pickers start, until the person picks: their pick is
+  // never replaced under them (ISSU-6 production check, 8 Dec: one read late reset a pick made before it).
+  const suggestionId = waiting && line.suggestion ? line.suggestion.id : ''
+  const [startedFor, setStartedFor] = useState(suggestionId)
+  const [touched, setTouched] = useState(false)
+  if (startedFor !== suggestionId) {
+    setStartedFor(suggestionId)
+    if (!touched) {
+      const start = suggested ?? (followUp ? SUGGESTED_PROJECT : issue.here.addr)
+      setProject(start)
+      setMilestone(startOn(start))
+    }
+  }
   const milestones = project === SUGGESTED_PROJECT ? [] : issue.milestones(project)
   const pickProject = (value: string) => {
     if (value === NEW_PROJECT) return issue.makeInNew(line)
+    setTouched(true)
     setProject(value)
     setMilestone(startOn(value))
+  }
+  const pickMilestone = (value: string) => {
+    setTouched(true)
+    setMilestone(value)
   }
   const make = () => (project === SUGGESTED_PROJECT ? issue.makeInNew(line, followUp) : issue.make(line, project, milestones.some((m) => m.value === milestone) ? milestone : ''))
   return (
@@ -511,7 +529,7 @@ function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<
             size="small"
             fill="wash"
             value={milestone}
-            onChange={setMilestone}
+            onChange={pickMilestone}
             ariaLabel="Milestone"
             disabled={busy}
             options={[...milestones, { value: NONE, label: NO_MILESTONE }]}
