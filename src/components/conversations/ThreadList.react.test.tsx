@@ -79,7 +79,7 @@ describe('the message tools', () => {
     pointAt()
     await user.click(screen.getByRole('button', { name: 'React' }))
     await user.click(await screen.findByRole('button', { name: 'Thank you' }))
-    expect(await screen.findByText('Not reacted: too many at once, try again in a moment.')).toBeInTheDocument()
+    expect(await screen.findByText('Not reacted: wait a moment, then try again.')).toBeInTheDocument()
     expect(screen.queryByText(/rate-limited/)).toBeNull()
   })
 
