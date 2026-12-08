@@ -141,11 +141,15 @@ export function useWorkspace(opened?: Opened): Workspace {
   /** Whether the page has drawn anything: a whole read, or the opened page's own. */
   const drawn = useRef(false)
   const inFlight = useRef<Promise<void> | null>(null)
+  /** Asks the refresh timer for one read when the relay's wait ends; set once the timer is subscribed, below. */
+  const oweRead = useRef<() => void>(() => undefined)
   const latest = useRef(0)
   const mounted = useRef(true)
   /** The last applied read, unfolded — what a Folder-scoped re-read keeps. */
   const events = useRef<WorkspaceEvents | null>(null)
   const scoped = useRef<Promise<void>>(Promise.resolve())
+  /** Folders whose re-read the relay refused on quota: all a page under a live socket is missing (SHIPP-4). */
+  const missed = useRef(new Set<string>())
   const wanted = useRef<ThreadsWanted>({ folders: [], about: [] })
   /** The wanted conversations being read now, so a screen drawing again does not ask twice. */
   const asking = useRef<ThreadsWanted | null>(null)
@@ -201,6 +205,14 @@ export function useWorkspace(opened?: Opened): Workspace {
           kind of wait (APP-9), and the next poll asks again.
         */
         if (isRateLimited(text) || isRelayBusy(reason)) {
+          /* Refused on quota: read once more when the wait ends (SHIPP-4).
+             Under a live socket the timer is off, and the re-read a live
+             update asked for was refused and never asked again: on 8 Dec a
+             comment written during the wait showed only when the tab was
+             focused, 100 s after the wait ended. The same on a first read,
+             which used to wait the pause out here by hand (APP-4). A busy
+             relay records no pause and keeps the poll's pace (APP-9). */
+          if (isRateLimited(text)) oweRead.current()
           // Recorded rather than swallowed: with a workspace on screen this
           // stays invisible, and without one it is the only thing that can
           // explain the empty page.
@@ -301,7 +313,16 @@ export function useWorkspace(opened?: Opened): Workspace {
         // that read land rather than start a second, then re-read this Folder on it.
         if (!events.current && inFlight.current) await inFlight.current
         const previous = events.current
-        return previous ? start(() => reloadFolders(previous, folders), false) : read()
+        if (!previous) return read()
+        return start(
+          () =>
+            reloadFolders(previous, folders).catch((reason: unknown) => {
+              // Refused on quota: these Folders are what the page is missing when the wait ends (SHIPP-4).
+              if (isRateLimited(reason instanceof Error ? reason.message : String(reason))) for (const folder of folders) missed.current.add(folder)
+              throw reason
+            }),
+          false,
+        )
       })
       scoped.current = next
       return next
@@ -323,14 +344,13 @@ export function useWorkspace(opened?: Opened): Workspace {
 
   useEffect(() => {
     mounted.current = true
-    /* Nothing on screen yet and the relay refused on quota: ask again the
-       moment its stated wait ends. The poll skips its ticks while paused and
-       reads on the first one after, up to a whole interval late — 25 s to a
-       project on 28 Oct, the relay having said 11 (APP-4). A busy relay
-       records no pause, so it keeps the poll's pace (APP-9). The relay
-       rounds its wait down, so asking at once was refused again a moment
-       before its window reset: a second is added. A hidden tab does not ask:
-       nobody is looking, and the poll reads when it is shown. */
+    /* The opened page's own read, refused on quota with nothing on screen:
+       asked again the moment the relay's stated wait ends (APP-4). It is not
+       the refresh timer's read, so the timer cannot owe it; the whole read
+       is, and its refusal is owed there (`start`, SHIPP-4). The relay rounds
+       its wait down, so asking at once was refused again a moment before its
+       window reset: a second is added. A hidden tab does not ask: nobody is
+       looking, and the poll reads when it is shown. */
     const whenClear = async (): Promise<boolean> => {
       if (pausedForMs() === 0) return false
       await relayBudget.whenClear()
@@ -340,8 +360,8 @@ export function useWorkspace(opened?: Opened): Workspace {
     const firstRead = async (): Promise<void> => {
       // A focus may have read the whole workspace while the opened page was being read.
       if (events.current) return
+      // Refused on quota, the read is owed and the refresh timer asks again when the wait ends.
       await poll()
-      if (!events.current && (await whenClear())) await firstRead()
     }
     /* Shown only while no whole read has landed, and never kept as one: a
        re-read keeps `events`, and this holds one Folder. Any other failure
@@ -451,7 +471,28 @@ export function useWorkspace(opened?: Opened): Workspace {
   // banner's "clears on its own" never comes true (APP-9). The same rate as a
   // tab with no socket. A screen drawn from the copy has Folders but no watch yet (it opens with the relay's first
   // read), so it keeps asking too, or a first read refused as busy leaves it on the copy (SPD-5).
-  useRefresh(poll, { interval: !live || !state?.folders.length || behind || fromCopy })
+  /* What the timer runs. Under a live socket a page that stayed visible is
+     missing only the Folders whose re-read was refused, so the turn it is owed
+     when the wait ends reads those — one request, where the whole read is
+     fifteen and took 4 s on 8 Dec. Anything else reads everything: no socket,
+     a tab that was hidden (it had no frames), nothing refused. */
+  const whole = !live || behind || fromCopy
+  const catchUp = useCallback((): Promise<void> => {
+    const folders = [...missed.current]
+    missed.current.clear()
+    return folders.length && !whole && document.visibilityState === 'visible' ? reread(folders) : poll()
+  }, [whole, reread, poll])
+  useEffect(() => {
+    const forget = (): void => {
+      if (document.visibilityState !== 'visible') missed.current.clear()
+    }
+    document.addEventListener('visibilitychange', forget)
+    return () => document.removeEventListener('visibilitychange', forget)
+  }, [])
+  const owe = useRefresh(catchUp, { interval: !live || !state?.folders.length || behind || fromCopy })
+  useEffect(() => {
+    oweRead.current = owe
+  }, [owe])
 
   // The comparison after a reopen found something gone or missed: read again, or it shows until the next change (SPD-6).
   const pollNow = useRef(poll)

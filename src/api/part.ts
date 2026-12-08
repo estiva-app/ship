@@ -16,7 +16,9 @@
 import { useEffect, useState } from 'react'
 import { readAbsence, resolvePart, type Block, type PartPointer, type SignedEvent } from '@estiva-app/protocol'
 import { blockUrlOf, urlPatternsOf } from '@estiva-app/interop'
+import type { RefreshHandle } from '@estiva-app/platform'
 import { pausedForMs } from '@/lib/relayBudget'
+import { subscribeRefresh } from '@/lib/useRefresh'
 import { resolveForeign, type ForeignObject } from './foreign'
 import { declaredManifests } from './handoff'
 import { safeLink } from '@/lib/handoff'
@@ -160,13 +162,12 @@ function watchPart(pointer: PartPointer, listener: (view: PartView) => void): ()
     const live = [...polls.values()].filter((p) => p.live).length < MAX_LIVE_PARTS
     const created: Poll = { listeners: new Set(), live, stop: () => undefined }
     let retry: ReturnType<typeof setTimeout> | undefined
-    let timer: ReturnType<typeof setInterval> | undefined
+    let timer: RefreshHandle | undefined
     const read = () => {
       if (document.visibilityState === 'hidden') return
-      const paused = pausedForMs()
-      if (paused > 0) {
-        // Nothing shown yet: read when the pause ends, not a whole interval later.
-        if (!created.last && !retry) retry = setTimeout(() => ((retry = undefined), read()), paused)
+      if (pausedForMs() > 0) {
+        // The first read met the relay's wait: the timer reads it when the wait ends (SHIPP-4).
+        timer?.owe()
         return
       }
       readPart(pointer)
@@ -174,9 +175,9 @@ function watchPart(pointer: PartPointer, listener: (view: PartView) => void): ()
           created.last = next
           // Gone, or never ours to read: nothing will change on a tick, so stop
           // ticking — a made-up address must not cost a read every 30 s.
-          if ((next.state === 'deleted' || next.state === 'unreadable') && timer) {
-            clearInterval(timer)
-            timer = undefined
+          if ((next.state === 'deleted' || next.state === 'unreadable') && created.live) {
+            timer?.()
+            timer = subscribeRefresh(read, { interval: false })
             created.live = false
           }
           for (const notify of created.listeners) notify(next)
@@ -187,13 +188,12 @@ function watchPart(pointer: PartPointer, listener: (view: PartView) => void): ()
           if (!created.last && !retry && polls.get(key) === created) retry = setTimeout(() => ((retry = undefined), read()), FIRST_RETRY_MS)
         })
     }
-    if (live) timer = setInterval(read, PART_REFRESH_MS)
-    const onVisible = () => document.visibilityState === 'visible' && read()
-    document.addEventListener('visibilitychange', onVisible)
+    // The tab's one refresh timer: every interval when live, when the tab comes back either way, never while
+    // the relay has asked for a wait, and once when that wait ends if a turn or the first read met it.
+    timer = subscribeRefresh(read, { interval: live, intervalMs: PART_REFRESH_MS })
     created.stop = () => {
-      if (timer) clearInterval(timer)
+      timer?.()
       if (retry) clearTimeout(retry)
-      document.removeEventListener('visibilitychange', onVisible)
     }
     polls.set(key, created)
     poll = created

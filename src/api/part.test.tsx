@@ -6,7 +6,7 @@
  * object at `./foreign`.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, waitFor } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import { serializeBlockDocument, type SignedEvent } from '@estiva-app/protocol'
 import { buildManifest } from '@/nostr/manifest'
 
@@ -15,7 +15,7 @@ const resolve = vi.hoisted(() => vi.fn())
 const paused = vi.hoisted(() => ({ ms: 0 }))
 vi.mock('./store', () => ({ relay: { query: (filters: unknown[]) => query(filters) } }))
 vi.mock('./foreign', () => ({ resolveForeign: resolve }))
-vi.mock('@/lib/relayBudget', () => ({ pausedForMs: () => paused.ms }))
+vi.mock('@/lib/relayBudget', () => ({ pausedForMs: () => paused.ms, relayBudget: { pausedForMs: () => paused.ms } }))
 const others = vi.hoisted(() => ({ manifests: [] as unknown[] }))
 vi.mock('./handoff', () => ({
   declaredManifests: async () => [{ ...buildManifest('8'.repeat(64), 0, 'https://ship.estiva.app'), id: 'm', sig: '' }, ...others.manifests],
@@ -123,5 +123,29 @@ describe('usePart — one poll per block, paused with the relay budget', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(resolve).not.toHaveBeenCalled()
     unmount()
+  })
+
+  it('reads a card first shown during the wait a second after the wait ends, not an interval later (SHIPP-4)', async () => {
+    vi.useFakeTimers()
+    try {
+      resolve.mockResolvedValue(null)
+      query.mockResolvedValue([])
+      paused.ms = 5_000
+      const { getByText, unmount } = render(<Probe />)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      expect(resolve).not.toHaveBeenCalled()
+      // The wait is over; the relay rounds it down, so the read goes a second later.
+      paused.ms = 0
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_100)
+      })
+      expect(getByText('unreadable')).toBeTruthy()
+      expect(resolve).toHaveBeenCalledOnce()
+      unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

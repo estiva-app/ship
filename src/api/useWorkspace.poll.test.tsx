@@ -18,9 +18,16 @@ vi.mock('./index', () => ({
   holdsThreads: () => true,
   foldWorkspace: (read: unknown) => read,
 }))
-vi.mock('./liveWorkspace', () => ({ useLiveWorkspace: () => ({ relayState: 'live', live: true }) }))
+/** What the socket calls when a Folder changed. */
+const socket = vi.hoisted(() => ({ changed: (_folders: string[]): Promise<void> => Promise.resolve() }))
+vi.mock('./liveWorkspace', () => ({
+  useLiveWorkspace: (_folders: string[], reread: (folders: string[]) => Promise<void>) => {
+    socket.changed = reread
+    return { relayState: 'live', live: true }
+  },
+}))
 
-import { loadAllEvents, loadOpened } from './index'
+import { loadAllEvents, loadOpened, reloadFolders } from './index'
 import { REFRESH_MS } from '../lib/useRefresh'
 import { noteRateLimited, resetRelayBudget } from '../lib/relayBudget'
 import { useWorkspace } from './useWorkspace'
@@ -46,10 +53,65 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.mocked(loadAllEvents).mockReset()
   vi.mocked(loadOpened).mockReset()
+  vi.mocked(reloadFolders).mockReset()
 })
 afterEach(() => {
   resetRelayBudget()
   vi.useRealTimers()
+})
+
+describe('useWorkspace — a re-read refused on quota under a drawn page is asked again when the wait ends (SHIPP-4)', () => {
+  // Measured on production, 8 Dec: a comment written during the wait reached the socket at 3.9 s, its re-read was
+  // refused, the wait ended at 47 s and the comment showed at 108 s, when the tab was focused. With the socket
+  // live the timer is off, so nothing asked again.
+  it('shows what changed during the wait a second after it ends, with the socket live and no focus', async () => {
+    const folder = '11111111-1111-4111-8111-111111111111'
+    vi.mocked(loadAllEvents)
+      .mockResolvedValueOnce(workspace([folder]) as never)
+      .mockImplementationOnce(refusedOnQuota)
+      .mockResolvedValue({ ...workspace([folder]), conversations: [{ id: 'written during the wait' }] } as never)
+
+    const { result } = renderHook(() => useWorkspace())
+    await tick(0)
+    expect(result.current.state?.conversations).toHaveLength(0)
+
+    // The live update's re-read.
+    await act(async () => {
+      await result.current.refresh()
+    })
+    expect(result.current.state?.conversations).toHaveLength(0)
+
+    await tick(11_500)
+    expect(loadAllEvents).toHaveBeenCalledTimes(2)
+
+    await tick(600)
+    expect(result.current.state?.conversations).toHaveLength(1)
+
+    // Owed once: no timer keeps reading under a live socket afterwards.
+    await tick(REFRESH_MS * 3)
+    expect(loadAllEvents).toHaveBeenCalledTimes(3)
+  })
+
+  // The whole read is fifteen requests and took 4 s on 8 Dec; the Folder the socket named is one.
+  it('reads again only the Folder whose live re-read was refused, not the whole workspace', async () => {
+    const folder = '11111111-1111-4111-8111-111111111111'
+    vi.mocked(loadAllEvents).mockResolvedValue(workspace([folder]) as never)
+    vi.mocked(reloadFolders)
+      .mockImplementationOnce(refusedOnQuota)
+      .mockResolvedValue({ ...workspace([folder]), conversations: [{ id: 'written during the wait' }] } as never)
+
+    const { result } = renderHook(() => useWorkspace())
+    await tick(0)
+    await act(async () => {
+      await socket.changed([folder])
+    })
+    expect(result.current.state?.conversations).toHaveLength(0)
+
+    await tick(12_100)
+    expect(result.current.state?.conversations).toHaveLength(1)
+    expect(vi.mocked(reloadFolders).mock.calls.map((call) => call[1])).toEqual([[folder], [folder]])
+    expect(loadAllEvents).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('useWorkspace — a first read refused on quota asks again when the wait ends (APP-4)', () => {

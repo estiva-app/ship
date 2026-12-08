@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { createRefreshScheduler, type RefreshScheduler } from '@estiva-app/platform'
+import { useCallback, useEffect, useRef } from 'react'
+import { createRefreshScheduler, type RefreshHandle, type RefreshScheduler } from '@estiva-app/platform'
 import { relayBudget } from './relayBudget'
 
 /**
@@ -121,14 +121,34 @@ export interface RefreshOptions {
 export function useRefresh(
   refresh: () => void | Promise<void>,
   { intervalMs = REFRESH_MS, interval = true }: RefreshOptions = {},
-): void {
+): () => void {
   const latest = useRef(refresh)
   useEffect(() => {
     latest.current = refresh
   }, [refresh])
 
-  useEffect(
-    () => refreshScheduler().subscribe(() => latest.current(), { interval, intervalMs }),
-    [intervalMs, interval],
-  )
+  const handle = useRef<RefreshHandle | null>(null)
+  useEffect(() => {
+    const subscribed = refreshScheduler().subscribe(() => latest.current(), { interval, intervalMs })
+    handle.current = subscribed
+    return () => {
+      handle.current = null
+      subscribed()
+    }
+  }, [intervalMs, interval])
+
+  /* What it returns (SHIPP-4): call it when a read of this view's was refused
+     on quota outside the timer — a live update's re-read, a first read — and
+     `refresh` runs once when the relay's wait ends. Under a live socket the
+     timer is off, so nothing else would ask again: a comment written during
+     the wait showed only when the tab was focused. */
+  return useCallback(() => handle.current?.owe(), [])
+}
+
+/**
+ * The same triggers for a reader that is not a component (a card's poll).
+ * The handle unsubscribes when called, and its `owe()` is as above.
+ */
+export function subscribeRefresh(refresh: () => void | Promise<void>, options: RefreshOptions = {}): RefreshHandle {
+  return refreshScheduler().subscribe(refresh, options)
 }
