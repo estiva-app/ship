@@ -895,8 +895,9 @@ export function ProjectPage({
       for (const line of lines) holdConvert(line.todo.address, false)
     }
   }
+  // Someone outside a private team answers no To-do on its front: answering one is the members' (PRI-7).
   const todoAnswers: TodoAnswers | undefined =
-    project && !project.deleted && !archives?.ofProject(project.addr)
+    project && !project.deleted && !archives?.ofProject(project.addr) && !outsideOf(teams, yours, project.contentFolder)
       ? {
           answer: (line, move) => {
             const { status, answers } = moveOf(line, move)
@@ -1120,6 +1121,8 @@ export function ProjectPage({
             roles={[{ pubkey: project.author, role: 'Author' }, ...(project.lead ? [{ pubkey: project.lead, role: 'Lead' }] : [])]}
             // Membership is per file: leaving the project leaves its issues as they are (Miky, 2026-10-06).
             note="Your issues here still notify you."
+            // Someone outside a private team joins nothing on its front: its membership is the members' (PRI-7).
+            {...(outsideReason ? { readOnlyReason: outsideReason } : {})}
             {...membershipActions({ kind: 'project', project }, project.title, directory.nameOf, say, async () => {
               await Promise.all([judges.reload(), refresh([project.contentFolder])])
               history.again()
@@ -1231,7 +1234,7 @@ export function ProjectPage({
               entry={entry}
               entries={journal.state === 'ready' ? journal.entries : []}
               hrefOf={(other) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', entry: other.d })}
-              {...(deleted || archive || entry.word === 'todo' ? {} : { actions: journalActions })}
+              {...(deleted || archive || outsideReason || entry.word === 'todo' ? {} : { actions: journalActions })}
               // A To-do reached on the Journal tab reads as it does beside Scope to decide: its notice, never a status word.
               {...(entry.word === 'todo' && todoShown ? { todo: todoShown } : {})}
               state={state}
@@ -1416,12 +1419,15 @@ export function ProjectPage({
 
       {newProjectFor && (
         // New project… from a To-do (SCO-7, story 7b): Ship's own dialog, in this project's team only (a convert never
-        // changes a file's team); made, it is Planned, and the To-do becomes its first issue.
+        // changes a file's team); made, it is Planned, and the To-do becomes its first issue. In a private team it stays
+        // in the room the To-do is in, front or inside, with no "Who can see it" (PRI-7): a thing is made in one room and
+        // stays there until Publish has its record.
+        // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
         <NewProjectDialog
           teams={teams
             ?.filter((t) => t.id === project.contentFolder || (!!t.front && t.front === project.contentFolder))
-            .map((t) => ({ id: t.id, name: t.name ?? 'Untitled team', hasState: t.hasState, ...(t.private ? { private: true } : {}), ...(t.front ? { front: t.front } : {}) }))}
-          {...(project.contentFolder ? { team: room?.team.id ?? project.contentFolder } : {})}
+            .map((t) => ({ id: project.contentFolder!, name: t.name ?? 'Untitled team', hasState: t.hasState }))}
+          {...(project.contentFolder ? { team: project.contentFolder } : {})}
           {...(newProjectFor.title ? { title: newProjectFor.title } : {})}
           suggestKey={(title) => suggestKey(title, takenKeys(state.projects, state.issues))}
           keyProblem={(key) => keyProblem(key, state.projects, state.issues)}

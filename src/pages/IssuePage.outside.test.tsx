@@ -3,7 +3,7 @@
  * theirs, and its status, assignee and project are the team's; anyone else's issue is the team's alone. The teams you
  * are in are read as the sidebar reads them; the workspace read is mocked, as `IssuePage.byFields.test.tsx` does.
  */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceState } from '@/api'
 
@@ -80,5 +80,15 @@ describe('an issue on a private team’s front, from outside the team (PRI-7)', 
     await vi.waitFor(() => expect(shut(picker('Status'))).toBe(true))
     expect(shut(picker('Project'))).toBe(true)
     expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull()
+  })
+
+  it('one you filed: its members show, with no Join or Add, since the relay takes no membership from outside the team', async () => {
+    vi.mocked(useWorkspace).mockReturnValue(workspace(me))
+    render(<App />)
+    await vi.waitFor(() => expect(shut(picker('Status'))).toBe(true))
+    fireEvent.click(await screen.findByRole('button', { name: /members?$/ }))
+    const dialog = await screen.findByRole('dialog', { name: /Members/ })
+    expect(within(dialog).queryByRole('button', { name: /^(Join|Leave)$/ })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: /Add/ })).toBeNull()
   })
 })

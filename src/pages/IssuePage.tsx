@@ -308,7 +308,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
             nameOf={directory.nameOf}
             pictureOf={(key) => directory.personOf(key)?.picture}
             isBot={(key) => directory.personOf(key)?.bot === true}
-            {...(deleted || archive ? {} : { onAnswer: journalActions.onAnswer, answering: journalActions.answering })}
+            {...(deleted || archive || outsideReason ? {} : { onAnswer: journalActions.onAnswer, answering: journalActions.answering })}
           />
         }
         entryColumn={
@@ -320,7 +320,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
               journalOf="issue"
               // Another entry opens beside its project's Journal, where every entry of the project is.
               {...(project ? { hrefOf: (other: JournalEntry) => href({ name: 'project', d: project.id, slug: project.title, view: 'table', tab: 'journal', entry: other.d }) } : {})}
-              {...(deleted || archive ? {} : { actions: journalActions })}
+              {...(deleted || archive || outsideReason ? {} : { actions: journalActions })}
               state={state}
               directory={directory}
               say={say}
@@ -375,6 +375,9 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
             nameOf={directory.nameOf}
             personOf={directory.personOf}
             roles={[{ pubkey: issue.author, role: 'Author' }, ...(issue.assignee ? [{ pubkey: issue.assignee, role: 'Assignee' }] : [])]}
+            // Someone outside a private team joins nothing on its front, their own issue included: the relay takes
+            // no membership from them there (PRI-7).
+            {...(outsideReason ? { readOnlyReason: outsideReason } : {})}
             {...membershipActions({ kind: 'issue', issue }, issue.title, directory.nameOf, say, async () => {
               await Promise.all([judges.reload(), refresh([issue.folder])])
             })}
