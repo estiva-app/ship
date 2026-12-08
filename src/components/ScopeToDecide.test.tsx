@@ -293,8 +293,8 @@ describe('a suggestion into a milestone (ISSU-6)', () => {
     const make = vi.fn()
     const issue = { here: { addr: PROJECT, title: 'This project' }, projects: [{ value: PROJECT, label: 'This project' }], milestones: (p: string) => plan[p] ?? [], make, makeInNew: vi.fn() }
     const answers = { answer: vi.fn(), accept: vi.fn(), busy: () => false, issue }
-    const unread = { ...intoShip[0]!, suggestion: undefined }
-    const actions = (line: typeof unread) =>
+    const { suggestion: _read, ...unread } = intoShip[0]!
+    const actions = (line: ScopeLine) =>
       todoStanding(line, { project: PROJECT, projectTitle: titled.projectTitle, milestoneLabel, foundIn: props.foundIn, nameOf: () => 'Claude', answers }).actions
     const view = render(<>{actions(unread)}</>)
     expect(screen.getByRole('combobox', { name: 'Milestone' }).textContent).toContain('No milestone')
