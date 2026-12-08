@@ -23,8 +23,43 @@ export const pageTimer = createPageTimer({
   // When index.html showed the screen as it was last seen.
   picture: () => window.__shipPicture?.shownAt,
   // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-when-the-copy-was-read-and-the-relay-asked-and-answered.md
-  steps: () => ({ ...firstRelayAsk(), copy: performance.getEntriesByName('ship-copy-loaded')[0]?.startTime }),
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-the-relays-last-answer-before-the-screen-was-current.md
+  steps: (ready) => ({
+    ...firstRelayAsk(),
+    last: lastRelayAnswer(ready),
+    copy: performance.getEntriesByName('ship-copy-loaded')[0]?.startTime,
+  }),
 })
+
+/** When each answer arrived on the socket that carried the load's first ask; at most this many are noted. */
+const socketAnswers: number[] = []
+const MAX_ANSWERS = 2000
+
+/** The relay's last answer, on that socket or to a `POST /query`, that had arrived by `ready`. */
+function lastRelayAnswer(ready: number): number | undefined {
+  const times = [...socketAnswers, ...relayQueries().map((entry) => entry.responseEnd)].filter(
+    (t) => t > 0 && t <= ready,
+  )
+  return times.length ? Math.max(...times) : undefined
+}
+
+/** The browser's own timings of this page's `POST /query` requests to the relay, oldest first. */
+function relayQueries(): PerformanceResourceTiming[] {
+  let host: string
+  try {
+    host = new URL(RELAY_URL).host
+  } catch {
+    return []
+  }
+  return (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((entry) => {
+    try {
+      const url = new URL(entry.name)
+      return url.host === host && url.pathname === '/query'
+    } catch {
+      return false
+    }
+  })
+}
 
 /** This page load's first ask of the relay and the relay's first answer to it, on the page's own clock. */
 const relaySteps: OpenSteps = {}
@@ -35,20 +70,7 @@ const ASK = /^\["(REQ|COUNT|NEG-OPEN)"/
  * when it went, when its answer had arrived), whichever came first, with the answer to that same ask.
  */
 function firstRelayAsk(): OpenSteps {
-  let host: string | undefined
-  try {
-    host = new URL(RELAY_URL).host
-  } catch {
-    return { ...relaySteps }
-  }
-  const query = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).find((entry) => {
-    try {
-      const url = new URL(entry.name)
-      return url.host === host && url.pathname === '/query'
-    } catch {
-      return false
-    }
-  })
+  const [query] = relayQueries()
   if (query && (relaySteps.ask === undefined || query.startTime < relaySteps.ask))
     return { ask: query.startTime, answer: query.responseEnd > 0 ? query.responseEnd : undefined }
   return { ...relaySteps }
@@ -56,8 +78,8 @@ function firstRelayAsk(): OpenSteps {
 const ANSWER = /^\["(EVENT|EOSE|CLOSED|COUNT|NEG-MSG|NEG-ERR)"/
 
 /**
- * Notes the load's first ask, on whichever socket sends it, and the first answer on that socket; then the browser's
- * own `send` is back. Reads only the message's first word, and keeps nothing of it.
+ * Notes the load's first ask, on whichever socket sends it, and when each answer on that socket arrived; then the
+ * browser's own `send` is back. Reads only the message's first word, and keeps nothing of it but the time.
  */
 function timeFirstRelayAsk(): () => void {
   const proto = typeof WebSocket === 'undefined' ? undefined : WebSocket.prototype
@@ -74,8 +96,10 @@ function timeFirstRelayAsk(): () => void {
       const socket = this
       socket.addEventListener('message', function answered(event: MessageEvent) {
         if (typeof event.data !== 'string' || !ANSWER.test(event.data)) return
-        relaySteps.answer ??= performance.now()
-        socket.removeEventListener('message', answered)
+        const now = performance.now()
+        relaySteps.answer ??= now
+        socketAnswers.push(now)
+        if (socketAnswers.length >= MAX_ANSWERS) socket.removeEventListener('message', answered)
       })
     }
     return send.apply(this, args)

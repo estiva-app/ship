@@ -115,6 +115,36 @@ it('a page load that asked the relay over HTTP first sends that ask and its answ
   resources.mockRestore()
 })
 
+it('a page load sends the relay’s last answer before it was ready, on its socket or to a POST /query', async () => {
+  const resources = vi.spyOn(performance, 'getEntriesByType').mockImplementation(
+    () =>
+      [
+        { name: 'https://estiva.estiva.app/query', startTime: 500, responseEnd: 1300 },
+        { name: 'https://estiva.estiva.app/query', startTime: 1500, responseEnd: 2400 }, // after the page was ready
+      ] as unknown as PerformanceEntryList,
+  )
+  const { startPageTimings } = await import('./pageTimings')
+  stop = startPageTimings()
+  await flush()
+  vi.advanceTimersByTime(200)
+  const socket = new FakeSocket()
+  socket.send('["REQ","a",{}]')
+  vi.advanceTimersByTime(400)
+  socket.answer('["EOSE","a"]') // 600: the first answer
+  vi.advanceTimersByTime(1000)
+  socket.answer('["EVENT","b",{}]') // 1600: the last before ready
+  vi.advanceTimersByTime(200)
+  document.body.innerHTML = '<main><h1>Topics</h1></main>' // ready at 1800
+  await flush()
+  vi.advanceTimersByTime(100)
+  socket.answer('["EOSE","c"]') // 1900, after ready: not the last
+  vi.advanceTimersByTime(1000)
+  await flush()
+
+  expect(bodies).toEqual([expect.objectContaining({ waitMs: 1800, askMs: 200, answerMs: 600, lastMs: 1600 })])
+  resources.mockRestore()
+})
+
 it('a page load whose relay never answered sends no answer time, and later asks are not timed', async () => {
   const { startPageTimings } = await import('./pageTimings')
   stop = startPageTimings()
