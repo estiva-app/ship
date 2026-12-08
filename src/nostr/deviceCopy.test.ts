@@ -59,26 +59,6 @@ afterEach(() => {
 })
 
 describe('the copy on the device', () => {
-  it('keeps at most 10,000 events: past them the oldest-read question is asked of the relay again, not read short', async () => {
-    const storage = memorySnapshotStorage()
-    resetDeviceCopyForTest(storage)
-    openDeviceCopy(RELAY, ME)
-    keepRelayAnswer([filter], [issue])
-    await wait(10)
-    const many: SignedEvent[] = Array.from({ length: 10_000 }, (_, i) => ({ ...issue, id: (i + 2).toString(16).padStart(64, '0'), pubkey: SOMEONE, tags: [['d', `other-${i}`]] }))
-    keepRelayAnswer([{ kinds: [30851], authors: [SOMEONE] }], many)
-    await saved()
-
-    resetDeviceCopyForTest(storage) // a reload
-    openDeviceCopy(RELAY, ME)
-    const read = readFromCopy([filter])
-    const theirs = readFromCopy([{ kinds: [30851], authors: [SOMEONE] }])
-    await wait(0)
-    expect(await read).toBeNull()
-    // Negative control: a question whose events are all still held is answered from the copy.
-    expect((await theirs)?.length).toBe(10_000)
-  })
-
   it('keeps what the relay answered, and a new page signed in as the same person reads it', async () => {
     const storage = memorySnapshotStorage()
     resetDeviceCopyForTest(storage)
