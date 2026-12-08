@@ -1,7 +1,12 @@
-import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { act, createEvent, fireEvent, render as renderInto, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { planOf, type Milestone } from '@estiva-app/interop'
+import { ToastProvider } from '@/components/ui/Toast'
 import { MilestonesSection, type MilestoneEdits } from './MilestonesSection'
+
+// Inside the app's toast, as Ship draws it (App.tsx).
+const render = (ui: ReactElement) => renderInto(ui, { wrapper: ToastProvider })
 
 /*
   The project's Milestones section (ISSU-4): what a person sees in it and what each press asks to write. The write
@@ -25,6 +30,7 @@ const edits = (): MilestoneEdits & { [K in keyof MilestoneEdits]: ReturnType<typ
   onEdit: vi.fn(async () => true),
   onMove: vi.fn(async () => true),
   onRemove: vi.fn(async () => true),
+  onRestore: vi.fn(async () => true),
 })
 const rows = () => screen.getAllByRole('listitem').map((li) => li.textContent)
 const menuOf = (title: string) => fireEvent.click(screen.getByRole('button', { name: `More options for ${title}` }))
@@ -113,6 +119,38 @@ describe("a project's Milestones section", () => {
     expect(e.onRemove).not.toHaveBeenCalled()
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' })))
     expect(e.onRemove).toHaveBeenCalledWith('m2')
+  })
+
+  it('after a removal, Undo in the toast puts that milestone back (ISSU-9)', async () => {
+    const e = edits()
+    render(<MilestonesSection milestones={MILESTONES} plan={PLAN} edits={e} />)
+    menuOf('2. Shared package')
+    fireEvent.click(screen.getByRole('menuitem', { name: /Remove/ }))
+    await act(async () => fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' })))
+    expect(screen.getByText('Removed “Shared package”')).toBeInTheDocument()
+    expect(e.onRestore).not.toHaveBeenCalled()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Undo' })))
+    expect(e.onRestore).toHaveBeenCalledWith('m2')
+  })
+
+  it('removes an empty milestone without asking, and offers Undo (Miky, 8 Dec)', async () => {
+    const e = edits()
+    render(<MilestonesSection milestones={MILESTONES} plan={PLAN} edits={e} />)
+    menuOf('4. Ship reads')
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' })))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(e.onRemove).toHaveBeenCalledWith('m4')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Undo' })))
+    expect(e.onRestore).toHaveBeenCalledWith('m4')
+  })
+
+  it('says nothing was removed when the removal was refused: no toast, no Undo', async () => {
+    const e = edits()
+    e.onRemove.mockResolvedValue(false)
+    render(<MilestonesSection milestones={MILESTONES} plan={PLAN} edits={e} />)
+    menuOf('4. Ship reads')
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' })))
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 
   it('adds one by its name and note', async () => {

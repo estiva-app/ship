@@ -4,6 +4,7 @@ import { Button, EmptyState, IconButton, Menu, MenuItem, MenuSeparator, MetaText
 import type { Milestone, PlanGroup } from '@estiva-app/interop'
 import { cn } from '@/lib/cn'
 import { MilestoneDialog, RemoveMilestoneDialog } from '@/components/MilestoneDialogs'
+import { useToast } from '@/components/ui/Toast'
 
 /** What the section writes; each answers whether it went through (a refusal is said by the caller). */
 export interface MilestoneEdits {
@@ -12,6 +13,8 @@ export interface MilestoneEdits {
   /** Its new place: just after `after`, or first (`null`). */
   onMove: (id: string, after: string | null) => Promise<boolean>
   onRemove: (id: string) => Promise<boolean>
+  /** Put a removed one back where it was, with its issues (the toast's Undo, ISSU-9). */
+  onRestore: (id: string) => Promise<boolean>
 }
 
 export interface MilestonesSectionProps {
@@ -34,10 +37,20 @@ type Dialog = { kind: 'add' } | { kind: 'edit'; milestone: Milestone } | { kind:
  * behind "Show N completed", No milestone last with its count. "+" adds one, last; its ⋯ has Edit…, Move up, Move down
  * and Remove…; a row is dragged by its grip to a new place, as Peek's topic Files are (TOPI-5). Moves count over the
  * milestones as shown: with the completed ones folded, a move steps past them.
+ * A removal is followed by a toast with Undo, which puts it back where it was with its issues (ISSU-9). One with issues
+ * asks first; an empty one is removed at once, the Undo its safety net (Miky, 8 Dec, at ISSU-9's kickoff).
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-milestone-is-a-property-of-its-project-and-an-issue-names-the-one-it-is-in.md
  */
 export function MilestonesSection({ milestones, plan, edits }: MilestonesSectionProps) {
   const [showDone, setShowDone] = useState(false)
+  const { showToast } = useToast()
+  // Removed (the write went through): the toast names it, and its Undo puts it back.
+  const remove = async (m: Milestone) => {
+    if (!edits) return false
+    const ok = await edits.onRemove(m.id)
+    if (ok) showToast({ label: `Removed “${m.name}”`, type: 'success', actionLabel: 'Undo', onAction: () => void edits.onRestore(m.id) })
+    return ok
+  }
   const [dialog, setDialog] = useState<Dialog>()
   const [dragging, setDragging] = useState<string>()
   const [over, setOver] = useState<number>()
@@ -159,7 +172,11 @@ export function MilestonesSection({ milestones, plan, edits }: MilestonesSection
                       <MenuItem label="Move up" disabledReason={index === 0 ? 'It is first' : undefined} onClick={() => before(m.id, shown[index - 1]!)} />
                       <MenuItem label="Move down" disabledReason={index === shown.length - 1 ? 'It is last' : undefined} onClick={() => move(m.id, shown[index + 1]!.id)} />
                       <MenuSeparator />
-                      <MenuItem label="Remove…" destructive onClick={() => setDialog({ kind: 'remove', milestone: m, title, issues: count })} />
+                      {count ? (
+                        <MenuItem label="Remove…" destructive onClick={() => setDialog({ kind: 'remove', milestone: m, title, issues: count })} />
+                      ) : (
+                        <MenuItem label="Remove" destructive onClick={() => void remove(m)} />
+                      )}
                     </Menu>
                   )}
                 </li>,
@@ -187,7 +204,7 @@ export function MilestonesSection({ milestones, plan, edits }: MilestonesSection
         <MilestoneDialog milestone={dialog.milestone} onSave={(name, note) => edits.onEdit(dialog.milestone.id, name, note)} onClose={() => setDialog(undefined)} />
       )}
       {edits && dialog?.kind === 'remove' && (
-        <RemoveMilestoneDialog title={dialog.title} issues={dialog.issues} onRemove={() => edits.onRemove(dialog.milestone.id)} onClose={() => setDialog(undefined)} />
+        <RemoveMilestoneDialog title={dialog.title} issues={dialog.issues} onRemove={() => remove(dialog.milestone)} onClose={() => setDialog(undefined)} />
       )}
     </section>
   )
