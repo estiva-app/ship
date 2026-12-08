@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repo": "ship",
-  "generatedAt": "2026-12-01T11:14:01.270Z",
+  "generatedAt": "2026-12-08T16:02:31.848Z",
   "rules": {
     "estiva/no-raw-element": {
       "errors": 0,
@@ -11,7 +11,7 @@
     "estiva/no-rebuilt-behaviour": {
       "errors": 0,
       "warnings": 0,
-      "escapes": 0
+      "escapes": 4
     },
     "estiva/no-restyled-part": {
       "errors": 0,
@@ -35,8 +35,8 @@
     },
     "estiva/no-copied-look": {
       "errors": 0,
-      "warnings": 0,
-      "escapes": 5
+      "warnings": 4,
+      "escapes": 7
     },
     "estiva/no-field-outside-a-form": {
       "errors": 0,

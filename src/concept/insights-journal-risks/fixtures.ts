@@ -167,6 +167,13 @@ export const TEAM = 'Estiva HQ'
 const onProject = { kind: 'project' as const, title: PROJECT }
 const onIssue = (title: string) => ({ kind: 'issue' as const, title })
 
+/** The made-up meeting page of the highlights-in-leaf stories, as Leaf's stories draw it. Declared before ITEMS, which reads it while the module loads. */
+export const MEETING = 'Call about navigation, 3 Dec'
+function fromMeeting(author: Person, quote: string, more: Partial<Source> = {}): Source {
+  return { app: 'Leaf', what: 'block', place: MEETING, author, quote, when: '3 Dec', ...more }
+}
+const CLAUDES_RUN = 'Marked in a run Miky started on the page “Call about navigation, 3 Dec”.'
+
 export const ITEMS: Item[] = [
   // Highlights not sorted yet (trial, Miky 19 Nov): marked now, given a word later. Miky's own words of 19 Nov.
   {
@@ -469,10 +476,6 @@ export const ITEMS: Item[] = [
   ...leafHighlights(),
 ]
 
-/** The made-up meeting page of the highlights-in-leaf stories, as Leaf's stories draw it. */
-export const MEETING = 'Call about navigation, 3 Dec'
-const fromMeeting = (author: Person, quote: string, more: Partial<Source> = {}): Source => ({ app: 'Leaf', what: 'block', place: MEETING, author, quote, when: '3 Dec', ...more })
-const CLAUDES_RUN = 'Marked in a run Miky started on the page “Call about navigation, 3 Dec”.'
 function leafHighlights(): Item[] {
   const base = { at: '3 Dec', day: '2026-12-03', team: TEAM, about: onProject, markedBy: CLAUDE, why: CLAUDES_RUN }
   return [

@@ -309,7 +309,8 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
   const [status, setStatus] = useState('in_progress')
   // The lead is one of the prototype's own people (finding 12).
   const [lead, setLead] = useState('miky')
-  const shownItem = open && (tab === 'overview' || open.type === TAB_TYPE[tab]) ? open : undefined
+  // A Journal that lists every word (highlights-in-leaf, option A) opens any of them beside it.
+  const shownItem = open && (tab === 'overview' || open.type === TAB_TYPE[tab] || (every && tab === 'journal')) ? open : undefined
   const header = besideItem(side, !!shownItem, () => setOpen(undefined))
   return (
     <div data-surface="project" className="flex min-h-0 flex-1 [contain:size]">
