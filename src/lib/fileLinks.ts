@@ -1,6 +1,7 @@
 import { fileLinkWordsOf, filePathOf, KIND_BARE_FILE, type FileLinkWords, type LinkManifest } from '@estiva-app/interop'
 import { isFileId } from '@estiva-app/protocol'
 import { KIND } from '../nostr/kinds'
+import { isInside } from './insideLinks'
 
 /**
  * A file's link, as Ship writes it (LIN-4): always through the shared writer,
@@ -69,7 +70,8 @@ const NO_KEY = '0'.repeat(64)
  * or null for a `d` no file can have.
  */
 export function pagePathOf(kind: number, d: string, title?: string): string | null {
-  return filePathOf(`${kind}:${NO_KEY}:${d}`, SHIP_PAGE_WORDS, title)
+  // Inside a private team, no title (PRI-5, SPEC §7.7): every route, row and address bar Ship draws is built here.
+  return filePathOf(`${kind}:${NO_KEY}:${d}`, SHIP_PAGE_WORDS, title, { inside: isInside(d) })
 }
 
 /**

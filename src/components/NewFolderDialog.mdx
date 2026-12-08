@@ -4,8 +4,9 @@ import { Meta } from '@storybook/addon-docs/blocks'
 
 # NewFolderDialog
 
-A team's name in one field: New team from the sidebar's +, or Rename team from a
-team page's ⋮, word for word Peek's dialog for both.
+A team's name, and who can see it: New team from the sidebar's + asks Open
+(chosen) or Private; Rename team from a team page's ⋮ asks the name alone. Word
+for word Peek's dialog for both.
 
 **Seen in** *Overlays/Dialogs*: **New Team** and **Rename Team**.
 
@@ -29,12 +30,14 @@ team page's ⋮, word for word Peek's dialog for both.
 <NewFolderDialog rename={team.name ?? ''} onCreate={rename} onClose={close} />
 ```
 
-- `onCreate` resolves `false` to keep the dialog open: the caller has said why
-  (a refusal, with its reason).
+- `onCreate(name, visibility)` resolves `false` to keep the dialog open: the
+  caller has said why ("Couldn't create Leadership. Try again."). A rename
+  passes no `visibility`: a team never changes between open and private.
 
 ## What it owns
 
-- **The words**: New team · Create team · Creating…, or Rename team · Rename ·
+- **The words**: New team · Who can see it: Open "Anyone can join." / Private
+  "Only members see inside." · Create team · Creating…, or Rename team · Rename ·
   Renaming… (Peek's `CreateFolderDialog`).
 - **What may be sent**: a name with something in it; in a rename, a name other
   than the one it has.

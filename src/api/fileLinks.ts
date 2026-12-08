@@ -1,5 +1,6 @@
 import { fileUrlOf, type FileLinkWords } from '@estiva-app/interop'
 import { linkWordsOf } from '@/lib/fileLinks'
+import { isInside } from '@/lib/insideLinks'
 import { declaredManifests, forgetDeclaredManifestsForTests } from './handoff'
 
 /**
@@ -50,5 +51,6 @@ export function forgetLinkWordsForTests(): void {
  * same on every app's host, or null for a `d` no file can have.
  */
 export async function fileUrl(address: string, title?: string, origin = window.location.origin): Promise<string | null> {
-  return fileUrlOf(address, words ?? (await loadLinkWords()), origin, title)
+  // Inside a private team, no title (PRI-5, SPEC §7.7).
+  return fileUrlOf(address, words ?? (await loadLinkWords()), origin, title, { inside: isInside(address) })
 }

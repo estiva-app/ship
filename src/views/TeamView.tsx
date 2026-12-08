@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { IconDotsVertical, IconUsers } from '@tabler/icons-react'
+import { IconDotsVertical } from '@tabler/icons-react'
+import { TeamIcon } from '@/components/TeamIcon'
 import { ItemList, ListSection, Menu, MenuItem, MembersPill, PageHeader, Toolbar, ToolbarButton, type AvatarGroupMember } from '@estiva-app/ui'
 import { workItems, type WorkItem } from '@/components/workItems'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -34,8 +35,17 @@ export type TeamFileRow = Omit<WorkItem, 'members' | 'description'>
 export interface TeamViewProps {
   /** The team's name; absent, "Untitled team". */
   name?: string
+  /** A private team: the lock before its name, with what it means. */
+  private?: boolean
   /** Who is in the team: up to three faces and the number, the kit's pill, nothing to press. Absent: no pill. */
   members?: { faces: AvatarGroupMember[]; count: number }
+  /**
+   * The pill opens the list: for someone outside a private team, who wants to know whom to ask (PRI-1's story "its
+   * members"). Absent, the pill is nothing to press, as for a member.
+   */
+  onMembers?: () => void
+  /** What an empty page says; "Nothing in this team yet." unless given ("Nothing shared yet.", a private team from outside). */
+  emptyMessage?: string
   /** The ⋮'s rows; with neither, no ⋮. Only an owner or an admin may do either. */
   onRename?: () => void
   onArchive?: () => void
@@ -64,16 +74,24 @@ export interface TeamViewProps {
 const NO_FACE = (): AvatarGroupMember => ({ name: '—' })
 
 /** A team's page, as Peek's: its header, then its initiatives, projects and issues in the kit's lists. */
-export function TeamView({ name, members, onRename, onArchive, archivedNotice, initiatives, onRetryInitiatives, projects, issues, others, fromChannel = false, faceOf = NO_FACE, now, teamId }: TeamViewProps) {
+export function TeamView({ name, private: isPrivate = false, members, onMembers, emptyMessage = 'Nothing in this team yet.', onRename, onArchive, archivedNotice, initiatives, onRetryInitiatives, projects, issues, others, fromChannel = false, faceOf = NO_FACE, now, teamId }: TeamViewProps) {
   const title = name ?? 'Untitled team'
   const nothing = Array.isArray(initiatives) && initiatives.length === 0 && projects.length === 0 && issues.length === 0
   return (
     // `data-surface`, `data-folder` and `data-source` are the smoke test's waypoints, as the old Folder page's.
     <div className="flex h-full min-h-0 flex-col" data-surface="folder" data-folder={teamId} data-source={fromChannel ? 'channel' : 'state'}>
       <PageHeader
-        leading={<IconUsers size={16} stroke={1.5} aria-hidden />}
+        leading={<TeamIcon team={{ private: isPrivate }} />}
         title={title}
-        {...(members ? { members: <MembersPill readOnly members={members.faces.slice(0, 3)} count={members.count} /> } : {})}
+        {...(members
+          ? {
+              members: onMembers ? (
+                <MembersPill members={members.faces.slice(0, 3)} count={members.count} onClick={onMembers} />
+              ) : (
+                <MembersPill readOnly members={members.faces.slice(0, 3)} count={members.count} />
+              ),
+            }
+          : {})}
         {...(onRename || onArchive
           ? {
               actions: (
@@ -100,7 +118,7 @@ export function TeamView({ name, members, onRename, onArchive, archivedNotice, i
         <h1 className="sr-only">{title}</h1>
         {archivedNotice}
         {nothing && others === 0 && !fromChannel ? (
-          <EmptyState scope="section" message="Nothing in this team yet." />
+          <EmptyState scope="section" message={emptyMessage} />
         ) : (
           <>
             {initiatives === 'loading' ? (

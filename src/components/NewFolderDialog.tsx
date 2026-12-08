@@ -1,15 +1,17 @@
 import { useState } from 'react'
-import { FormDialog } from '@estiva-app/ui'
+import { FormDialog, RadioGroup } from '@estiva-app/ui'
 import { Field } from '@/components/ui/Field'
 import { TextInput } from '@/components/ui/TextInput'
 
+/** Open or private: what `kind:9007`'s `visibility` says for a new team. */
+export type TeamVisibility = 'open' | 'private'
+
 /**
- * "New folder" from the sidebar (FOL-8): one field, Peek's `CreateFolderDialog`
- * word for word where the words apply. A Folder is a name and nothing else on
- * the wire, so there is nothing further to ask for.
+ * "New team" from the sidebar (FOL-8): its name, and who can see it, Peek's `CreateFolderDialog` word for word where
+ * the words apply. Open is already chosen; Private gives the team a front everyone reads beside its members-only inside,
+ * which the relay mints (PRI-5). No line explaining the dialog (PRI-1: no explaining lines in create dialogs).
  *
- * It is made top-level and open — the relay's default, as Peek makes it — so
- * it shows in everyone's sidebar at once, beside the teams.
+ * It is made top-level, so it shows in everyone's sidebar at once, beside the teams; a private one with its lock.
  */
 export interface NewFolderDialogProps {
   /**
@@ -18,12 +20,13 @@ export interface NewFolderDialogProps {
    */
   rename?: string
   onClose: () => void
-  /** Resolve `false` to keep the dialog open (the caller has said why). */
-  onCreate: (name: string) => Promise<boolean>
+  /** Resolve `false` to keep the dialog open (the caller has said why). A rename passes no `visibility`. */
+  onCreate: (name: string, visibility?: TeamVisibility) => Promise<boolean>
 }
 
 export function NewFolderDialog({ rename, onClose, onCreate }: NewFolderDialogProps) {
   const [name, setName] = useState(rename ?? '')
+  const [visibility, setVisibility] = useState<TeamVisibility>('open')
   const trimmed = name.trim()
   // A rename to the name it already has would write and change nothing.
   const unchanged = rename !== undefined && trimmed === rename.trim()
@@ -35,13 +38,29 @@ export function NewFolderDialog({ rename, onClose, onCreate }: NewFolderDialogPr
       submitLabel={rename !== undefined ? 'Rename' : 'Create team'}
       busyLabel={rename !== undefined ? 'Renaming…' : 'Creating…'}
       ready={trimmed !== '' && !unchanged}
-      onSubmit={() => onCreate(trimmed)}
+      onSubmit={() => (rename !== undefined ? onCreate(trimmed) : onCreate(trimmed, visibility))}
       onClose={onClose}
     >
-      {rename === undefined && <p className="text-body-2 text-text-secondary">A place for projects, shown to everyone at the top of the sidebar.</p>}
       <Field label="Team name">
         <TextInput value={name} onChange={(event) => setName(event.target.value)} placeholder="What is it for?" autoFocus />
       </Field>
+      {/*
+        Who can see a new team: Open, already chosen, or Private (PRI-1's prototype, approved 7 December). A team never
+        changes between the two (SPEC §3.3, visibility-kept), so a rename does not ask.
+
+        why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-team-has-a-front-room-and-an-inside-room.md
+        why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-private-teams-id-is-its-inside-room.md
+      */}
+      {rename === undefined && (
+        <Field label="Who can see it">
+          <RadioGroup value={visibility} onChange={setVisibility} options={TEAM_VISIBILITY} />
+        </Field>
+      )}
     </FormDialog>
   )
 }
+
+const TEAM_VISIBILITY = [
+  { value: 'open', label: 'Open', description: 'Anyone can join.' },
+  { value: 'private', label: 'Private', description: 'Only members see inside.' },
+] as const satisfies readonly { value: TeamVisibility; label: string; description: string }[]

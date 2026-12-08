@@ -288,4 +288,59 @@ describe('FolderPage offers its ⋮ only to the team’s owners and admins', () 
     expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Archive…' })).toBeInTheDocument()
   })
+
+  it('on a private team, not to a workspace admin outside it, though interop names them on a team nobody owns (PRI-5)', async () => {
+    readFolder.mockResolvedValue(folder({ channel, admins: [ME], private: true }))
+    readTeamMembers.mockResolvedValue([{ pubkey: ANA, since: 1 }])
+    render(<FolderPage id="f1" say={say} />)
+    // Its roster read, so whether you are in it is known: the members pill opens for someone outside.
+    await screen.findByRole('button', { name: /member/i })
+    expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()
+  })
+
+  it('on a private team, to its member who owns it', async () => {
+    readFolder.mockResolvedValue(folder({ channel, admins: [ME], private: true }))
+    readTeamMembers.mockResolvedValue([{ pubkey: ME, since: 1 }])
+    render(<FolderPage id="f1" say={say} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
+  })
+})
+
+// PRI-1's stories, approved 7 December: a private team you are not in shows its lock, whom to ask, and nothing inside.
+describe('FolderPage, a private team from outside (PRI-5)', () => {
+  it('heads the page with the lock, which says what it means', async () => {
+    readFolder.mockResolvedValue(folder({ private: true, files: [] }))
+    readTeamMembers.mockResolvedValue([{ pubkey: ANA, since: 1 }])
+    render(<FolderPage id="f1" say={say} />)
+    expect(await screen.findByLabelText('Private team')).toBeInTheDocument()
+  })
+
+  it('its members open as a list with whom to ask, and no Join or Add', async () => {
+    readFolder.mockResolvedValue(folder({ private: true, admins: [ANA], files: [] }))
+    readTeamMembers.mockResolvedValue([{ pubkey: ANA, since: 1 }])
+    render(<FolderPage id="f1" say={say} />)
+    fireEvent.click(await screen.findByRole('button', { name: /member/i }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Ask a member to add you.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Owner')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /^(Join|Add)/ })).not.toBeInTheDocument()
+  })
+
+  it('a front that shares nothing reads “Nothing shared yet.”', async () => {
+    readFolder.mockResolvedValue(folder({ private: true, files: [] }))
+    readTeamMembers.mockResolvedValue([{ pubkey: ANA, since: 1 }])
+    render(<FolderPage id="f1" say={say} />)
+    expect(await screen.findByText('Nothing shared yet.')).toBeInTheDocument()
+  })
+
+  it('a member’s pill stays nothing to press, and an open team keeps its people icon', async () => {
+    readFolder.mockResolvedValue(folder({ files: [] }))
+    readTeamMembers.mockResolvedValue([{ pubkey: ME, since: 1 }])
+    render(<FolderPage id="f1" say={say} />)
+    expect(await screen.findByText('Nothing in this team yet.')).toBeInTheDocument()
+    await waitFor(() => expect(readTeamMembers).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: /member/i })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Private team')).not.toBeInTheDocument()
+  })
 })

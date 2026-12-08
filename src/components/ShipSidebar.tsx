@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
-import { IconListSearch, IconPlus, IconUsers } from '@tabler/icons-react'
+import { IconListSearch, IconPlus } from '@tabler/icons-react'
+import { TeamIcon } from '@/components/TeamIcon'
 import { CollapsibleSection, KindIcon, NavItem, NavTree, Sidebar as SidebarShell, useRememberedOpen } from '@estiva-app/ui'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonList } from '@/components/ui/Skeleton'
@@ -69,6 +70,8 @@ export interface SidebarFolder {
   addresses?: string[]
   /** What it lists by id (`FolderSummary.ids`): a project moved there since the relay keeps it in order (SHI-64). */
   ids?: string[]
+  /** A private team (`FolderSummary.private`): its row wears the lock. */
+  private?: boolean
 }
 
 /**
@@ -261,7 +264,7 @@ function TeamRow({ team, current, hrefFor }: { team: SidebarFolder; current?: Si
     <NavItem
       href={href({ name: 'folder', id: team.id })}
       label={team.name ?? team.id}
-      icon={<IconUsers size={16} stroke={1.5} aria-hidden />}
+      icon={<TeamIcon team={team} />}
       active={pageOpen}
       open={open}
       onOpenChange={setOpen}

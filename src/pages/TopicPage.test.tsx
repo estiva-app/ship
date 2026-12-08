@@ -36,6 +36,7 @@ import { TopicPage } from './TopicPage'
 import { prefetchTopics, resetTopicsForTests } from '@/api/topics'
 import { forgetManifestsForTests } from '@/api/foreign'
 import { forgetLinkWordsForTests } from '@/api/fileLinks'
+import { forgetInside, rememberPrivateTeams } from '@/lib/insideLinks'
 import { archivesOf } from '@/lib/archive'
 import { buildManifest } from '@/nostr/manifest'
 
@@ -132,6 +133,9 @@ afterEach(() => {
 beforeEach(() => {
   // Each test's manifests are its own: the link words are read again from them.
   forgetLinkWordsForTests()
+  // The teams' listing read, none of them private: a topic's link keeps its title (PRI-5).
+  forgetInside()
+  rememberPrivateTeams([])
   held.length = 0
   asked.length = 0
   down = false
