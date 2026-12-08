@@ -472,7 +472,9 @@ export const ITEMS: Item[] = [
     discussion: { people: [CLAUDE, KATERINA], replies: 4, last: 'today' },
     source: { app: 'Ship', what: 'comment', place: PROJECT, author: CLAUDE, quote: 'Is an insight’s category a shared field or the company’s own?' },
   },
-  // Highlights Claude marked in a Leaf meeting page (highlights-in-leaf, 8 Dec): the ones that name this project.
+  // Highlights Claude marked in a Leaf meeting page (highlights-in-leaf, 8 Dec), as this project sees them. The Leaf
+  // highlight names no project and has no status: `about` and `status` here are Ship's own record for this project
+  // (suggested here, added by Miky, or not for this project), which no other project or app sees.
   ...leafHighlights(),
 ]
 

@@ -353,7 +353,7 @@ function JournalEntry({ item, me, onOpen, selected }: { item: Item; me: string; 
         {decider && (
           <span className="flex items-center justify-between gap-3 py-1">
             <MetaText tone="secondary">{decider.key === me ? `${item.markedBy.name} wrote this as your decision` : `Waiting for ${decider.name} to add it`}</MetaText>
-            {decider.key === me && <AcceptReject onAnswer={(yes) => setStatus(yes ? acceptedStatus(item) : 'rejected')} />}
+            {decider.key === me && <AcceptReject label="Accept" not="Turn down" onAnswer={(yes) => setStatus(yes ? acceptedStatus(item) : 'rejected')} />}
           </span>
         )}
         {proposed && !decider && <MetaText tone="secondary">Suggested by {item.markedBy.name}</MetaText>}

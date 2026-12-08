@@ -153,6 +153,9 @@ function NeedsYou({ all, me, onTab, onOpen, onDecide, openId }: { all: Item[]; m
  * Insights, Journal or Risks: the filter row, then each list's own view (Miky, 16 Nov): Insights a grid of boxes,
  * Journal the timeline in the reading column, Risks a table as wide as Issues'.
  */
+/** A highlight another app made (a Leaf page, a Peek message): Ship only uses it, and answers for this project alone. */
+const madeElsewhere = (i: Item) => !!i.source && i.source.app !== 'Ship'
+
 function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deciding, every }: { type: ItemType; all?: Item[]; state: ListState; onOpen: (i: Item) => void; openId?: string; me?: string; onDecide?: (item: Item, choice: number, why: string) => void; deciding?: string; every?: boolean }) {
   const [typed, setTyped] = useState<Item[]>([])
   // The answers given on this tab (third look, 9 and 10): Add moves a suggestion into the list below, without its dot;
@@ -163,7 +166,7 @@ function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deci
     const before = item.status
     setAnswers((a) => ({ ...a, [item.id]: status }))
     showToast({
-      label: status === 'rejected' ? `${item.word} rejected` : `Added to ${type === 'journal' ? 'the Journal' : TYPE_META[type].tab}`,
+      label: status === 'rejected' ? (madeElsewhere(item) ? 'Not for this project' : `${item.word} rejected`) : `Added to ${type === 'journal' ? 'the Journal' : TYPE_META[type].tab}`,
       type: status === 'rejected' ? 'neutral' : 'success',
       actionLabel: 'Undo',
       onAction: () => setAnswers((a) => ({ ...a, [item.id]: before })),
@@ -173,6 +176,10 @@ function ItemsTab({ type, all = ITEMS, state, onOpen, openId, me, onDecide, deci
   // `every` (highlights-in-leaf, for Miky's look): the Journal lists a project's highlights of every word, not only its
   // Decisions, Updates and To-dos, in place of the Insights and Risks tabs.
   const items = [...(type === 'journal' ? typed : []), ...all.filter((i) => i.type === type || (every && i.type !== 'highlight')), ...(type === 'risk' ? [HAND_TYPED] : [])]
+    // ✕ on a highlight made in another app is this project's own "not for this project" (record
+    // a-highlight-is-made-on-one-side-and-used-on-the-other-…, 8 Dec): it leaves this project's lists and nothing else
+    // changes; the highlight stays for any other project or app. Only Ship's own items are rejected.
+    .filter((i) => !(madeElsewhere(i) && answers[i.id] === 'rejected'))
     .map(answered)
     // A rejected insight leaves the Insights; Risks count theirs in Resolved and rejected, the Journal keeps its log.
     .filter((i) => type !== 'insight' || i.status !== 'rejected')

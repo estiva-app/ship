@@ -12,7 +12,7 @@
  * Peek and Leaf are unchanged.
  */
 import { useState, type ReactNode } from 'react'
-import { IconArchive, IconExternalLink, IconHourglass, IconSparkles } from '@tabler/icons-react'
+import { IconArchive, IconExternalLink, IconHourglass, IconSparkles, IconX } from '@tabler/icons-react'
 import { Button, Card, Link, LinkPickers, Property, Select } from '@estiva-app/ui'
 import { STATUSES, type Status } from './MarkAs'
 import { AcceptReject, JournalExtras, acceptedStatus } from './ItemParts'
@@ -44,6 +44,8 @@ export function ItemWords({ item }: { item: Item }) {
  */
 function Proposed({ item, waitingOn, onAnswer }: { item: Item; waitingOn?: string; onAnswer: (accept: boolean) => void }) {
   const [kept, setKept] = useState(false)
+  // A highlight another app made fades only from this project's suggestions, never for other apps (8 Dec).
+  const elsewhere = !!item.source && item.source.app !== 'Ship'
   const left = kept ? FADE_DAYS : fadesIn(item)
   if (left <= 0)
     return (
@@ -56,7 +58,9 @@ function Proposed({ item, waitingOn, onAnswer }: { item: Item; waitingOn?: strin
           </Button>
         }
       >
-        <span className="text-caption text-text-muted">{`Nobody used or added it in ${FADE_DAYS} days, so agents no longer read it.`}</span>
+        <span className="text-caption text-text-muted">
+          {elsewhere ? `Nobody added it to this project in ${FADE_DAYS} days, so it left this project's suggestions. It stays in ${item.source!.app}.` : `Nobody used or added it in ${FADE_DAYS} days, so agents no longer read it.`}
+        </span>
       </HighlightNotice>
     )
   // Jan's answer, as the list draws it: his words and his pair (Katerina, 29 Nov, Q3: no change).
@@ -67,7 +71,7 @@ function Proposed({ item, waitingOn, onAnswer }: { item: Item; waitingOn?: strin
     </Button>
   )
   return (
-    <HighlightNotice icon={<IconHourglass size={16} stroke={1.5} />} title={kept ? `Kept: fades in ${left} days` : `Fades in ${left} days`} {...(waitingOn ? (kept ? {} : { action: keep }) : { action: answer })}>
+    <HighlightNotice icon={<IconHourglass size={16} stroke={1.5} />} title={elsewhere ? `Suggested here for ${left} more days` : kept ? `Kept: fades in ${left} days` : `Fades in ${left} days`} {...(waitingOn ? (kept ? {} : { action: keep }) : { action: answer })}>
       {waitingOn && <span className="text-caption text-text-muted">Waiting for {waitingOn} to add it</span>}
     </HighlightNotice>
   )
@@ -100,19 +104,26 @@ export function ItemFields({ item, title, words, me = 'miky', settled, onSettle 
         <Thumbs item={{ ...item, status }} me={me} />
         {words}
         <div className="flex flex-wrap items-center gap-2">
-          <LinkPickers
+          {/* A highlight made elsewhere has no status here until this project adds it: Add and ✕ are its only answer (8 Dec). */}
+          {!(item.source && item.source.app !== 'Ship' && (status === 'proposed' || status === 'rejected')) && <LinkPickers
             status={{ value: status, options: STATUSES[item.type], onChange: (v) => setStatus(v as Status) }}
             {...(person ? { owner: { value: who, options: people, onChange: setWho }, ownerLabel: person.label } : {})}
-          />
+          />}
           {/* The kit's small Select on the wash, at its own width, so every picker in the row is drawn alike (finding 16). */}
           {item.type === 'insight' && <Select size="small" fill="wash" className="w-auto" ariaLabel="Category" placeholder="Category" value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: c }))} />}
           {item.type === 'risk' && item.word !== 'Blocker' && <Select size="small" fill="wash" className="w-auto" ariaLabel="Severity" placeholder="Severity" value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: s }))} />}
         </div>
       </div>
       {/* What waits on you: one notice each, Jan's words and answers in them. */}
-      {(status === 'proposed' || item.changed) && (
+      {(status === 'proposed' || status === 'rejected' || item.changed) && (
         <div className="flex flex-col gap-2">
           {status === 'proposed' && <Proposed item={item} waitingOn={waitingOn} onAnswer={(yes) => setStatus(yes ? acceptedStatus(item) : 'rejected')} />}
+          {status === 'rejected' && item.source && item.source.app !== 'Ship' && (
+            // ✕ on a highlight made elsewhere is this project's answer only (8 Dec): it stays where it was made.
+            <HighlightNotice icon={<IconX size={16} stroke={1.5} />} title="Not for this project" action={<Button variant="muted" size="small" onClick={() => setStatus('proposed')}>Undo</Button>}>
+              <span className="text-caption text-text-muted">{`It stays in ${item.source.app}, for any other project or app.`}</span>
+            </HighlightNotice>
+          )}
           <NeedsYou item={item} />
         </div>
       )}

@@ -7,8 +7,8 @@ import { LEAF_CUT, LEAF_HIDDEN, LEAF_REWORDED } from './fixtures'
  * CONCEPT — Highlights marked in a Leaf document, the Ship side (Ship issue cccd9607). Drawn on the 29 November concept
  * of a project's lists (concept/insights-journal-risks), which Miky judges here for the first time. The project
  * "Teams and Topics navigation" holds three highlights Claude marked in the Leaf page "Call about navigation, 3 Dec":
- * a Decision Miky accepted, and a Concern and a To-do still waiting, answered here with Accept and ✕ as a Journal
- * entry is today. Each opens back to the words as they read when marked. Never merged.
+ * a Decision Miky added to the Journal, and a Concern and a To-do suggested here, answered with Add and ✕ ("not for
+ * this project", which leaves the highlight in Leaf for anyone else). Each opens back to the words as they read when marked. Never merged.
  */
 const meta = {
   title: 'Concept/Highlights in Leaf (Ship)',
@@ -34,13 +34,13 @@ export const WaitingConcernOpen: Story = { render: () => <Shell><ProjectPage sta
 /** Issues: a suggested To-do waits under Scope to decide, as Ship draws To-dos today. */
 export const IssuesTabHoldsTheToDo: Story = { render: () => <Shell><ProjectPage start="issues" /></Shell> }
 
-/** The accepted Decision's page: its source, the passage in the Leaf page, opens back to the words. */
+/** The Decision's page, added by Miky: its source, the passage in the Leaf page, opens back to the words. */
 export const HighlightPage: Story = { render: () => <Shell><ProjectPage start="journal" open="L1" /></Shell> }
 
-/** The passage was reworded in Leaf after Miky accepted it: the words as marked, "edited since marked", and See it now. */
+/** The passage was reworded in Leaf after Miky added it: the words as marked, "edited since marked", and See it now. */
 export const HighlightEditedSinceMarked: Story = { render: () => <Shell><ItemPage item={LEAF_REWORDED} /></Shell> }
 
-/** The passage was cut from the page: an accepted highlight stays, keeps its words, and says its passage is gone. */
+/** The passage was cut from the page: a highlight a person added stays, keeps its words, and says its passage is gone. */
 export const HighlightPassageCut: Story = { render: () => <Shell><ItemPage item={LEAF_CUT} /></Shell> }
 
 /** Someone who can no longer read the page: the highlight's title and the words it keeps, and the page "not available to you". */

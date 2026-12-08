@@ -53,7 +53,7 @@ const ago = (days: number) => (days === 0 ? 'today' : days === 1 ? 'yesterday' :
  * Accepted items never fade; a person or a loop marks them Outdated.
  */
 export const FADE_DAYS = 30
-const daysSince = (day: string) => Math.floor((Date.parse('2026-11-19') - Date.parse(day)) / 86_400_000)
+const daysSince = (day: string) => Math.max(0, Math.floor((Date.parse('2026-11-19') - Date.parse(day)) / 86_400_000)) // the older stories' today; a December highlight is new
 export const fadesIn = (item: Item) => FADE_DAYS - Math.min(daysSince(item.day), ...usesOf(item).map((u) => u.days))
 
 /**
@@ -203,7 +203,7 @@ export function NeedsYou({ item }: { item: Item }) {
         ))}
       {orphan &&
         (outdated === 'open' ? (
-          <HighlightNotice icon={<IconSparkles size={16} stroke={1.5} />} title="No source left" action={<AcceptReject label="Outdated" onAnswer={(yes) => setOutdated(yes ? 'yes' : 'no')} />}>
+          <HighlightNotice icon={<IconSparkles size={16} stroke={1.5} />} title="No source left" action={<AcceptReject label="Outdated" not="Still true" onAnswer={(yes) => setOutdated(yes ? 'yes' : 'no')} />}>
             <span className="text-caption text-text-muted">Its only source was deleted. The project’s loop proposes Outdated.</span>
           </HighlightNotice>
         ) : (
