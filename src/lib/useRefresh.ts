@@ -128,9 +128,18 @@ export function useRefresh(
   }, [refresh])
 
   const handle = useRef<RefreshHandle | null>(null)
+  const owed = useRef(false)
   useEffect(() => {
-    const subscribed = refreshScheduler().subscribe(() => latest.current(), { interval, intervalMs })
+    const subscribed = refreshScheduler().subscribe(
+      () => {
+        owed.current = false
+        return latest.current()
+      },
+      { interval, intervalMs },
+    )
     handle.current = subscribed
+    // The scheduler keeps what it owes per subscription: one replaced during the wait (the socket came back) still owes it.
+    if (owed.current) subscribed.owe()
     return () => {
       handle.current = null
       subscribed()
@@ -142,7 +151,10 @@ export function useRefresh(
      `refresh` runs once when the relay's wait ends. Under a live socket the
      timer is off, so nothing else would ask again: a comment written during
      the wait showed only when the tab was focused. */
-  return useCallback(() => handle.current?.owe(), [])
+  return useCallback(() => {
+    owed.current = true
+    handle.current?.owe()
+  }, [])
 }
 
 /**

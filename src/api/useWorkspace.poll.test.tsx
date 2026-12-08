@@ -19,11 +19,11 @@ vi.mock('./index', () => ({
   foldWorkspace: (read: unknown) => read,
 }))
 /** What the socket calls when a Folder changed. */
-const socket = vi.hoisted(() => ({ changed: (_folders: string[]): Promise<void> => Promise.resolve() }))
+const socket = vi.hoisted(() => ({ live: true, changed: (_folders: string[]): Promise<void> => Promise.resolve() }))
 vi.mock('./liveWorkspace', () => ({
   useLiveWorkspace: (_folders: string[], reread: (folders: string[]) => Promise<void>) => {
     socket.changed = reread
-    return { relayState: 'live', live: true }
+    return { relayState: socket.live ? 'live' : 'reconnecting', live: socket.live }
   },
 }))
 
@@ -54,6 +54,7 @@ beforeEach(() => {
   vi.mocked(loadAllEvents).mockReset()
   vi.mocked(loadOpened).mockReset()
   vi.mocked(reloadFolders).mockReset()
+  socket.live = true
 })
 afterEach(() => {
   resetRelayBudget()
@@ -132,6 +133,55 @@ describe('useWorkspace — a re-read refused on quota under a drawn page is aske
 
     await tick(12_100)
     expect(result.current.state?.issues).toHaveLength(0)
+  })
+
+  it('still reads when the wait ends if the socket dropped and came back during it', async () => {
+    const folder = '11111111-1111-4111-8111-111111111111'
+    vi.mocked(loadAllEvents).mockResolvedValue(workspace([folder]) as never)
+    vi.mocked(reloadFolders)
+      .mockImplementationOnce(refusedOnQuota)
+      .mockResolvedValue({ ...workspace([folder]), conversations: [{ id: 'written during the wait' }] } as never)
+
+    const { result, rerender } = renderHook(() => useWorkspace())
+    await tick(0)
+    await act(async () => {
+      await socket.changed([folder])
+    })
+    socket.live = false
+    rerender()
+    await tick(2_000)
+    socket.live = true
+    rerender()
+
+    await tick(10_100)
+    expect(result.current.state?.conversations).toHaveLength(1)
+  })
+
+  it('reads the whole workspace when the tab comes back, whatever was refused while it was hidden', async () => {
+    const folder = '11111111-1111-4111-8111-111111111111'
+    vi.mocked(loadAllEvents)
+      .mockResolvedValueOnce({ ...workspace([folder]), issues: [{ addr: 'deleted while hidden' }] } as never)
+      .mockResolvedValue(workspace([folder]) as never)
+    vi.mocked(reloadFolders).mockImplementation(refusedOnQuota)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    try {
+      const { result } = renderHook(() => useWorkspace())
+      await tick(0)
+      visibility.mockReturnValue('hidden')
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+        await socket.changed([folder])
+      })
+      await tick(12_100)
+      visibility.mockReturnValue('visible')
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await tick(100)
+      expect(result.current.state?.issues).toHaveLength(0)
+    } finally {
+      visibility.mockRestore()
+    }
   })
 })
 

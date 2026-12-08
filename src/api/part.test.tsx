@@ -118,11 +118,18 @@ describe('usePart — one poll per block, paused with the relay budget', () => {
   })
 
   it('does not read while the relay has asked for a pause', async () => {
-    paused.ms = 5_000
-    const { unmount } = render(<Probe />)
-    await new Promise((r) => setTimeout(r, 20))
-    expect(resolve).not.toHaveBeenCalled()
-    unmount()
+    vi.useFakeTimers()
+    try {
+      paused.ms = 5_000
+      const { unmount } = render(<Probe />)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000)
+      })
+      expect(resolve).not.toHaveBeenCalled()
+      unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('reads a card first shown during the wait a second after the wait ends, not an interval later (SHIPP-4)', async () => {

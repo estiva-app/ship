@@ -492,7 +492,11 @@ export function useWorkspace(opened?: Opened): Workspace {
   }, [whole, reread, poll])
   useEffect(() => {
     const forget = (): void => {
-      if (document.visibilityState !== 'visible') missed.current.clear()
+      if (document.visibilityState !== 'visible') {
+        // A hidden tab may have had no frames: whatever is refused from here on, its return reads everything.
+        missed.current.clear()
+        missedWhole.current = true
+      }
     }
     document.addEventListener('visibilitychange', forget)
     return () => document.removeEventListener('visibilitychange', forget)
