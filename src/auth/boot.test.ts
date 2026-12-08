@@ -106,6 +106,29 @@ describe('a cold load with an expired token and a refresh token (AUT-4)', () => 
     expect(window.location.pathname + window.location.hash).toBe('/issue/abc#block-b1')
   })
 
+  it('tells the page-open timing the renewal was a wait on Estiva ID, held until it answered', async () => {
+    const hook = Symbol.for('estiva.open-tally')
+    const heard: string[] = []
+    ;(globalThis as Record<symbol, unknown>)[hook] = {
+      waiting: (kind: string) => {
+        heard.push(`${kind} waits`)
+        return () => heard.push(`${kind} answered`)
+      },
+    }
+    try {
+      expiredWithRefresh()
+      vi.spyOn(globalThis, 'fetch').mockImplementation((async () => {
+        heard.push('request')
+        return { ok: true, status: 200, json: async () => ({ access_token: 'at-2', expires_in: 3600, refresh_token: 'rt-2', pubkey: 'b3'.repeat(32) }) } as Response
+      }) as typeof fetch)
+      const { bootAuth } = await freshBootWithNav()
+      expect(await bootAuth()).toEqual({ kind: 'app' })
+      expect(heard).toEqual(['id waits', 'request', 'id answered'])
+    } finally {
+      delete (globalThis as Record<symbol, unknown>)[hook]
+    }
+  })
+
   it('asks for the passkey on this page when Estiva ID refuses the renewal, without a silent trip', async () => {
     expiredWithRefresh()
     window.history.replaceState({}, '', '/issue/abc')

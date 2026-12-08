@@ -58,6 +58,7 @@
  * fix ships without touching the identity service.
  */
 import { createEstivaId, type Renewal, type ShellReason, type StoredToken } from '@estiva-app/identity'
+import { waitingOn } from '@estiva-app/platform'
 import { ID_CONFIG } from '../config'
 import { forgetHeldTyping, holdTyping, holdTypingFor } from './heldTyping'
 
@@ -122,6 +123,12 @@ const client = ID_CONFIG
       storage: () => (typeof localStorage === 'undefined' ? null : localStorage),
       pendingStore: () => (typeof sessionStorage === 'undefined' ? null : sessionStorage),
       keyPrefix: KEY_PREFIX,
+      // A token request (the sign-in's code, a renewal) is a wait on Estiva ID in the page-open timing.
+      // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+      fetch: (url, init) => {
+        const waited = waitingOn('id')
+        return fetch(url, init).finally(waited)
+      },
       navigate: (url) => {
         // Nothing a listener does may keep the tab from signing in.
         for (const leave of leavingListeners)
