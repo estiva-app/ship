@@ -266,7 +266,7 @@ const settledEvent = (s: Settled, me: string): Event => ({
 // Its Undo is on the settled notice above, the one place it is taken back.
 export const settledHistory = (s: Settled | undefined, me = 'Miky') => (s ? [settledEvent(s, me)] : [])
 
-const standing = (it: Item) => (personAccepted(it) && it.acceptedBy ? `Accepted by ${it.acceptedBy.name}` : `A guess: ${it.markedBy.name} suggested it, nobody accepted it`)
+const standing = (it: Item) => (personAccepted(it) && it.acceptedBy ? `Added by ${it.acceptedBy.name}` : `A guess: ${it.markedBy.name} suggested it, nobody added it`)
 const whereFrom = (it: Item) => {
   const s = sourcesOf(it)[0]
   // A tool's own chart is its author and its app at once: "PostHog · Navigation dashboard", not "PostHog in PostHog".
@@ -447,7 +447,7 @@ export function historyOf(item: Item): Event[] {
   const events: Event[] = (item.history ?? []).map((e) => (e === ending ? { ...e, undo: false } : e))
   if (item.changed) events.unshift({ by: item.changed.by, trust: 'Acts, with Undo', what: item.changed.what, why: item.changed.why, ago: item.changed.ago })
   const marked = { by: item.markedBy.name, what: !sourcesOf(item).length ? 'wrote it by hand, with no source' : item.markedBy.bot ? 'suggested it' : 'marked it', why: item.why, ago: sourcesOf(item)[0]?.when ?? item.at }
-  const added = item.acceptedBy && item.status !== 'proposed' ? { by: item.acceptedBy.name, what: item.type === 'insight' ? 'added it' : 'accepted it', ago: item.at } : undefined
+  const added = item.acceptedBy && item.status !== 'proposed' ? { by: item.acceptedBy.name, what: 'added it', ago: item.at } : undefined
   // One line when the same person marked and added it: a second says nothing new.
   if (added && added.by === marked.by && !item.markedBy.bot) events.push({ ...marked, what: `marked and ${added.what.replace(' it', '')} it` })
   else events.push(...(added ? [added] : []), marked)

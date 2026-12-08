@@ -71,18 +71,19 @@ export function metaLine(item: Item) {
 }
 
 /**
- * Accept (primary) and a secondary ✕ on a Proposed item, signed as you (Miky, 16 Nov, in place of Yes / No). A
- * suggested insight says Add: it is added to the Insights, not accepted (Miky, 17 Nov).
+ * Add (primary) and a secondary ✕ on a suggested item, signed as you (Miky, 16 Nov, in place of Yes / No): a suggested
+ * highlight is added to this project, not accepted (Miky, 17 Nov and 8 Dec).
  */
-export function AcceptReject({ onAnswer, waitingOn, label = 'Accept' }: { onAnswer?: (accept: boolean) => void; waitingOn?: string; label?: string }) {
+export function AcceptReject({ onAnswer, waitingOn, label = 'Add', not = 'Not for this project' }: { onAnswer?: (accept: boolean) => void; waitingOn?: string; label?: string; not?: string }) {
   if (waitingOn) return <MetaText tone="muted">Waiting for {waitingOn}</MetaText>
   return (
     <div className="flex shrink-0 items-center gap-1">
-      {/* As the Journal answers a waiting entry today (JournalAnswer, THE-27): Accept, and ✕ that turns it down (highlights-in-leaf). */}
+      {/* Ship is a reading app (Miky, 8 Dec): Add takes a suggested highlight into this project, and ✕ says "not for this
+          project" only. The highlight itself stays, for any other project or app to use. */}
       <Button size="small" variant="primary" onClick={() => onAnswer?.(true)}>
         {label}
       </Button>
-      <IconButton variant="muted" tooltip="Turn down" aria-label="Turn down" onClick={() => onAnswer?.(false)}>
+      <IconButton variant="muted" tooltip={not} aria-label={not} onClick={() => onAnswer?.(false)}>
         <IconX size={16} stroke={1.5} />
       </IconButton>
     </div>
