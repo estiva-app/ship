@@ -1,7 +1,7 @@
 import type { Embed, Imeta, NostrTag, PublishResult } from '@estiva-app/protocol'
 import { BLOCK_DOCUMENT_FORMAT, serializeBlockDocument, textAsksOf, toRenderTree } from '@estiva-app/protocol'
 import { MAX_MENTIONED_PEOPLE, boxLinksOf, embedsToEdit, embedsToSend, namedBefore, withoutCard } from '@estiva-app/conversation'
-import { combineChanges, planAddMilestone, planMilestoneNote, planMoveMilestone, planRemoveMilestone, planRenameMilestone } from '@estiva-app/interop'
+import { combineChanges, planAddMilestone, planMilestoneNote, planMoveMilestone, planRemoveMilestone, planRenameMilestone, planRestoreMilestone } from '@estiva-app/interop'
 import { fieldsSetBy, ISSUE_MILESTONE_FIELD, linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
 import type { FileText } from '@estiva-app/conversation'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
@@ -304,6 +304,8 @@ export const milestoneWrites = {
   move: (project: Project, id: string, after: string | null) =>
     milestoneChange(project, (file, ms, pubkey) => planMoveMilestone(pubkey, ms, { project: file, folder: project.contentFolder, id, after })),
   remove: (project: Project, id: string) => milestoneChange(project, (file, ms, pubkey) => planRemoveMilestone(pubkey, ms, { project: file, folder: project.contentFolder, id })),
+  /** Put a removed one back where it was (the toast's Undo, ISSU-9): its listing and its place, one change. */
+  restore: (project: Project, id: string) => milestoneChange(project, (file, ms, pubkey) => planRestoreMilestone(pubkey, ms, { project: file, folder: project.contentFolder, id })),
 }
 
 async function milestoneChange(project: Project, plan: Parameters<typeof store.writeMilestones>[0]['plan']): Promise<WriteResult> {

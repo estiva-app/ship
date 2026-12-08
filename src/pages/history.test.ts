@@ -121,6 +121,19 @@ describe("a project's milestones in its History (ISSU-4)", () => {
     expect(lines([...history, ...together(['milestone-order:m2', 'a1'], ['milestone-order:m3', 'a0V'])]).at(-1)).toBe('moved milestone “New”')
   })
 
+  it('says a removal that also wrote places, and the put-back that wrote it again, as one line each (ISSU-9)', () => {
+    const add = (id: string, name: string) => together([`milestones:${id}`, 'true'], [`milestone-name:${id}`, name])
+    // Neither was ever moved: removing Two places One and Two in the same change, so a put-back lands where it was.
+    const remove = together(['milestones:m2', 'false'], ['milestone-order:m1', 'a0'], ['milestone-order:m2', 'a1'])
+    const putBack = together(['milestones:m2', 'true'], ['milestone-order:m2', 'a1'])
+    expect(lines([...add('m1', 'One'), ...add('m2', 'Two'), ...remove, ...putBack])).toEqual([
+      'added milestone “One”',
+      'added milestone “Two”',
+      'removed milestone “Two”',
+      'put back milestone “Two”',
+    ])
+  })
+
   it('says an add that also gave it a place as the add alone', () => {
     expect(lines(together(['milestones:m1', 'true'], ['milestone-name:m1', 'First'], ['milestone-order:m1', 'a0']))).toEqual(['added milestone “First”'])
   })

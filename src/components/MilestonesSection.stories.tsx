@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { planOf, type Milestone } from '@estiva-app/interop'
 import { ISSUES } from '@/fixtures/issues'
+import { ToastProvider } from '@/components/ui/Toast'
 import { MilestonesSection } from './MilestonesSection'
 
 const milestone = (id: string, number: number, name: string, note?: string): Milestone => ({ id, number, name, ...(note ? { note } : {}), listed: true, prev: { listed: '', name: '', note: '', order: '' }, prevAt: 0 })
@@ -19,9 +20,9 @@ const wait = async () => true
 const meta = {
   title: 'Projects/MilestonesSection',
   component: MilestonesSection,
-  args: { milestones: MILESTONES, plan: PLAN, edits: { onAdd: wait, onEdit: wait, onMove: wait, onRemove: wait } },
+  args: { milestones: MILESTONES, plan: PLAN, edits: { onAdd: wait, onEdit: wait, onMove: wait, onRemove: wait, onRestore: wait } },
   parameters: { layout: 'padded' },
-  decorators: [(Story) => <div className="w-96">{Story()}</div>],
+  decorators: [(Story) => <ToastProvider><div className="w-96">{Story()}</div></ToastProvider>],
 } satisfies Meta<typeof MilestonesSection>
 
 export default meta

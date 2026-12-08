@@ -147,7 +147,9 @@ function milestoneLines(own: readonly Change[]): (change: Change, previous: stri
         if (added(at.id)) return undefined
         return change.value ? `changed the note of milestone ${name(at.id)}` : `removed the note of milestone ${name(at.id)}`
       default: {
-        if (added(at.id) || said.has(change.id)) return undefined
+        // A removal writes places that keep the order (ISSU-9, so a put-back lands where it was): its line says it all.
+        const removes = same.some((c) => MILESTONE_FIELD.exec(c.field)?.[1] === 'milestones' && c.value === 'false')
+        if (added(at.id) || removes || said.has(change.id)) return undefined
         said.add(change.id)
         // The one moved: a move places it and, in the same change, the unplaced ones it passed (placesForMove), which
         // keep their order. So it is the milestone whose order, left out, is the same before the change and after. When
