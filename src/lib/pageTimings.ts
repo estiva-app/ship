@@ -6,7 +6,7 @@
  * address, a title or which issue or project it was.
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/page-open-timings-go-to-sentry-named-by-the-person-built-from-an-allowed-list.md
  */
-import { browserPage, createPageTimer } from '@estiva-app/platform'
+import { browserPage, createPageTimer, type OpenSteps } from '@estiva-app/platform'
 import { currentToken, onLeavingForSignIn } from '@/auth/estivaId'
 import { ID_CONFIG, RELEASE } from '@/config'
 import { onOpen } from '@/router'
@@ -20,10 +20,49 @@ export const pageTimer = createPageTimer({
   screen: () => screenOf(window.location.pathname + window.location.search),
   screens: SCREENS,
   page: browserPage(window),
+  // When index.html showed the screen as it was last seen.
+  picture: () => window.__shipPicture?.shownAt,
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-when-the-copy-was-read-and-the-relay-asked-and-answered.md
+  steps: () => ({ ...relaySteps, copy: performance.getEntriesByName('ship-copy-loaded')[0]?.startTime }),
 })
+
+/** This page load's first ask of the relay and the relay's first answer to it, on the page's own clock. */
+const relaySteps: OpenSteps = {}
+const ASK = /^\["(REQ|COUNT|NEG-OPEN)"/
+const ANSWER = /^\["(EVENT|EOSE|CLOSED|COUNT|NEG-MSG|NEG-ERR)"/
+
+/**
+ * Notes the load's first ask, on whichever socket sends it, and the first answer on that socket; then the browser's
+ * own `send` is back. Reads only the message's first word, and keeps nothing of it.
+ */
+function timeFirstRelayAsk(): () => void {
+  const proto = typeof WebSocket === 'undefined' ? undefined : WebSocket.prototype
+  if (!proto) return () => {}
+  const send = proto.send
+  const restore = () => {
+    if (proto.send === timedSend) proto.send = send
+  }
+  function timedSend(this: WebSocket, ...args: Parameters<WebSocket['send']>): void {
+    const [data] = args
+    if (typeof data === 'string' && ASK.test(data)) {
+      restore()
+      relaySteps.ask = performance.now()
+      const socket = this
+      socket.addEventListener('message', function answered(event: MessageEvent) {
+        if (typeof event.data !== 'string' || !ANSWER.test(event.data)) return
+        relaySteps.answer ??= performance.now()
+        socket.removeEventListener('message', answered)
+      })
+    }
+    return send.apply(this, args)
+  }
+  proto.send = timedSend
+  return restore
+}
 
 /** Times this page load, then every page opened in place: a click, back or forward. Returns the way to stop. */
 export function startPageTimings(): () => void {
+  const stopRelay = timeFirstRelayAsk()
   pageTimer.loaded()
   const off = onOpen(() => pageTimer.opened())
   // A new tab passing through Estiva ID to sign in is timed from its first page (Miky, 19 Nov).
@@ -31,6 +70,7 @@ export function startPageTimings(): () => void {
   return () => {
     off()
     offLeaving()
+    stopRelay()
     pageTimer.stop()
   }
 }
