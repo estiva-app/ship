@@ -1,4 +1,4 @@
-import { answering, openFile, readHistory, suggestionsFor, writeChange, writeChanges, type FieldWrite, type FileChange, type SuggestionMarker } from '@estiva-app/interop'
+import { answering, ISSUE_MILESTONE_FIELD, openFile, readHistory, suggestionsFor, writeChange, writeChanges, type FieldWrite, type FileChange, type SuggestionMarker } from '@estiva-app/interop'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 import type { Project } from '../nostr/files'
 import { clockProblem } from './clock'
@@ -288,6 +288,8 @@ export async function makeTodoAnIssue(
   project: Project,
   visible: Visible,
   answers?: SuggestionAnswer,
+  /** The id of one of `project`'s milestones it goes into, `''` for none (ISSU-6). */
+  milestone = '',
 ): Promise<ConvertWrite> {
   const clock = await clockProblem()
   if (clock) return { ok: false, reason: clock }
@@ -316,6 +318,9 @@ export async function makeTodoAnIssue(
     { field: 'status', value: status.value, prev: prevOf('status') },
     ...(opened.fields.project?.value !== project.addr ? [{ field: 'project', value: project.addr, prev: prevOf('project') }] : []),
     ...(opened.fields.ref?.value !== ref ? [{ field: 'ref', value: ref, prev: prevOf('ref') }] : []),
+    // The milestone named, else empty whenever the file has held one, so one from an earlier time as an issue does
+    // not come back (TYPES, the convert's `milestone` row); a file that never held one writes it only when named.
+    ...(milestone || opened.fields[ISSUE_MILESTONE_FIELD] !== undefined ? [{ field: ISSUE_MILESTONE_FIELD, value: milestone, prev: prevOf(ISSUE_MILESTONE_FIELD) }] : []),
   ]
   if (!held) {
     const writers = first.tags.find((t) => t[0] === 'writers')

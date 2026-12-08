@@ -97,7 +97,8 @@ export async function acceptSuggestions(lines: readonly ScopeLine[], run: Accept
       const target = place.to === 'issue' ? (projects.find((p) => p.addr === place.project) ?? NOT_HELD) : await followUp(place.title, suggestion.at)
       if (typeof target === 'string') failed = target
       else {
-        const made = await makeTodoAnIssue(line.todo, target, visible(), yes)
+        // Into the milestone it names (ISSU-6); a follow-up project has none yet.
+        const made = await makeTodoAnIssue(line.todo, target, visible(), yes, place.to === 'issue' ? (place.milestone ?? '') : '')
         if (!made.ok) failed = made.reason
         else if (made.ref) earlier.refs.push(made.ref)
       }
