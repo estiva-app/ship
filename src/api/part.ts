@@ -163,6 +163,7 @@ function watchPart(pointer: PartPointer, listener: (view: PartView) => void): ()
     const created: Poll = { listeners: new Set(), live, stop: () => undefined }
     let retry: ReturnType<typeof setTimeout> | undefined
     let timer: RefreshHandle | undefined
+    let askedAt = 0
     const read = () => {
       if (document.visibilityState === 'hidden') return
       if (pausedForMs() > 0) {
@@ -170,8 +171,14 @@ function watchPart(pointer: PartPointer, listener: (view: PartView) => void): ()
         timer?.owe()
         return
       }
+      // The shared timer also reads on every window focus: sixty cards must not spend sixty reads each
+      // time the person clicks between two windows (the COM-2 ceiling's reason), so one read per half interval.
+      if (Date.now() - askedAt < PART_REFRESH_MS / 2) return
+      askedAt = Date.now()
       readPart(pointer)
         .then((next) => {
+          // The last card left while this was read: its timer is stopped, and must not be started again.
+          if (polls.get(key) !== created) return
           created.last = next
           // Gone, or never ours to read: nothing will change on a tick, so stop
           // ticking — a made-up address must not cost a read every 30 s.
@@ -185,6 +192,7 @@ function watchPart(pointer: PartPointer, listener: (view: PartView) => void): ()
         // A failed read keeps what was shown: a network blip is not a deletion.
         // Nothing shown yet means a skeleton, so try again soon rather than in a full interval.
         .catch(() => {
+          askedAt = 0
           if (!created.last && !retry && polls.get(key) === created) retry = setTimeout(() => ((retry = undefined), read()), FIRST_RETRY_MS)
         })
     }

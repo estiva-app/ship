@@ -112,6 +112,27 @@ describe('useWorkspace — a re-read refused on quota under a drawn page is aske
     expect(vi.mocked(reloadFolders).mock.calls.map((call) => call[1])).toEqual([[folder], [folder]])
     expect(loadAllEvents).toHaveBeenCalledTimes(1)
   })
+
+  // A whole read is what drops something deleted or no longer the reader's: the Folder alone would leave it on screen.
+  it('reads the whole workspace when a whole read was refused during the wait as well as a Folder', async () => {
+    const folder = '11111111-1111-4111-8111-111111111111'
+    vi.mocked(loadAllEvents)
+      .mockResolvedValueOnce({ ...workspace([folder]), issues: [{ addr: 'deleted during the wait' }] } as never)
+      .mockImplementationOnce(refusedOnQuota)
+      .mockResolvedValue(workspace([folder]) as never)
+    vi.mocked(reloadFolders).mockImplementation(refusedOnQuota)
+
+    const { result } = renderHook(() => useWorkspace())
+    await tick(0)
+    await act(async () => {
+      await result.current.refresh()
+      await socket.changed([folder])
+    })
+    expect(result.current.state?.issues).toHaveLength(1)
+
+    await tick(12_100)
+    expect(result.current.state?.issues).toHaveLength(0)
+  })
 })
 
 describe('useWorkspace — a first read refused on quota asks again when the wait ends (APP-4)', () => {

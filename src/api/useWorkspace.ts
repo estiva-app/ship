@@ -150,6 +150,8 @@ export function useWorkspace(opened?: Opened): Workspace {
   const scoped = useRef<Promise<void>>(Promise.resolve())
   /** Folders whose re-read the relay refused on quota: all a page under a live socket is missing (SHIPP-4). */
   const missed = useRef(new Set<string>())
+  /** Whether a whole read was refused on quota since the last catch-up. */
+  const missedWhole = useRef(false)
   const wanted = useRef<ThreadsWanted>({ folders: [], about: [] })
   /** The wanted conversations being read now, so a screen drawing again does not ask twice. */
   const asking = useRef<ThreadsWanted | null>(null)
@@ -212,7 +214,11 @@ export function useWorkspace(opened?: Opened): Workspace {
              focused, 100 s after the wait ended. The same on a first read,
              which used to wait the pause out here by hand (APP-4). A busy
              relay records no pause and keeps the poll's pace (APP-9). */
-          if (isRateLimited(text)) oweRead.current()
+          if (isRateLimited(text)) {
+            // A whole read exists to drop what is gone as well: owed whole, never as the refused Folders alone.
+            if (whole) missedWhole.current = true
+            oweRead.current()
+          }
           // Recorded rather than swallowed: with a workspace on screen this
           // stays invisible, and without one it is the only thing that can
           // explain the empty page.
@@ -479,8 +485,10 @@ export function useWorkspace(opened?: Opened): Workspace {
   const whole = !live || behind || fromCopy
   const catchUp = useCallback((): Promise<void> => {
     const folders = [...missed.current]
+    const everything = missedWhole.current
     missed.current.clear()
-    return folders.length && !whole && document.visibilityState === 'visible' ? reread(folders) : poll()
+    missedWhole.current = false
+    return folders.length && !everything && !whole && document.visibilityState === 'visible' ? reread(folders) : poll()
   }, [whole, reread, poll])
   useEffect(() => {
     const forget = (): void => {
