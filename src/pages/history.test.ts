@@ -134,6 +134,13 @@ describe("a project's milestones in its History (ISSU-4)", () => {
     ])
   })
 
+  it('still says a reorder signed beside a removal, when the places change the order of the others', () => {
+    const add = (id: string, name: string) => together([`milestones:${id}`, 'true'], [`milestone-name:${id}`, name])
+    // Another app removes One and, in the same change, swaps Two and Three: neighbours swapped, the last placed is named.
+    const removeAndMove = together(['milestones:m1', 'false'], ['milestone-order:m3', 'a0'], ['milestone-order:m2', 'a1'])
+    expect(lines([...add('m1', 'One'), ...add('m2', 'Two'), ...add('m3', 'Three'), ...removeAndMove]).slice(3)).toEqual(['removed milestone “One”', 'moved milestone “Two”'])
+  })
+
   it('says an add that also gave it a place as the add alone', () => {
     expect(lines(together(['milestones:m1', 'true'], ['milestone-name:m1', 'First'], ['milestone-order:m1', 'a0']))).toEqual(['added milestone “First”'])
   })

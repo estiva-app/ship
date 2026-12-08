@@ -48,7 +48,7 @@ export function MilestonesSection({ milestones, plan, edits }: MilestonesSection
   const remove = async (m: Milestone) => {
     if (!edits) return false
     const ok = await edits.onRemove(m.id)
-    if (ok) showToast({ label: `Removed “${m.name}”`, actionLabel: 'Undo', onAction: () => void edits.onRestore(m.id) })
+    if (ok) showToast({ label: `Removed “${m.name}”`, type: 'success', actionLabel: 'Undo', onAction: () => void edits.onRestore(m.id) })
     return ok
   }
   const [dialog, setDialog] = useState<Dialog>()

@@ -1249,7 +1249,8 @@ export function ProjectPage({
                     onEdit: (id, name, note) => act('Edit milestone', () => milestoneWrites.edit(project, id, name, note), say, refresh),
                     onMove: (id, after) => act('Move milestone', () => milestoneWrites.move(project, id, after), say, refresh),
                     onRemove: (id) => act('Remove milestone', () => milestoneWrites.remove(project, id), say, refresh),
-                    onRestore: (id) => act('Undo remove milestone', () => milestoneWrites.restore(project, id), say, refresh),
+                    onRestore: (id) =>
+                      act('Undo remove milestone', () => milestoneWrites.restore(project, id), say, refresh, () => 'Couldn’t put the milestone back. Its issues are under No milestone.'),
                   },
                 })}
           />

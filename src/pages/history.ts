@@ -147,9 +147,7 @@ function milestoneLines(own: readonly Change[]): (change: Change, previous: stri
         if (added(at.id)) return undefined
         return change.value ? `changed the note of milestone ${name(at.id)}` : `removed the note of milestone ${name(at.id)}`
       default: {
-        // A removal writes places that keep the order (ISSU-9, so a put-back lands where it was): its line says it all.
-        const removes = same.some((c) => MILESTONE_FIELD.exec(c.field)?.[1] === 'milestones' && c.value === 'false')
-        if (added(at.id) || removes || said.has(change.id)) return undefined
+        if (added(at.id) || said.has(change.id)) return undefined
         said.add(change.id)
         // The one moved: a move places it and, in the same change, the unplaced ones it passed (placesForMove), which
         // keep their order. So it is the milestone whose order, left out, is the same before the change and after. When
@@ -159,6 +157,11 @@ function milestoneLines(own: readonly Change[]): (change: Change, previous: stri
         for (const c of same.filter((x) => x.field.startsWith('milestone-order:'))) Object.assign(after.get(parse(c.field)!.id) ?? {}, { key: c.value, keyAt: step })
         const now = orderOf(after)
         const without = (list: string[], id: string) => list.filter((x) => x !== id).join()
+        // A removal writes places that keep the others' order (ISSU-9, so a put-back lands where it was): its own
+        // line says it all. Places that change the order beside a removal still read as a move.
+        const removed = same.filter((c) => MILESTONE_FIELD.exec(c.field)?.[1] === 'milestones' && c.value === 'false').map((c) => parse(c.field)!.id)
+        const kept = (list: string[]) => list.filter((x) => !removed.includes(x)).join()
+        if (removed.length && kept(now) === kept(before.order)) return undefined
         const moved = [...ids].reverse().find((id) => now.join() !== before.order.join() && without(now, id) === without(before.order, id))
         return moved ? `moved milestone ${name(moved)}` : 'reordered the milestones'
       }
