@@ -433,13 +433,13 @@ describe('moving a project', () => {
     expect(await moveProject(PROJECT, [FROM, OTHER], TO)).toEqual({ ok: true, stillIn: { folder: OTHER.id, why: 'your sign-in has ended. Sign in again.' } })
 
     relayAnswering((_, index) => (index === 1 ? { status: 429, body: { error: 'rate-limited: quota exceeded; retry in 10s' } } : { status: 200, body: { accepted: true } }))
-    expect(await moveProject(PROJECT, [FROM, OTHER], TO)).toEqual({ ok: true, stillIn: { folder: OTHER.id, why: 'the relay is too busy right now. Try again shortly.' } })
+    expect(await moveProject(PROJECT, [FROM, OTHER], TO)).toEqual({ ok: true, stillIn: { folder: OTHER.id, why: 'wait a moment, then try again.' } })
   })
 
   it('this side failing on the first move is said as that failure, with nothing moved', async () => {
     vi.mocked(readFolderListing).mockResolvedValue(listing as never)
     relayAnswering(() => ({ status: 503, body: { error: 'overloaded' } }))
-    expect(await moveProject(PROJECT, [FROM], TO)).toEqual({ ok: false, reason: 'Nothing was moved: the relay is too busy right now. Try again shortly.' })
+    expect(await moveProject(PROJECT, [FROM], TO)).toEqual({ ok: false, reason: 'Nothing was moved: server busy, try again in a moment.' })
   })
 })
 

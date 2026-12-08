@@ -403,7 +403,8 @@ export type MoveResult =
  */
 function ownFailure(stopped: { reason?: string; httpStatus?: number; threw?: unknown }): string | undefined {
   if (stopped.threw instanceof SignerTokenExpired) return 'your sign-in has ended. Sign in again.'
-  if (stopped.httpStatus === 429 || isRelayBusy(stopped.reason ?? '') || isRelayBusy(stopped.threw)) return 'the relay is too busy right now. Try again shortly.'
+  if (stopped.httpStatus === 429) return 'wait a moment, then try again.'
+  if (isRelayBusy(stopped.reason ?? '') || isRelayBusy(stopped.threw)) return 'server busy, try again in a moment.'
   if ('threw' in stopped) return 'the move could not be sent. Try again.'
   return undefined
 }

@@ -350,7 +350,7 @@ describe('the summary on an issue’s and a project’s page (SUM-4)', () => {
   it('keeps your text where you wrote it with the reason when the relay refuses it, until you change it', async () => {
     const write = vi.fn(async (): Promise<WriteResult> => ({ ok: false, reason: 'rate-limited: quota exceeded; retry in 14s' }))
     await refuse(refusedBy(write))
-    await waitFor(() => expect(screen.queryByText('Summary not saved. Too busy right now — try again in 14s. Your text is still here.')).not.toBeNull())
+    await waitFor(() => expect(screen.queryByText('Summary not saved. Wait a moment, then try again. Your text is still here.')).not.toBeNull())
     expect(box().textContent).toBe('A new summary the relay did not take.')
     // Coming back and leaving tries again, and is refused again: the text and the reason stay.
     const tries = write.mock.calls.length

@@ -178,10 +178,11 @@ describe('App — the shell around the route', () => {
     await waitFor(() => expect(location.pathname).toBe('/topics'))
   })
 
-  it('shows the read error as a banner and keeps the shell', () => {
-    vi.mocked(useWorkspace).mockReturnValue({ state: STATE, partial: false, error: 'relay refused', clock: null, loading: false, busy: false, refresh: async () => {} , wantThreads: () => {}, live: false })
+  it('shows a read error as plain words in a banner, never the server’s, and keeps the shell', () => {
+    vi.mocked(useWorkspace).mockReturnValue({ state: STATE, partial: false, error: 'query failed: NIP-98: replay detected', clock: null, loading: false, busy: false, refresh: async () => {} , wantThreads: () => {}, live: false })
     render(<App />)
-    expect(screen.getByText(/Could not read from the relay — relay refused/)).toBeInTheDocument()
+    expect(screen.getByText('Could not load. Try again in a moment.')).toBeInTheDocument()
+    expect(screen.queryByText(/NIP-98|query failed|relay/)).toBeNull()
     expect(within(screen.getByRole('banner')).getByText('Me Myself')).toBeInTheDocument()
   })
 
@@ -197,7 +198,7 @@ describe('App — the shell around the route', () => {
     vi.mocked(useWorkspace).mockReturnValue({ state: STATE, partial: false, error: 'NIP-98 created_at out of range (delta: 1200s)', clock: sentence, loading: false, busy: false, refresh: async () => {}, wantThreads: () => {}, live: false })
     render(<App />)
     expect(screen.getByText(sentence)).toBeInTheDocument()
-    expect(screen.queryByText(/Could not read from the relay/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Could not load. Try again in a moment.')).not.toBeInTheDocument()
   })
 
   it('lands an inbound reference on the object it names', async () => {
@@ -215,13 +216,13 @@ describe('App — the shell around the route', () => {
     valid nostr address": the route stays, the person reads that it is busy,
     and the link lands once the relay answers.
   */
-  it('keeps an inbound reference, says the relay is busy, and lands it once the relay answers', async () => {
+  it('keeps an inbound reference, says the server is busy, and lands it once the relay answers', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       vi.mocked(resolveInbound).mockRejectedValue(new RelayBusyError(503))
       goTo('/o/naddr1busy')
       render(<App />)
-      await waitFor(() => expect(screen.getByText('Too busy right now — try again shortly.')).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText('Server busy. Try again in a moment.')).toBeInTheDocument())
       expect(screen.queryByText(/not a valid nostr address/)).toBeNull()
       expect(location.pathname).toBe('/o/naddr1busy')
 
@@ -232,7 +233,7 @@ describe('App — the shell around the route', () => {
       })
       await waitFor(() => expect(location.pathname).toBe(`/issue/${D('12')}`))
       // The relay answered, so the busy words come down: no red over a correct page (SHI-12).
-      expect(screen.queryByText('Too busy right now — try again shortly.')).toBeNull()
+      expect(screen.queryByText('Server busy. Try again in a moment.')).toBeNull()
     } finally {
       vi.useRealTimers()
     }
@@ -247,7 +248,7 @@ describe('App — the shell around the route', () => {
       })
       goTo('/o/naddr1first')
       render(<App />)
-      await waitFor(() => expect(screen.getByText('Too busy right now — try again shortly.')).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText('Server busy. Try again in a moment.')).toBeInTheDocument())
       await act(async () => {
         await vi.advanceTimersByTimeAsync(10_000)
       })
@@ -855,18 +856,18 @@ describe('before the first read lands', () => {
     while a workspace is on screen, and the opposite before one is: the silence
     leaves nothing to distinguish "busy" from "stopped".
   */
-  it('says the relay is busy when there is nothing on screen yet', () => {
+  it('says only Wait a moment while it waits with nothing on screen yet', () => {
     vi.mocked(useWorkspace).mockReturnValue({ state: null, partial: false, error: null, clock: null, loading: false, busy: true, refresh , wantThreads: () => {}, live: false })
     render(<App />)
-    expect(screen.getByText(/The relay is busy/)).toBeInTheDocument()
+    expect(screen.getByText('Wait a moment…')).toBeInTheDocument()
     // Not the error banner: nothing is broken.
-    expect(screen.queryByText(/Could not read from the relay/)).toBeNull()
+    expect(screen.queryByText('Could not load. Try again in a moment.')).toBeNull()
   })
 
   it('says nothing about quota once the workspace is on screen', () => {
     vi.mocked(useWorkspace).mockReturnValue({ state: STATE, partial: false, error: null, clock: null, loading: false, busy: false, refresh , wantThreads: () => {}, live: false })
     render(<App />)
-    expect(screen.queryByText(/The relay is busy/)).toBeNull()
+    expect(screen.queryByText('Wait a moment…')).toBeNull()
   })
 
   /*

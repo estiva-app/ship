@@ -63,7 +63,7 @@ export function LiveSummary({
     // You changed it while the relay was answering: the reason is about text no longer there.
     if (written.current !== text) return false
     // Never a refusal with nothing said: it always shows a reason.
-    setRefused(result || 'The relay gave no reason.')
+    setRefused(result || 'Not saved. Try again.')
     return false
   }
 

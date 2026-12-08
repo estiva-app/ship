@@ -53,7 +53,7 @@ export function useHeldPick(
     if (!waiting.length) return
     const timer = setTimeout(() => {
       setWaiting([])
-      setNote('Not sent: Ship could not reach the relay. Try again.')
+      setNote('Not sent: Ship could not reach the server. Try again.')
     }, HELD_PICK_MS)
     return () => clearTimeout(timer)
   }, [waiting])
