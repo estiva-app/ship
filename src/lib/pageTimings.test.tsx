@@ -79,12 +79,27 @@ afterEach(() => {
 })
 
 describe('Ship page-open timings', () => {
-  it('times an issue opened by a click, named by kind of screen, with none of the planted text', async () => {
+  it('times an issue opened by a click, named by kind of screen, with where the wait went and none of the planted text', async () => {
     const { navigateTo } = await import('@/router')
     navigateTo(OTHER_ISSUE)
     await load(700)
+    // Nothing asked Estiva ID or the relay during this open, so all of it was Ship's own work.
     expect(bodies()).toEqual([
-      { release: 'abc123', screen: 'issue', how: 'in-app', waitMs: 700, ready: 'placeholder-gone' },
+      {
+        release: 'abc123',
+        screen: 'issue',
+        how: 'in-app',
+        waitMs: 700,
+        ready: 'placeholder-gone',
+        spentSignInMs: 0,
+        spentCodeMs: 0,
+        spentCopyMs: 0,
+        spentIdMs: 0,
+        spentRelayMs: 0,
+        spentWorkMs: 700,
+        idAsks: 0,
+        relayAsks: 0,
+      },
     ])
     expect(requests[0]?.url).toBe('https://id.estiva.app/timing')
     expect(requests[0]?.body).not.toMatch(/planted|offsite|9c69f247/)

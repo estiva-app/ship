@@ -10,6 +10,7 @@ import { browserPage, createPageTimer, type OpenSteps } from '@estiva-app/platfo
 import { currentToken, onLeavingForSignIn } from '@/auth/estivaId'
 import { ID_CONFIG, RELAY_URL, RELEASE } from '@/config'
 import { onOpen } from '@/router'
+import { copyKeptAtOpen } from '@/nostr/deviceCopy'
 import { SCREENS, screenOf } from './errorReports'
 
 export const pageTimer = createPageTimer({
@@ -29,6 +30,9 @@ export const pageTimer = createPageTimer({
     last: lastRelayAnswer(ready),
     copy: performance.getEntriesByName('ship-copy-loaded')[0]?.startTime,
   }),
+  // Where the wait went, and whether the copy on this device held anything when the page load read it.
+  // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+  tally: { kept: copyKeptAtOpen },
 })
 
 /** When each answer arrived on the socket that carried the load's first ask; at most this many are noted. */

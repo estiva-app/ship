@@ -40,3 +40,43 @@ describe('nip44UnlessRefused.decrypt', () => {
     await expect(nip44UnlessRefused.decrypt('c')).resolves.toBeUndefined()
   })
 })
+
+/*
+ * The page-open timing's tally hears every wait through one hook on the page; this records what it hears. A decrypt
+ * that is not heard is counted as Ship's own work, so a slow Estiva ID would show as slow Ship.
+ */
+describe('a decrypt in the page-open timing', () => {
+  const HOOK = Symbol.for('estiva.open-tally')
+  const heard: string[] = []
+  afterEach(() => {
+    delete (globalThis as Record<symbol, unknown>)[HOOK]
+    heard.length = 0
+  })
+  function listen() {
+    ;(globalThis as Record<symbol, unknown>)[HOOK] = {
+      waiting: (kind: string) => {
+        heard.push(`${kind} waits`)
+        return () => heard.push(`${kind} answered`)
+      },
+    }
+  }
+
+  it('is one wait on Estiva ID, held from before the request until its answer', async () => {
+    listen()
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      heard.push('request')
+      return new Response(JSON.stringify({ plaintext: 'markers' }), { status: 200 })
+    }))
+    await nip44UnlessRefused.decrypt('c')
+    expect(heard).toEqual(['id waits', 'request', 'id answered'])
+  })
+
+  it('ends its wait when Estiva ID refuses it or does not answer, too', async () => {
+    listen()
+    answer(429)
+    await expect(nip44UnlessRefused.decrypt('c')).rejects.toThrow('429')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await expect(nip44UnlessRefused.decrypt('c')).rejects.toThrow('Failed to fetch')
+    expect(heard).toEqual(['id waits', 'id answered', 'id waits', 'id answered'])
+  })
+})

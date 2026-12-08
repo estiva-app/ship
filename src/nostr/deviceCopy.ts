@@ -227,7 +227,7 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   }
   const snapshot = createEventSnapshot({ storage: held, scope, version: DEVICE_COPY_VERSION })
   current = { scope, snapshot }
-  keptBeforeOpen = false
+  keptBeforeOpen = undefined
   // For the speed kit: when the stored copy has been read into the page (SPD-5).
   performance.mark('ship-copy-open')
   void snapshot.ready.then(() => {
@@ -236,12 +236,25 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   })
 }
 
-/** Whether the copy held anything when this page load read it: a reopen, which catches up rather than reads again. */
-let keptBeforeOpen = false
+/**
+ * Whether the copy held anything when this page load read it: a reopen, which catches up rather than reads again.
+ * `undefined` until it has been read, and with no copy open.
+ */
+let keptBeforeOpen: boolean | undefined
 
 /** Whether this page load is a reopen whose copy can catch lists up: read and not empty, and no sign-out under way. */
 export function copyWasKept(): boolean {
-  return keptBeforeOpen && !leaving
+  return keptBeforeOpen === true && !leaving
+}
+
+/**
+ * For the page-open timing's kind of open: whether the copy held anything when this page load read it, and
+ * `undefined` when that is not known — not read yet, no copy open, or a sign-out under way — so an open is never
+ * called one with nothing kept on a guess.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+ */
+export function copyKeptAtOpen(): boolean | undefined {
+  return leaving ? undefined : keptBeforeOpen
 }
 
 /**
@@ -340,7 +353,7 @@ export async function clearDeviceCopy(ms = 1_000): Promise<void> {
   leaving = true
   current?.snapshot.discard()
   current = undefined
-  keptBeforeOpen = false
+  keptBeforeOpen = undefined
   toKeep.length = 0
   toKeepWhole.length = 0
   caughtUpAt.clear({ signOut: true })
@@ -372,7 +385,7 @@ if (typeof window !== 'undefined') window.addEventListener('storage', followWipe
 export function resetDeviceCopyForTest(next?: SnapshotStorage): void {
   current?.snapshot.close()
   current = undefined
-  keptBeforeOpen = false
+  keptBeforeOpen = undefined
   toKeep.length = 0
   toKeepWhole.length = 0
   early = undefined

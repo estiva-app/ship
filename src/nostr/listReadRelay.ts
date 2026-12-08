@@ -16,6 +16,7 @@
  * refuses one mixing list reads with plain filters.
  */
 import { MAX_FILTERS_PER_QUERY, RELAY_PAGE_CEILING, Relay, type QueryAllOptions, type SignedEvent } from '@estiva-app/protocol'
+import { waitingOn } from '@estiva-app/platform'
 
 /**
  * Whether one answer holds all of this filter: a list read of one author's files by `#d`, its `limit` covering
@@ -103,14 +104,27 @@ export class ListReadRelay extends Relay {
   catchUp?: (filters: Record<string, unknown>[], plain: (filters: Record<string, unknown>[]) => Promise<SignedEvent[]>) => Promise<SignedEvent[] | null>
 
   override async queryWithMatches(filters: Record<string, unknown>[]): ReturnType<Relay['queryWithMatches']> {
-    const answer = await super.queryWithMatches(filters)
+    const answer = await this.asked(filters)
     this.onAnswer?.(filters, answer.events)
     return answer
   }
 
+  /**
+   * One `POST /query`, its time counted as waiting for the relay in the page-open timing.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+   */
+  private async asked(filters: Record<string, unknown>[]): ReturnType<Relay['queryWithMatches']> {
+    const waited = waitingOn('relay')
+    try {
+      return await super.queryWithMatches(filters)
+    } finally {
+      waited()
+    }
+  }
+
   /** One `POST /query`, neither merged nor kept: what a catch-up asks for what is new and fetches by id. */
   private async plainly(filters: Record<string, unknown>[]): Promise<SignedEvent[]> {
-    return (await super.queryWithMatches(filters)).events
+    return (await this.asked(filters)).events
   }
 
   /**
