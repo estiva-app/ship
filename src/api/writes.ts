@@ -130,7 +130,7 @@ export async function joinTopic(topic: ReadTopic): Promise<JoinResult> {
   try {
     const me = signer.pubkey
     const joined = await store.setMembership({ folder: topic.folder, file: topic.address, person: me, member: true })
-    if (!joined.ok) return { ok: false, reason: 'The relay did not take it. Try again.' }
+    if (!joined.ok) return { ok: false, reason: 'The server did not take it. Try again.' }
     followed = true
     const events = await relay.query([mutedFilter(me)] as never)
     const newest = [...events].sort((a, b) => b.created_at - a.created_at)[0]

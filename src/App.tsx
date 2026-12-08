@@ -169,6 +169,7 @@ function Shell() {
       )
       if (!ok || !id) return false
       // Created and not listed: opened anyway, so the one Folder that exists is the one on screen rather than a retry's second.
+      if (unlisted) console.warn('[ship] team not listed', unlisted)
       say(unlisted ? `Created ${name}, but it could not be listed, so it is in no sidebar: ${refusalReason(unlisted)}.` : `Created ${name}`, unlisted ? 'error' : 'ok', 'not-added')
       go({ name: 'folder', id })
       return true

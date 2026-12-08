@@ -133,7 +133,7 @@ export async function deleteAnswer(write: () => Promise<WriteResult>, say: Say, 
  */
 export async function actInField(what: string, write: () => Promise<WriteResult>, refresh?: () => Promise<void>): Promise<true | string> {
   const sentence = (reason: string) => {
-    const text = reason.trim() || 'The relay gave no reason'
+    const text = reason.trim() || 'Try again.'
     return /[.!?]$/.test(text) ? text : `${text}.`
   }
   let words = ''

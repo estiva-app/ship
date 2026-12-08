@@ -381,7 +381,7 @@ describe('the summary on an issue’s and a project’s page (SUM-4)', () => {
 
   it('says a reason even when the relay gave none, or the write threw, and keeps your text', async () => {
     await refuse(refusedBy(async () => ({ ok: false, reason: '' })))
-    await waitFor(() => expect(screen.queryByText('Summary not saved. The relay gave no reason. Your text is still here.')).not.toBeNull())
+    await waitFor(() => expect(screen.queryByText('Summary not saved. Try again. Your text is still here.')).not.toBeNull())
     cleanup()
     await refuse(refusedBy(async () => {
       throw new Error('network down')
