@@ -110,6 +110,13 @@ describe('Accept and Accept all (SCO-8)', () => {
     expect(lines.map((l) => now(l))).toEqual([expect.objectContaining({ status: 'todo', suggestion: 'accepted' }), expect.objectContaining({ status: 'todo', suggestion: 'accepted' })])
   })
 
+  it('Accept all on To-dos suggested into a milestone makes each an issue in that milestone, each suggestion accepted (ISSU-6)', async () => {
+    const lines = [parked('m1', { to: 'issue', project: HERE, milestone: 'm-ship' }), parked('m2', { to: 'issue', project: HERE, milestone: 'm-ship' })]
+    expect(await acceptSuggestions(lines, run())).toEqual({ accepted: 2, made: [] })
+    expect(converts().map((e) => e.tags.find((t) => t[0] === 'set' && t[1] === 'milestone')?.[2])).toEqual(['m-ship', 'm-ship'])
+    expect(lines.map((l) => now(l))).toEqual([expect.objectContaining({ milestone: 'm-ship', suggestion: 'accepted' }), expect.objectContaining({ milestone: 'm-ship', suggestion: 'accepted' })])
+  })
+
   it('Accept on Later keeps it Open, and on Not doing marks it Rejected, each naming its suggestion as accepted', async () => {
     const keep = parked('k', { to: 'keep' })
     const down = parked('n', { to: 'turn-down' })

@@ -846,8 +846,10 @@ export function ProjectPage({
     [state.projects],
   )
   const milestoneLabel = useCallback(
-    (address: string, id: string) => milestoneOptions(address).find((m) => m.value === id)?.label,
-    [milestoneOptions],
+    // A project not read yet says nothing of its milestones: "one of its milestones", never "removed since" (ISSU-6).
+    (address: string, id: string) =>
+      state.projects.some((p) => p.addr === address) ? milestoneOptions(address).find((m) => m.value === id)?.label : 'one of its milestones',
+    [milestoneOptions, state.projects],
   )
   // Accept and Accept all (SCO-8): each line where its suggestion says, one signed answer per To-do, in turn; the lines
   // wait until Ship and the Journal have read them back, once, after the last. A line that fails is said, with how many

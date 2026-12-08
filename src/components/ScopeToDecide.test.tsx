@@ -152,6 +152,14 @@ describe('an opened To-do', () => {
     expect(document.body.textContent).toContain('Claude suggests: Make it an issue in this project. Because of a')
   })
 
+  it('says Claude suggested a milestone removed since, with its reason, when that is why none waits (ISSU-6)', () => {
+    const line = LISTS.decide[0]!.lines[0]!
+    const paused = { ...line, suggestion: { ...line.suggestion!, place: { to: 'issue' as const, project: PROJECT, milestone: 'm-gone' }, waiting: false, milestoneRemoved: true } }
+    render(<>{todoStanding(paused, opts).body}</>)
+    expect(document.body.textContent).toContain('Claude suggested a milestone that has been removed since. Because of a')
+    expect(document.body.textContent).not.toContain('No suggestion waits on it.')
+  })
+
   it('says no suggestion waits on it when none waits, and says nothing while the suggestions are still read', () => {
     render(<>{todoStanding(LISTS.decide[2]!.lines[0]!, opts).body}</>)
     expect(screen.getByText('No suggestion waits on it.')).toBeTruthy()

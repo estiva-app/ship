@@ -148,10 +148,6 @@ function FoundCell({ line, foundIn }: { line: ScopeLine; foundIn: ScopeToDecideP
 }
 
 /**
- * An answered line's ⋮ (the story's LineMenu, stories 3 and 4): Make it an issue in this project (SCO-7; another
- * project is picked in the opened line), Done for a kept one, and Put back, for a person who already knows.
- */
-/**
  * Make it an issue in this project, from an answered line's ⋮: one row while the project has no milestones, else a
  * submenu asking which, No milestone last (story 1's LineMenu; ISSU-6).
  */
@@ -172,6 +168,10 @@ function MakeIssueItem({ line, issue }: { line: ScopeLine; issue: NonNullable<To
 
 const NO_MILESTONE = 'No milestone'
 
+/**
+ * An answered line's ⋮ (the story's LineMenu, stories 3 and 4): Make it an issue in this project (SCO-7; another
+ * project is picked in the opened line), Done for a kept one, and Put back, for a person who already knows.
+ */
 function LineMenu({ line, answers }: { line: ScopeLine; answers: TodoAnswers }) {
   const title = line.todo.title || 'Untitled To-do'
   return (
@@ -254,10 +254,10 @@ function Section({ children }: { children: ReactNode }) {
   return <ListSection title="Scope to decide">{children}</ListSection>
 }
 
-/** A project's To-dos under its issues: Scope to decide grouped by Claude's suggestion, then Later and Not doing folded. */
 /** A group whose lines are offered for accept: one a suggestion still waits on. */
 const offered = (group: ScopeGroup) => group.key.to !== 'none' && group.key.to !== 'removed'
 
+/** A project's To-dos under its issues: Scope to decide grouped by Claude's suggestion, then Later and Not doing folded. */
 export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle, milestoneLabel, answers }: ScopeToDecideProps) {
   if (read.state === 'idle') return null
   if (read.state === 'loading')
@@ -370,7 +370,12 @@ export function todoStanding(
         {nameOf(suggestion.by)} suggests: <span className="text-text-primary">{placeSentence(suggestion.place, project, projectTitle, milestoneLabel)}</span>
         {suggestion.reason ? ` ${suggestion.reason}` : ''}
       </span>
-    ) : pending ? undefined : (
+    ) : pending ? undefined : suggestion?.milestoneRemoved ? (
+      // Paused, not over (ISSU-6, story 9): it says why there is no Accept, and comes back if the milestone is put back.
+      <span className="text-caption text-text-secondary">
+        {nameOf(suggestion.by)} suggested a milestone that has been removed since.{suggestion.reason ? ` ${suggestion.reason}` : ''}
+      </span>
+    ) : (
       // A declined or lapsed suggestion is not shown again (SCO-8's Decision), so this says none waits, not that none was made.
       <span className="text-caption text-text-secondary">No suggestion waits on it.</span>
     )
@@ -424,7 +429,7 @@ function TodoButtons({ line, answers }: { line: ScopeLine; answers: TodoAnswers 
     </Button>
   )
   // Make it an issue first, on its own line: the picker starts where Claude would put it, else in this project (story 2).
-  const make = answers.issue && line.place !== 'done' ? <MakeIssue key={`issue-${line.todo.address}`} line={line} issue={answers.issue} busy={busy} /> : undefined
+  const make = answers.issue && line.place !== 'done' ? <MakeIssue key={`issue-${line.todo.address}-${line.suggestion?.waiting ? line.suggestion.id : ''}`} line={line} issue={answers.issue} busy={busy} /> : undefined
   switch (line.place) {
     case 'decide': {
       // Accept first, then the other answers (story 2); Later or Not doing hides when it is the very move suggested.
@@ -475,7 +480,7 @@ function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<
     setProject(value)
     setMilestone(startOn(value))
   }
-  const make = () => (project === SUGGESTED_PROJECT ? issue.makeInNew(line, followUp) : issue.make(line, project, milestones.length && milestone !== NONE ? milestone : ''))
+  const make = () => (project === SUGGESTED_PROJECT ? issue.makeInNew(line, followUp) : issue.make(line, project, milestones.some((m) => m.value === milestone) ? milestone : ''))
   return (
     <span className="flex w-full min-w-0 items-center gap-2">
       <span className="flex shrink-0">
