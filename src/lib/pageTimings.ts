@@ -8,7 +8,7 @@
  */
 import { browserPage, createPageTimer, type OpenSteps } from '@estiva-app/platform'
 import { currentToken, onLeavingForSignIn } from '@/auth/estivaId'
-import { ID_CONFIG, RELEASE } from '@/config'
+import { ID_CONFIG, RELAY_URL, RELEASE } from '@/config'
 import { onOpen } from '@/router'
 import { SCREENS, screenOf } from './errorReports'
 
@@ -23,12 +23,36 @@ export const pageTimer = createPageTimer({
   // When index.html showed the screen as it was last seen.
   picture: () => window.__shipPicture?.shownAt,
   // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-when-the-copy-was-read-and-the-relay-asked-and-answered.md
-  steps: () => ({ ...relaySteps, copy: performance.getEntriesByName('ship-copy-loaded')[0]?.startTime }),
+  steps: () => ({ ...firstRelayAsk(), copy: performance.getEntriesByName('ship-copy-loaded')[0]?.startTime }),
 })
 
 /** This page load's first ask of the relay and the relay's first answer to it, on the page's own clock. */
 const relaySteps: OpenSteps = {}
 const ASK = /^\["(REQ|COUNT|NEG-OPEN)"/
+
+/**
+ * The load's first ask of the relay, on its socket or as a `POST /query` (the browser's own timing of that request:
+ * when it went, when its answer had arrived), whichever came first, with the answer to that same ask.
+ */
+function firstRelayAsk(): OpenSteps {
+  let host: string | undefined
+  try {
+    host = new URL(RELAY_URL).host
+  } catch {
+    return { ...relaySteps }
+  }
+  const query = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).find((entry) => {
+    try {
+      const url = new URL(entry.name)
+      return url.host === host && url.pathname === '/query'
+    } catch {
+      return false
+    }
+  })
+  if (query && (relaySteps.ask === undefined || query.startTime < relaySteps.ask))
+    return { ask: query.startTime, answer: query.responseEnd > 0 ? query.responseEnd : undefined }
+  return { ...relaySteps }
+}
 const ANSWER = /^\["(EVENT|EOSE|CLOSED|COUNT|NEG-MSG|NEG-ERR)"/
 
 /**

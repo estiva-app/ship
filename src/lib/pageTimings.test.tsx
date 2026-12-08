@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/config', () => ({
   ID_CONFIG: { base: 'https://id.estiva.app', clientId: 'estiva-ship' },
   RELEASE: 'abc123',
+  RELAY_URL: 'wss://estiva.estiva.app',
 }))
 const leaving = new Set<() => void>()
 vi.mock('@/auth/estivaId', () => ({
