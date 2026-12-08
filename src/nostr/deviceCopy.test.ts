@@ -9,6 +9,7 @@ import {
   OWNER_KEY,
   SIGNED_OUT,
   clearDeviceCopy,
+  copyKeptAtOpen,
   followWipeElsewhere,
   keepRelayAnswer,
   keepWholeList,
@@ -347,5 +348,66 @@ describe('Ship’s relay keeps every answer', () => {
     const read = readFromCopy([list])
     await wait(0)
     expect(await read).toBeNull()
+  })
+})
+
+/*
+ * What the page-open timing is told: whether the copy held anything, which Sentry shows as a browser with nothing
+ * kept or a new tab or reload, and how long each request to the relay kept the page waiting.
+ */
+describe('the page-open timing', () => {
+  const HOOK = Symbol.for('estiva.open-tally')
+  const heard: string[] = []
+  afterEach(() => {
+    delete (globalThis as Record<symbol, unknown>)[HOOK]
+    heard.length = 0
+  })
+
+  it('is told nothing was kept on a first open, and something was on the reopen after it', async () => {
+    const storage = memorySnapshotStorage()
+    resetDeviceCopyForTest(storage)
+    openDeviceCopy(RELAY, ME)
+    await wait(0)
+    expect(copyKeptAtOpen()).toBe(false)
+    keepRelayAnswer([filter], [issue])
+    await saved()
+
+    resetDeviceCopyForTest(storage) // a reload
+    openDeviceCopy(RELAY, ME)
+    await wait(0)
+    expect(copyKeptAtOpen()).toBe(true)
+  })
+
+  it('is told nothing at all before the copy has been read, or once a sign-out began, rather than a guess', async () => {
+    const storage = memorySnapshotStorage()
+    resetDeviceCopyForTest(storage)
+    openDeviceCopy(RELAY, ME)
+    keepRelayAnswer([filter], [issue])
+    await saved()
+    resetDeviceCopyForTest(storage)
+    expect(copyKeptAtOpen()).toBeUndefined()
+    openDeviceCopy(RELAY, ME)
+    expect(copyKeptAtOpen()).toBeUndefined()
+    await wait(0)
+    expect(copyKeptAtOpen()).toBe(true)
+    void clearDeviceCopy()
+    expect(copyKeptAtOpen()).toBeUndefined()
+  })
+
+  it('hears a POST /query as one wait on the relay, held from before the request until its answer', async () => {
+    ;(globalThis as Record<symbol, unknown>)[HOOK] = {
+      waiting: (kind: string) => {
+        heard.push(`${kind} waits`)
+        return () => heard.push(`${kind} answered`)
+      },
+    }
+    const relay = new ListReadRelay(RELAY, secretKeySigner('11'.repeat(32), 'local'), {
+      fetch: async () => {
+        heard.push('request')
+        return { status: 200, text: async () => JSON.stringify([issue]) }
+      },
+    })
+    expect(await relay.query([filter])).toEqual([issue])
+    expect(heard).toEqual(['relay waits', 'request', 'relay answered'])
   })
 })

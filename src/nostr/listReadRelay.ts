@@ -15,7 +15,8 @@
  * The rest of a `queryAll` is paged as before, in its own request: the relay
  * refuses one mixing list reads with plain filters.
  */
-import { MAX_FILTERS_PER_QUERY, RELAY_PAGE_CEILING, Relay, type QueryAllOptions, type SignedEvent } from '@estiva-app/protocol'
+import { MAX_FILTERS_PER_QUERY, RELAY_PAGE_CEILING, Relay, type FetchLike, type QueryAllOptions, type RelayOptions, type SignedEvent } from '@estiva-app/protocol'
+import { waitingOn } from '@estiva-app/platform'
 
 /**
  * Whether one answer holds all of this filter: a list read of one author's files by `#d`, its `limit` covering
@@ -101,6 +102,22 @@ export class ListReadRelay extends Relay {
    * (one union, in relay order) is not.
    */
   catchUp?: (filters: Record<string, unknown>[], plain: (filters: Record<string, unknown>[]) => Promise<SignedEvent[]>) => Promise<SignedEvent[] | null>
+
+  /**
+   * Every request to the relay over HTTP (a read, a merged batch, a page, a write, its NIP-11 document) is a wait on
+   * the relay in the page-open timing, one per request sent, a busy answer's retry included.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+   */
+  constructor(url: string, signer: ConstructorParameters<typeof Relay>[1], options: RelayOptions = {}) {
+    const send: FetchLike = options.fetch ?? ((to, init) => fetch(to, init))
+    super(url, signer, {
+      ...options,
+      fetch: (to, init) => {
+        const waited = waitingOn('relay')
+        return send(to, init).finally(waited)
+      },
+    })
+  }
 
   override async queryWithMatches(filters: Record<string, unknown>[]): ReturnType<Relay['queryWithMatches']> {
     const answer = await super.queryWithMatches(filters)

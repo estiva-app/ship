@@ -15,6 +15,7 @@ import { ID_CONFIG } from '../config'
 import { currentToken } from '../auth/estivaId'
 import type { Nip44 } from '@estiva-app/conversation'
 import { heardFromId } from '../lib/heardFailures'
+import { waitingOn } from '@estiva-app/platform'
 
 async function call(op: 'encrypt' | 'decrypt', body: object): Promise<unknown> {
   try {
@@ -27,7 +28,20 @@ async function call(op: 'encrypt' | 'decrypt', body: object): Promise<unknown> {
   }
 }
 
+/**
+ * One request to Estiva ID, its time counted as waiting for Estiva ID in the page-open timing.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+ */
 async function ask(op: 'encrypt' | 'decrypt', body: object): Promise<unknown> {
+  const waited = waitingOn('id')
+  try {
+    return await askOnce(op, body)
+  } finally {
+    waited()
+  }
+}
+
+async function askOnce(op: 'encrypt' | 'decrypt', body: object): Promise<unknown> {
   const token = currentToken()
   if (!ID_CONFIG || !token) throw new Error(`/nip44/${op}: no Estiva ID session`)
   const response = await fetch(`${ID_CONFIG.base.replace(/\/+$/, '')}/nip44/${op}`, {
