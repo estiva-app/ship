@@ -10,30 +10,64 @@ import { readMuted } from './useFeedJudges'
 import { nip44 } from './nip44'
 import { copyFirst, useCopyFirst } from './copyFirst'
 import { relay, signer, times } from './store'
-import { isRateLimited } from '@/lib/relayBudget'
+import { isRateLimited, isRelayBusy } from '@/lib/relayBudget'
 import { readPastLimit } from './waitedRead'
 
+/** How long a busy server is waited out, read again with backoff, before the line says it could not load: Leaf's minute. */
+const BUSY_WAIT_MS = 60_000
+
 /**
- * The relay saying the person's requests for the minute are spent is read
- * again once the wait it names is over, showing loading meanwhile: it is a
- * wait, not a failure. Opening Ship a few times in a minute said "Didn't load"
- * under Topics, and never read again (SHI-61). A busy relay is not this: it
- * was already retried quietly by protocol, and then shows its error, as the
- * record says. Any other failure is left to the next open or Try again.
+ * A wait, not a failure: read again with the platform's backoff, showing
+ * loading meanwhile. The relay saying the person's requests for the minute are
+ * spent is waited out every time: opening Ship a few times in a minute said
+ * "Didn't load" under Topics, and never read again (SHI-61). A busy server is
+ * waited out for {@link BUSY_WAIT_MS} past protocol's own quiet retries, then
+ * it shows the line it has, as the record says: opened in a busy moment, the
+ * sidebar said "Couldn't load your initiatives. Reload to try again." and then
+ * drew them by itself (SHIPA-3). Any other failure, the server not reached
+ * among them, is left to the next open or Try again.
+ *
+ * One per read, as each counts its own wait: it starts at the first busy
+ * answer and ends when the read lands, gives up, or fails another way.
  *
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-busy-relay-says-it-is-busy.md
  */
-const waitOut = (error: unknown): boolean => isRateLimited(error instanceof Error ? error.message : String(error))
+function waitingOut(now: () => number = () => Date.now()) {
+  let busySince: number | undefined
+  return {
+    retryable: (error: unknown): boolean => {
+      if (isRateLimited(error instanceof Error ? error.message : String(error))) return true
+      if (!isRelayBusy(error)) {
+        busySince = undefined
+        return false
+      }
+      const at = now()
+      busySince ??= at
+      if (at - busySince < BUSY_WAIT_MS) return true
+      busySince = undefined
+      return false
+    },
+    /** The read wrapped so that its landing ends the wait. */
+    landing: <T, A extends unknown[]>(load: (...args: A) => Promise<T>) => async (...args: A): Promise<T> => {
+      const value = await load(...args)
+      busySince = undefined
+      return value
+    },
+  }
+}
 
 /**
  * Every topic the reader can read, held per tab (SHIPS-2) — interop's
  * `readTopics`, held as the Folder listing is (`useFolders`), so Add to topic
  * opened again draws at once while it reads again, and opens filled once the
  * Topics page has read them (SHIPS-3). Retried on its own only after a wait
- * ({@link waitOut}): otherwise the next open reads, or Try again, and a failed
+ * ({@link waitingOut}): otherwise the next open reads, or Try again, and a failed
  * read never replaces a good one.
  */
-const held = createRetryingRead<TopicsRead>({ retryable: waitOut })
+const everyWait = waitingOut()
+const held = createRetryingRead<TopicsRead>({ retryable: everyWait.retryable })
+/** Every topic, as `held` asks for it: its landing ends a busy wait. */
+const readEvery = everyWait.landing(() => readAllTopics())
 
 /** The order this tab's reads landed in, by the answer each gave (ALO-17): the sidebar draws its five from the latest. */
 const landings = new WeakMap<object, number>()
@@ -55,7 +89,7 @@ held.subscribe(() => {
 
 /** Every topic, read now or joining a read on the way; rejects while there is none to give. */
 async function topicsFresh(): Promise<TopicsRead> {
-  await held.reload(readAllTopics)
+  await held.reload(readEvery)
   const { value, error } = held.snapshot()
   if (value) return value
   throw error ?? new Error('Initiatives could not be read.')
@@ -83,7 +117,7 @@ export type TopicsState = TopicsRead | 'failed' | undefined
  * nothing is held or on the way (155 relay reads were two of each, SHIPS-3).
  */
 export function prefetchTopics(): Promise<void> {
-  return held.reload(readAllTopics)
+  return held.reload(readEvery)
 }
 
 /**
@@ -105,7 +139,7 @@ export function useTopics(on = true): TopicsState {
   useEffect(() => {
     if (!on) return
     let live = true
-    void held.ensure(readAllTopics).finally(() => live && setSettled(true))
+    void held.ensure(readEvery).finally(() => live && setSettled(true))
     return () => {
       live = false
     }
@@ -123,13 +157,14 @@ export function useTopics(on = true): TopicsState {
  * first such page opens, and again when you come back to the tab
  * {@link REREAD_AFTER_MS} after the last read, never live, as the five have
  * always moved (Miky, 6 Nov). Retried on its own only after a wait
- * ({@link waitOut}); otherwise Try again reads.
+ * ({@link waitingOut}); otherwise Try again reads.
  */
-const yourRead = createRetryingRead<YourTopicsRead>({ retryable: waitOut })
+const yoursWait = waitingOut()
+const yourRead = createRetryingRead<YourTopicsRead>({ retryable: yoursWait.retryable })
 yourRead.subscribe(() => stampLanding(yourRead.snapshot().value))
 /** When the lean read was last asked for, so a quick look away and back reads nothing. */
 let yoursReadAt = 0
-const readYours = async () => {
+const readYours = yoursWait.landing(async () => {
   yoursReadAt = Date.now()
   const asked = mutes.ticket()
   const read = await readSidebarTopics((ciphertext) => nip44.decrypt(ciphertext))
@@ -137,7 +172,7 @@ const readYours = async () => {
   knowSpacesAmong(read.topics)
   if (read.muted) mutes.give(read.muted, asked)
   return read
-}
+})
 
 /** Every topic, and only yours, as the copy on the device last saw them: drawn until the relay's read lands (SPD-5). */
 const topicsFromCopy = copyFirst(() => readAllTopics('copy'))
@@ -146,6 +181,17 @@ const yoursFromCopy = copyFirst(async () => {
   knowSpacesAmong(read.topics)
   return read
 })
+
+/**
+ * Whether the read the sidebar draws from (every topic on Topics, only yours
+ * elsewhere) gave up on a busy server: it says so in the decided words rather
+ * than Reload (round 2's Decision, 7 Dec: "When an app gives up it says … The
+ * server is busy").
+ */
+export function topicsGaveUpBusy(onTopics: boolean): boolean {
+  const { error } = (onTopics ? held : yourRead).snapshot()
+  return error !== undefined && isRelayBusy(error)
+}
 
 /** The lean read of your topics, while `on`: `undefined` while the first one is out, `failed` when it did not land. Off, what the tab holds, read nothing. */
 export function useYourTopics(on: boolean): { read: YourTopicsRead | 'failed' | undefined; retry: () => void } {
@@ -182,7 +228,7 @@ export function useYourTopics(on: boolean): { read: YourTopicsRead | 'failed' | 
  * (SHIPS-4): opened from Topics it draws from that read, with no request.
  */
 export function ensureTopics(): Promise<unknown> {
-  return held.ensure(readAllTopics)
+  return held.ensure(readEvery)
 }
 
 /**
@@ -247,7 +293,7 @@ export async function rereadTopics(): Promise<boolean> {
   // The held read says an error only while it has no answer to keep, so the failure is caught on its way.
   let landed = true
   await held.reload(() =>
-    readAllTopics().catch((error: unknown) => {
+    readEvery().catch((error: unknown) => {
       landed = false
       throw error
     }),
@@ -257,7 +303,7 @@ export async function rereadTopics(): Promise<boolean> {
 
 /** Try again after a failed read: read every topic now. */
 export function reloadTopics(): Promise<void> {
-  return held.reload(readAllTopics)
+  return held.reload(readEvery)
 }
 
 /**
