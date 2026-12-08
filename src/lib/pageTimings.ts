@@ -42,7 +42,8 @@ function timeFirstRelayAsk(): () => void {
   const restore = () => {
     if (proto.send === timedSend) proto.send = send
   }
-  function timedSend(this: WebSocket, data: Parameters<WebSocket['send']>[0]): void {
+  function timedSend(this: WebSocket, ...args: Parameters<WebSocket['send']>): void {
+    const [data] = args
     if (typeof data === 'string' && ASK.test(data)) {
       restore()
       relaySteps.ask = performance.now()
@@ -53,7 +54,7 @@ function timeFirstRelayAsk(): () => void {
         socket.removeEventListener('message', answered)
       })
     }
-    return send.call(this, data)
+    return send.apply(this, args)
   }
   proto.send = timedSend
   return restore
