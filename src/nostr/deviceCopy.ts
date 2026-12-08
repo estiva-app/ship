@@ -183,11 +183,6 @@ function storedFrom(raw: RawStored): Awaited<ReturnType<SnapshotStorage['load']>
 }
 
 /**
- * Keep a copy for this person on this relay, from now on. Another person's
- * copy on this device — they signed out somewhere other than Ship's menu, or
- * their sign-in ran out — is removed before this one is read.
- */
-/**
  * How many events the copy keeps; past it the least recently seen go, and the relay is asked for their questions
  * again (platform 0.24). One Ship open reads about 8,000 events on Miky's workspace (a fresh copy after one Topics
  * open held 8,018, 9.1 MB, 8 Dec). The platform's 20,000 is sized for Peek's Desk: kept that high, Miky's copy had grown
@@ -196,6 +191,11 @@ function storedFrom(raw: RawStored): Awaited<ReturnType<SnapshotStorage['load']>
  */
 export const COPY_MAX_EVENTS = 10_000
 
+/**
+ * Keep a copy for this person on this relay, from now on. Another person's
+ * copy on this device — they signed out somewhere other than Ship's menu, or
+ * their sign-in ran out — is removed before this one is read.
+ */
 export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   if (leaving) return
   const scope = snapshotScope(relayUrl, pubkey)
