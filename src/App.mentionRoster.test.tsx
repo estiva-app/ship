@@ -12,25 +12,32 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceState } from '@/api'
 import { stubLayout } from '@/test/inlineText'
 
-const { AUTHOR, NEWCOMER } = vi.hoisted(() => {
-  const AUTHOR = 'f'.repeat(64)
+const { AUTHOR, NEWCOMER, AGENT } = vi.hoisted(() => {
+  // Fiona's key (secret 01…01) and her agent's (02…02): the agent's profile
+  // carries the NIP-OA tag she signed over its key, as Estiva ID signs it.
+  const AUTHOR = '1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f'
+  const AGENT = '4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766'
+  const NIP_OA_SIG = 'f36c858b02d25fcc0ccf5bb6256421588e3200ed105fa43de45f2d16f989ffbafc89b2f1cb252e524a43e1b687b24ba145e6bf5d4dec9ea001764e454fdcb458'
   const NEWCOMER = 'a'.repeat(64)
+  // A person's own agent has no entry on the roster (SPEC §2.1).
   const roster = { id: '1'.repeat(64), kind: 13534, pubkey: 'd'.repeat(64), created_at: 1, sig: '2'.repeat(128), content: '', tags: [['member', AUTHOR], ['member', NEWCOMER]] }
+  const agentProfile = { id: '3'.repeat(64), kind: 0, pubkey: AGENT, created_at: 1, sig: '4'.repeat(128), content: JSON.stringify({ display_name: 'Fiona’s Claude', bot: true }), tags: [['auth', AUTHOR, '', NIP_OA_SIG]] }
   globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(url)).pathname
     if (init?.method === 'POST' && path.endsWith('/query')) {
       const filters = JSON.parse(String(init.body)) as { kinds?: number[] }[]
       const asksRoster = filters.some((filter) => filter.kinds?.includes(13534))
-      return new Response(JSON.stringify(asksRoster ? [roster] : []), { status: 200 })
+      const asksProfiles = filters.some((filter) => filter.kinds?.includes(0))
+      return new Response(JSON.stringify([...(asksRoster ? [roster] : []), ...(asksProfiles ? [agentProfile] : [])]), { status: 200 })
     }
     return new Response('{}', { status: 404 })
   }) as typeof fetch
-  return { AUTHOR, NEWCOMER }
+  return { AUTHOR, NEWCOMER, AGENT }
 })
 
 const FOLDER = '11111111-1111-4111-8111-111111111111'
 const D_PROJECT = '00000000-0000-4000-8000-000000000001'
-const NAMES: Record<string, string> = { [AUTHOR]: 'Fiona', [NEWCOMER]: 'Nadia' }
+const NAMES: Record<string, string> = { [AUTHOR]: 'Fiona', [NEWCOMER]: 'Nadia', [AGENT]: 'Fiona’s Claude' }
 
 vi.mock('@/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api')>()),
@@ -89,5 +96,7 @@ describe('whom @ offers in a Ship message box', () => {
     await waitFor(() => expect(box.editor.isInitialized).toBe(true))
     act(() => box.editor.commands.insertContent('@'))
     expect(await screen.findByRole('option', { name: /Nadia/ }, { timeout: 5000 })).toBeInTheDocument()
+    // Her agent is off the roster, and still offered beside her (CLAU-4).
+    expect(screen.getByRole('option', { name: /Fiona’s Claude/ })).toBeInTheDocument()
   })
 })
