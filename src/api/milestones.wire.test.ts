@@ -126,14 +126,27 @@ describe("a project's milestones, from its Milestones section", () => {
     expect((await milestones()).map((m) => m.name)).toEqual(['Three', 'Two', 'One'])
   })
 
-  it('removes one by its listing alone: no issue is rewritten, and the plan no longer lists it', async () => {
+  it('removes one by its listing and its place, in one change: no issue is rewritten, and the plan no longer lists it', async () => {
     for (const name of ['One', 'Two']) await milestoneWrites.add(project, name, '')
     const [one] = await milestones()
     sent.length = 0
     expect(await milestoneWrites.remove(project, one!.id)).toEqual({ ok: true })
     expect(sent).toHaveLength(1)
-    expect(sets(sent[0]!)).toEqual({ [`milestones:${one!.id}`]: 'false' })
+    const written = sets(sent[0]!)
+    expect(written[`milestones:${one!.id}`]).toBe('false')
+    expect(Object.keys(written).sort()).toEqual([`milestone-order:${one!.id}`, `milestones:${one!.id}`])
     expect((await milestones()).map((m) => `${m.number}. ${m.name}`)).toEqual(['1. Two'])
+  })
+
+  it('Undo puts a removed one back where it was, in one change (ISSU-9)', async () => {
+    for (const name of ['One', 'Two', 'Three']) await milestoneWrites.add(project, name, '')
+    const [, two] = await milestones()
+    await milestoneWrites.remove(project, two!.id)
+    sent.length = 0
+    expect(await milestoneWrites.restore(project, two!.id)).toEqual({ ok: true })
+    expect(sent).toHaveLength(1)
+    expect(sets(sent[0]!)[`milestones:${two!.id}`]).toBe('true')
+    expect((await milestones()).map((m) => `${m.number}. ${m.name}`)).toEqual(['1. One', '2. Two', '3. Three'])
   })
 
   it('says why a removal of one someone else already removed is refused, and sends nothing', async () => {
