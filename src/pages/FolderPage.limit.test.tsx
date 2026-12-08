@@ -8,6 +8,7 @@
  */
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RelayBusyError } from '@estiva-app/protocol'
 import { noteRateLimited, resetRelayBudget } from '@/lib/relayBudget'
 import { FolderPage } from './FolderPage'
 
@@ -46,6 +47,11 @@ const QUOTA = 'rate-limited: quota exceeded; retry in 12s'
 async function refusedOnQuota(): Promise<never> {
   noteRateLimited(QUOTA)
   throw new Error(`query failed: ${QUOTA}`)
+}
+
+/** The server stayed busy through protocol's own quiet retries: the read rejects with protocol's busy error. */
+async function busy(): Promise<never> {
+  throw new RelayBusyError(503)
 }
 
 async function pass(ms: number): Promise<void> {
@@ -161,6 +167,39 @@ describe('FolderPage — past the per-minute limit a team page waits (SHI-71)', 
     await pass(16_100)
     expect(screen.getByRole('heading', { name: 'Onboarding' })).toBeInTheDocument()
     expect(readFolder).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps loading while the server says busy, then draws the team with its members, and never says it could not be read (SHIPP-3)', async () => {
+    readFolder.mockImplementationOnce(busy).mockImplementationOnce(busy).mockResolvedValue(team())
+    readTeamMembers.mockImplementationOnce(busy).mockResolvedValue(MEMBERS)
+    render(<FolderPage id="f1" say={say} />)
+
+    await pass(4_000)
+    expect(loading()).not.toBeNull()
+    expect(failed()).toBeNull()
+    expect(readFolder).toHaveBeenCalledTimes(1)
+
+    await pass(10_100)
+    expect(screen.getByRole('heading', { name: 'Onboarding' })).toBeInTheDocument()
+    expect(screen.getByLabelText('2 members')).toBeInTheDocument()
+    expect(failed()).toBeNull()
+    expect(readFolder).toHaveBeenCalledTimes(3)
+  })
+
+  it('says the server is busy, not that the team could not be read, once it stayed busy for a minute (SHIPP-3)', async () => {
+    readFolder.mockImplementation(busy)
+    render(<FolderPage id="f1" say={say} />)
+
+    await pass(55_000)
+    expect(loading()).not.toBeNull()
+    expect(screen.queryByText('Server busy. Try again in a moment.')).toBeNull()
+
+    await pass(10_000)
+    expect(screen.getByText('Server busy. Try again in a moment.')).toBeInTheDocument()
+    expect(failed()).toBeNull()
+    const asked = readFolder.mock.calls.length
+    await pass(60_000)
+    expect(readFolder).toHaveBeenCalledTimes(asked)
   })
 
   it('asks nothing more for a team the person has left, and draws the one they opened', async () => {

@@ -1,0 +1,94 @@
+/**
+ * A hand-off link opened while the server is busy (SHIPP-3).
+ *
+ * Found in code on 7 Dec: any failed read made the link's page say "This link could not be read. Try again in a
+ * moment." with nothing to press, and it never read again. Now a busy server is waited out for a minute past
+ * protocol's own retries, showing loading, and only then does the page say the server is busy; any other failure
+ * still says the link could not be read, at once.
+ */
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RelayBusyError } from '@estiva-app/protocol'
+
+const query = vi.fn()
+const resolveForeign = vi.fn()
+vi.mock('./store', () => ({ relay: { query: (filters: unknown) => query(filters) } }))
+vi.mock('./foreign', () => ({ resolveForeign: (reference: string, options?: unknown) => resolveForeign(reference, options) }))
+
+const { useHandoff, forgetDeclaredManifestsForTests } = await import('./handoff')
+
+const D = '2a48e88d-d999-4ebf-a1de-1668880a8cdc'
+const PK = 'f'.repeat(64)
+const LEAF = {
+  kind: 31990,
+  content: JSON.stringify({ name: 'Leaf' }),
+  tags: [
+    ['web', 'https://leaf.estiva.app/o/<bech32>', 'naddr'],
+    ['urls', 'https://leaf.estiva.app/document/<slug>-<d>', '30842'],
+  ],
+}
+const DOC = { kind: 30842, pubkey: PK, id: 'e1', created_at: 1 }
+
+/** The relay answering: the manifests for a 31990 read, the document for anything else. */
+async function answers(filters: { kinds?: number[] }[]) {
+  return filters[0]!.kinds?.includes(31990) ? [LEAF] : [DOC]
+}
+async function busy(): Promise<never> {
+  throw new RelayBusyError(503)
+}
+
+async function pass(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms)
+  })
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  query.mockReset()
+  resolveForeign.mockReset()
+  resolveForeign.mockResolvedValue({ ref: 'r', appName: 'Leaf', openUrl: 'https://leaf.estiva.app/document/plan' })
+  forgetDeclaredManifestsForTests()
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('useHandoff — a busy server is waited out (SHIPP-3)', () => {
+  it('stays loading while the server says busy, then finds the file, and never says it failed', async () => {
+    query.mockImplementationOnce(busy).mockImplementationOnce(busy).mockImplementation(answers)
+    const { result } = renderHook(() => useHandoff('document', `plan-${D}`))
+
+    await pass(4_000)
+    expect(result.current).toBeUndefined()
+
+    await pass(6_100)
+    expect(result.current).toEqual(expect.objectContaining({ state: 'found', object: expect.objectContaining({ appName: 'Leaf' }) }))
+  })
+
+  it('says busy, not failed, once the server stayed busy for a minute, and then asks no more', async () => {
+    query.mockImplementation(busy)
+    const { result } = renderHook(() => useHandoff('document', `plan-${D}`))
+
+    await pass(55_000)
+    expect(result.current).toBeUndefined()
+
+    await pass(10_000)
+    expect(result.current).toBe('busy')
+    const asked = query.mock.calls.length
+    await pass(60_000)
+    expect(query).toHaveBeenCalledTimes(asked)
+  })
+
+  it('still says failed at once when the relay refuses for another reason', async () => {
+    query.mockImplementation(async () => {
+      throw new Error('query failed: restricted: not a channel member')
+    })
+    const { result } = renderHook(() => useHandoff('document', `plan-${D}`))
+
+    await pass(0)
+    expect(result.current).toBe('failed')
+    await pass(60_000)
+    expect(query).toHaveBeenCalledTimes(1)
+  })
+})

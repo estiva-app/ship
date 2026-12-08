@@ -11,10 +11,7 @@ import { nip44 } from './nip44'
 import { copyFirst, useCopyFirst } from './copyFirst'
 import { relay, signer, times } from './store'
 import { isRateLimited, isRelayBusy } from '@/lib/relayBudget'
-import { readPastLimit } from './waitedRead'
-
-/** How long a busy server is waited out, read again with backoff, before the line says it could not load: Leaf's minute. */
-const BUSY_WAIT_MS = 60_000
+import { BUSY_WAIT_MS, readPastLimit } from './waitedRead'
 
 /**
  * A wait, not a failure: read again with the platform's backoff, showing

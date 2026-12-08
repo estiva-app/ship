@@ -3,8 +3,10 @@ import type { SignedEvent } from '@estiva-app/protocol'
 import { KIND_BARE_FILE } from '@estiva-app/interop'
 import { appNameOf, lookupFor, manifestOfLink, safeLink, samePathOn } from '@/lib/handoff'
 import { isOwnKind } from '@/lib/ownKinds'
+import { isRelayBusy } from '@/lib/relayBudget'
 import { resolveForeign, type ForeignObject } from './foreign'
 import { relay } from './store'
+import { readPastLimit } from './waitedRead'
 
 /**
  * Another app's file, opened on Ship's host — the relay half of PRO-22.
@@ -91,15 +93,21 @@ export async function resolveHandoff(word: string, ref: string, query?: string):
   return { state: 'found', object, ...(app ? { app } : {}), ...(openUrl ? { openUrl } : {}) }
 }
 
-/** `resolveHandoff` for a page: `undefined` while it runs, `failed` if it threw. */
-export function useHandoff(word: string, ref: string, query?: string): Handoff | 'failed' | undefined {
-  const [answer, setAnswer] = useState<{ key: string; value: Handoff | 'failed' } | undefined>(undefined)
+/**
+ * `resolveHandoff` for a page: `undefined` while it runs, `busy` when the
+ * server stayed busy through the wait, `failed` if it threw for any other
+ * reason. Past the per-minute limit or while the server is busy it keeps
+ * running and reads again (`readPastLimit`): opened in a busy moment, a link
+ * said "This link could not be read." and never tried again (SHIPP-3).
+ */
+export function useHandoff(word: string, ref: string, query?: string): Handoff | 'failed' | 'busy' | undefined {
+  const [answer, setAnswer] = useState<{ key: string; value: Handoff | 'failed' | 'busy' } | undefined>(undefined)
   const key = `${word}/${ref}?${query ?? ''}`
   useEffect(() => {
     let cancelled = false
-    resolveHandoff(word, ref, query).then(
+    readPastLimit(() => resolveHandoff(word, ref, query), () => !cancelled).then(
       (value) => !cancelled && setAnswer({ key, value }),
-      () => !cancelled && setAnswer({ key, value: 'failed' }),
+      (error: unknown) => !cancelled && setAnswer({ key, value: isRelayBusy(error) ? 'busy' : 'failed' }),
     )
     return () => {
       cancelled = true
