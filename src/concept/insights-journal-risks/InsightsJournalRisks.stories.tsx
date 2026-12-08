@@ -74,6 +74,10 @@ export const ProjectJournal: Story = { render: () => <Shell><ProjectPage start="
 export const ProjectJournalEntryOpen: Story = { render: () => <Shell><ProjectPage start="journal" open="j1" /></Shell> }
 /** Each kind opened beside its list, drawn as its list draws it (Miky, 16 Nov: the details felt out of touch). */
 export const ProjectToolInsightOpen: Story = { render: () => <Shell><ProjectPage start="insights" open="i9" /></Shell> }
+/** 8 Dec: an insight PostHog wrote, which Katerina found wrong; Miky added it, so he keeps it and hears. Thumbs on the byline. */
+export const ProjectInsightFoundWrong: Story = { render: () => <Shell><ProjectPage start="insights" open="i8" /></Shell> }
+/** 8 Dec: Petra added it and left the team, so it fell to Miky, whose AI session used it last. Kept by, in Details. */
+export const ProjectInsightKeeperLeft: Story = { render: () => <Shell><ProjectPage start="insights" open="i12" /></Shell> }
 export const ProjectJournalUpdateOpen: Story = { render: () => <Shell><ProjectPage start="journal" open="j0" /></Shell> }
 export const ProjectQuestionOpen: Story = { render: () => <Shell><ProjectPage start="risks" open="r3" /></Shell> }
 export const ProjectBlockerOpen: Story = { render: () => <Shell><ProjectPage start="risks" open="r6" /></Shell> }

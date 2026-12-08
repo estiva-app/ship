@@ -22,6 +22,7 @@ import { ENDED, ItemTag } from './ItemParts'
 import { SeverityMark, needs, waited } from './ItemKinds'
 import { ItemPanel } from './ItemPanel'
 import { noSourceLeft } from './Memory'
+import { keeperOf } from './Feedback'
 import { SESSIONS } from './Agents'
 import { ELSEWHERE, INITIATIVES, projectOf } from './lens'
 import { ITEMS, PROJECT, decide, type Item } from './fixtures'
@@ -106,6 +107,15 @@ function needsYou(all: Item[]): Row[] {
         item: i,
         why: `Disagrees with “${all.find((o) => o.id === i.disagrees?.with)?.title}” · ${i.disagrees.by.replace(/^The /, 'the ')} ${i.disagrees.ago}`,
         action: 'Settle',
+        project,
+      })
+    // 8 Dec: someone found it wrong, to whoever keeps it.
+    else if (i.thumbs?.down?.length && keeperOf(i)?.key === ME)
+      rows.push({
+        kind: 'item',
+        item: i,
+        why: `${i.thumbs.down[0].by.name} says it’s wrong · ${i.thumbs.down[0].ago} ago · you keep it`,
+        action: 'Open',
         project,
       })
     else if (noSourceLeft(i))

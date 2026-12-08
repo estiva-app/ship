@@ -14,6 +14,8 @@ export const MIKY: Person = { key: 'miky', name: 'Miky' }
 export const KATERINA: Person = { key: 'katerina', name: 'Katerina' }
 export const CLAUDE: Person = { key: 'claude', name: 'Claude', bot: true }
 export const PEOPLE = [MIKY, KATERINA, CLAUDE]
+/** Imagined (8 Dec): someone who added an item and has since left the team, for the keeper's fallback. */
+export const PETRA: Person = { key: 'petra', name: 'Petra' }
 /** Imagined tools on the protocol that send insights (Miky, 16 Nov). */
 export const POSTHOG: Person = { key: 'posthog', name: 'PostHog', bot: true }
 export const INTERCOM: Person = { key: 'intercom', name: 'Intercom', bot: true }
@@ -85,6 +87,13 @@ export interface Item {
   /** A Journal entry's decider. */
   decidedBy?: Person
   acceptedBy?: Person
+  /**
+   * Who keeps it true, when that is not who added it (Miky, 8 Dec, accepted on the Journal: "whoever accepted a
+   * highlight keeps it true; when they are gone or silent, it goes to whoever used it last"): handed on, or fallen to.
+   */
+  keptBy?: { person: Person; why: string }
+  /** Thumbs on what an AI wrote, once it is in (Miky, 8 Dec): who found it right, who found it wrong and why. */
+  thumbs?: { up?: Person[]; down?: { by: Person; what?: string; ago: string }[] }
   /** Why the AI marked it (Miky, 19 Nov: people see why things happen): the words that read as its type. */
   why?: string
   /** A loop's change to it, told to whoever added it, who can review and undo it (Miky, 19 Nov). */
@@ -234,8 +243,20 @@ export const ITEMS: Item[] = [
     title: 'Claude reads a Peek topic in under 2 seconds',
     summary: 'An agent reading a Peek topic waited 79 seconds on 26 Oct; now 1.7.',
     markedBy: POSTHOG,
+    // Imagined, for the thumbs (8 Dec): Katerina finds it wrong, and Miky, who added it, is the one who hears.
+    thumbs: { down: [{ by: KATERINA, what: 'Only on a warm read. The first read after a deploy still takes about 12 seconds.', ago: '2h' }] },
     visual: { kind: 'bars', range: '26 Oct – 16 Nov', points: [79, 1.7], labels: ['26 Oct', '16 Nov'], unit: ' s', marker: { at: 1, label: 'Speed work' } },
     source: { app: 'PostHog', what: 'chart', place: 'Speed dashboard', author: POSTHOG, quote: 'Time for an agent to read a Peek topic: 79 s on 26 Oct, 1.7 s on 16 Nov.' },
+  },
+  // Imagined, for the keeper's fallback (8 Dec): Petra added it and has left, so it fell to whoever used it last.
+  {
+    id: 'i12', type: 'insight', word: 'Insight', category: 'Customer', status: 'accepted', at: '2 Oct', day: '2026-10-02', team: TEAM, about: onProject, acceptedBy: PETRA,
+    title: 'Customers read the weekly digest, not the live alerts',
+    summary: 'Of the people who turned on both, most opened the Friday digest and muted the live alerts within a week.',
+    markedBy: POSTHOG,
+    keptBy: { person: MIKY, why: 'Petra left the team, and your AI session used it last' },
+    history: [{ by: 'Ship', what: 'handed it to Miky', why: 'Petra left the team; Miky’s AI session used it last', ago: '3d' }],
+    source: { app: 'PostHog', what: 'chart', place: 'Notifications dashboard', author: POSTHOG, quote: 'Digest opened by 71% of people with both on; live alerts muted by 64% within 7 days.', when: '2 Oct' },
   },
   {
     id: 'i9', type: 'insight', word: 'Insight', category: 'Technical', status: 'proposed', at: '16 Nov', day: '2026-11-16', team: TEAM, about: onProject, isNew: true,

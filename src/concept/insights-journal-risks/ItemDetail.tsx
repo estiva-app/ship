@@ -19,6 +19,7 @@ import { AcceptReject, JournalExtras, acceptedStatus } from './ItemParts'
 import { Brief, DecideDialog, InsightVisual, QuestionOptions, needs, waited } from './ItemKinds'
 import { Disagrees, FADE_DAYS, History, NeedsYou, Readers, Replaced, Uses, bylineOf, comesUp, fadesIn, settledHistory, type Settled } from './Memory'
 import { HighlightNotice, PanelSection, Quiet } from './PanelParts'
+import { FoundWrong, KeptBy, Thumbs } from './Feedback'
 import { CATEGORIES, SEVERITIES, PEOPLE, type Item } from './fixtures'
 
 /** An Insight sent by another tool on the protocol: its chart or quote is the source, live. */
@@ -95,6 +96,8 @@ export function ItemFields({ item, title, words, me = 'miky', settled, onSettle 
             <Quiet>{bylineOf(item)}</Quiet>
           </span>
         </div>
+        {/* 8 Dec: right or wrong, on what an AI wrote, once it is in. */}
+        <Thumbs item={{ ...item, status }} me={me} />
         {words}
         <div className="flex flex-wrap items-center gap-2">
           <LinkPickers
@@ -114,6 +117,7 @@ export function ItemFields({ item, title, words, me = 'miky', settled, onSettle 
         </div>
       )}
       {status !== 'proposed' && !item.changed && <NeedsYou item={item} />}
+      <FoundWrong item={{ ...item, status }} me={me} />
       {/* PROPOSED (29 Nov): it and another can't both be true. The panel holds how it was settled; on its own page, here. */}
       <Disagrees item={item} settled={onSettle ? settled : ownSettled} onSettle={onSettle ?? setOwnSettled} />
     </div>
@@ -132,6 +136,7 @@ function Details({ item }: { item: Item }) {
           <Property label="Readers" className="items-start">
             <Readers item={item} />
           </Property>
+          <KeptBy item={item} />
           {when && (
             <Property label="Comes up" className="items-start">
               <span className="min-w-0 text-caption text-text-primary">{when}</span>
