@@ -3,6 +3,7 @@ import { refusalReason, type TeamMember } from '@estiva-app/conversation'
 import { archiveFolder, me, renameFolder, type DirectoryView, type WorkspaceState } from '@/api'
 import { folderArchiveImpact, loadQuery, readFolder, readTeamMembers, type FolderContents, type FolderSummary } from '@/api/foreign'
 import { readPastLimit } from '@/api/waitedRead'
+import { isRelayBusy } from '@/lib/relayBudget'
 import { reloadTopics, useMuted, useTopicActivity, useTopicMembers, useTopics } from '@/api/topics'
 import { ArchiveDialog, ArchivedNotice, MembersDialog, type AvatarGroupMember } from '@estiva-app/ui'
 import { ARCHIVE_WORDS, archivedNoticeOf, type Archives } from '@/lib/archive'
@@ -17,6 +18,7 @@ import { href } from '@/router'
 import { reloadFolders } from '@/api/useFolders'
 import { NewFolderDialog } from '@/components/NewFolderDialog'
 import { SkeletonList } from '@/components/ui/Skeleton'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { TeamView, type TeamFileRow, type TeamInitiativeRow } from '@/views/TeamView'
 import { act, type Say } from '@/pages/act'
 import { useTabTitle } from '@/lib/tabTitle'
@@ -68,7 +70,8 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
   const personOf = directory?.personOf
   const profileOf = directory?.profileOf
   const [contents, setContents] = useState<FolderContents | null>(null)
-  const [failed, setFailed] = useState(false)
+  // Why its read did not land: `busy` when the server stayed busy through the wait, `failed` for anything else.
+  const [failed, setFailed] = useState<false | 'failed' | 'busy'>(false)
   useReportFailure(failed ? 'not-loaded' : undefined)
   const [archiving, setArchiving] = useState<{ hides: string[]; staysVisible: string[] } | null>(null)
   const [renaming, setRenaming] = useState(false)
@@ -89,11 +92,11 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
     setFailed(false)
     void (async () => {
       try {
-        // Past the per-minute limit it stays loading and reads when the wait is over (SHI-71).
+        // Past the per-minute limit, or while the server is busy, it stays loading and reads when the wait is over (SHI-71, SHIPP-3).
         const next = await readPastLimit(() => readFolder(id), () => live)
         if (live) setContents(next)
-      } catch {
-        if (live) setFailed(true)
+      } catch (error) {
+        if (live) setFailed(isRelayBusy(error) ? 'busy' : 'failed')
       }
     })()
     return () => {
@@ -266,9 +269,8 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
 
   if (failed) {
     return (
-      <div className="p-6 text-body-2 text-text-muted" data-folder-error={id}>
-        This team could not be read.
-      </div>
+      // The kit's empty state, as the hand-off and the sidebar say the same words (SHIPP-3 product review).
+      <EmptyState scope="page" message={failed === 'busy' ? 'Server busy. Try again in a moment.' : 'This team could not be read.'} />
     )
   }
 

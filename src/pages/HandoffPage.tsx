@@ -24,12 +24,12 @@ import { useReportFailure } from '@/lib/failureReports'
  */
 export function HandoffPage({ word, fileRef, query }: { word: string; fileRef: string; query?: string }) {
   const handoff = useHandoff(word, fileRef, query)
-  useReportFailure(handoff === 'failed' ? 'not-loaded' : undefined)
+  useReportFailure(handoff === 'failed' || handoff === 'busy' ? 'not-loaded' : undefined)
 
   // A word nobody declares that turned out to be Ship's own file (§7.7 rule
   // 4): drawn at its right word, without a history entry to bounce off.
   useEffect(() => {
-    if (handoff && handoff !== 'failed' && handoff.state === 'own') {
+    if (handoff && handoff !== 'failed' && handoff !== 'busy' && handoff.state === 'own') {
       replace(
         handoff.kind === KIND.PROJECT
           ? { name: 'project', d: handoff.d, view: 'table' }
@@ -40,6 +40,9 @@ export function HandoffPage({ word, fileRef, query }: { word: string; fileRef: s
     }
   }, [handoff])
 
+  if (handoff === 'busy') {
+    return <EmptyState icon={<IconLink size={16} stroke={1.5} />} message="Server busy. Try again in a moment." />
+  }
   if (handoff === undefined || (handoff !== 'failed' && handoff.state === 'own')) {
     return (
       <div className="flex flex-1 flex-col gap-3 p-6" data-loading="handoff">

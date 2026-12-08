@@ -72,7 +72,7 @@ export interface TopicPageView {
 export interface TopicViewProps {
   topic: TopicPageView | 'loading' | 'failed' | 'unavailable'
   /** `loading` while they are read, `failed` when that read did not land. */
-  documents: TopicDocument[] | 'loading' | 'failed'
+  documents: TopicDocument[] | 'loading' | 'failed' | 'busy'
   /** Every other app's file it lists, read with the documents (A10): under Files, after them. */
   files?: TopicDocument[]
   onRetry: () => void
@@ -132,10 +132,10 @@ const documentRow = (document: TopicDocument): WorkItem => ({
 const fileRow = (file: TopicDocument): WorkItem => ({ ...documentRow(file), ...(file.type ? { description: file.type } : {}) })
 
 export function TopicView({ topic, documents, files = [], onRetry, onRetryDocuments, topicsHref, members, comments, conversation, onCopyLink, peekUrl }: TopicViewProps) {
-  useReportFailure(topic === 'failed' || documents === 'failed' ? 'not-loaded' : undefined)
+  useReportFailure(topic === 'failed' || documents === 'failed' || documents === 'busy' ? 'not-loaded' : undefined)
   if (topic === 'unavailable') return <NoAccessNotice what="initiative" />
   const loaded = typeof topic === 'object' ? topic : undefined
-  const listed = documents === 'loading' || documents === 'failed' ? undefined : documents
+  const listed = documents === 'loading' || documents === 'failed' || documents === 'busy' ? undefined : documents
   const live = loaded ? loaded.projects.length + loaded.issues.length : 0
   return (
     // `data-surface` is the smoke test's waypoint — see IssuesView. A page that scrolls inside itself, as an issue's.
@@ -197,11 +197,16 @@ export function TopicView({ topic, documents, files = [], onRetry, onRetryDocume
                         one kind of them. */}
                     {documents === 'loading' ? (
                       <SkeletonList rows={3} />
-                    ) : documents === 'failed' ? (
+                    ) : documents === 'failed' || documents === 'busy' ? (
                       // The section-level line (the row-level one draws no button), in a box 8px in, where the headings start: the
-                      // gate puts the room on the box, not on the part. Leaf's words (review of 23 November, B2).
+                      // gate puts the room on the box, not on the part. Leaf's words (review of 23 November, B2); the decided busy
+                      // words once the server stayed busy past the wait (SHIPP-3).
                       <div className="px-2">
-                        <EmptyState scope="section" message="What it lists didn’t load." action={{ label: 'Try again', onClick: onRetryDocuments }} />
+                        <EmptyState
+                          scope="section"
+                          message={documents === 'busy' ? 'Server busy. Try again in a moment.' : 'What it lists didn’t load.'}
+                          action={{ label: 'Try again', onClick: onRetryDocuments }}
+                        />
                       </div>
                     ) : (
                       documents.length > 0 && (

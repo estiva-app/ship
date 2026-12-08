@@ -8,6 +8,7 @@
  */
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RelayBusyError } from '@estiva-app/protocol'
 import { noteRateLimited, resetRelayBudget } from '@/lib/relayBudget'
 
 vi.mock('./store', () => ({ relay: { query: async () => [], queryAll: async () => [] }, signer: { pubkey: 'c'.repeat(64) }, times: {} }))
@@ -61,6 +62,17 @@ describe('an initiative page past the per-minute limit waits (SHI-70)', () => {
     await pass(8_100)
     expect(result.current.documents).toEqual([DOC])
     expect(readTopicDocuments).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps its documents loading while the server says busy, and says busy, not failed, once it stayed busy for a minute (SHIPP-3)', async () => {
+    readTopicDocuments.mockRejectedValue(new RelayBusyError(503))
+    const { result } = renderHook(() => useTopicDocuments('30023:a:doc'))
+
+    await pass(55_000)
+    expect(result.current.documents).toBeUndefined()
+
+    await pass(10_000)
+    expect(result.current.documents).toBe('busy')
   })
 
   it('says its documents did not load at once when the relay refuses for anything but the limit', async () => {

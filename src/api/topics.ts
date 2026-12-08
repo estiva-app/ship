@@ -11,10 +11,7 @@ import { nip44 } from './nip44'
 import { copyFirst, useCopyFirst } from './copyFirst'
 import { relay, signer, times } from './store'
 import { isRateLimited, isRelayBusy } from '@/lib/relayBudget'
-import { readPastLimit } from './waitedRead'
-
-/** How long a busy server is waited out, read again with backoff, before the line says it could not load: Leaf's minute. */
-const BUSY_WAIT_MS = 60_000
+import { BUSY_WAIT_MS, readPastLimit } from './waitedRead'
 
 /**
  * A wait, not a failure: read again with the platform's backoff, showing
@@ -236,16 +233,18 @@ export function ensureTopics(): Promise<unknown> {
  * all of them (SHIPS-4). `undefined` while it reads, `failed` when it did not
  * land. `key` is their addresses, space-separated. Refused for the relay's
  * per-minute limit, it keeps reading and asks again when the wait is over
- * (SHI-70), as the team page does; anything else is `failed` at once.
+ * (SHI-70), as the team page does. A busy server is waited out the same way,
+ * and is `busy` once it stayed busy past the wait (SHIPP-3); anything else is
+ * `failed` at once.
  */
-export function useTopicDocuments(key: string): { documents: ForeignObject[] | 'failed' | undefined; retry: () => void } {
-  const [answer, setAnswer] = useState<{ key: string; value: ForeignObject[] | 'failed' }>()
+export function useTopicDocuments(key: string): { documents: ForeignObject[] | 'failed' | 'busy' | undefined; retry: () => void } {
+  const [answer, setAnswer] = useState<{ key: string; value: ForeignObject[] | 'failed' | 'busy' }>()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let live = true
     readPastLimit(() => readTopicDocuments(key ? key.split(' ') : []), () => live).then(
       (value) => live && setAnswer({ key, value }),
-      () => live && setAnswer({ key, value: 'failed' }),
+      (error: unknown) => live && setAnswer({ key, value: isRelayBusy(error) ? 'busy' : 'failed' }),
     )
     return () => {
       live = false
