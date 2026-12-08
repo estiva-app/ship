@@ -660,7 +660,28 @@ describe("Ship's sidebar: where your five are read from (ALO-17)", () => {
     }
   })
 
-  it('on Issues, a server busy for over a minute ends the wait and says “Couldn’t load your initiatives”, asking no more (SHIPA-3)', async () => {
+  it('the Topics page opened while the server is busy stays loading, never “Could not load”, and lists the initiatives when it answers (SHIPA-3)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      busy = true
+      held.push(shipManifest(), topic('t-1', 'Topic 1'), joined('t-1'))
+      render(page())
+      await waitFor(() => expect(everyTopicReads()).toBe(1))
+      await settle()
+      expect(screen.queryByText(/Could not load|Couldn’t load/)).toBeNull()
+
+      busy = false
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      await waitFor(() => expect(titles()).toEqual(['Topic 1']))
+      expect(screen.queryByText(/Could not load|Couldn’t load/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('on Issues, a server busy for over a minute ends the wait and says the server is busy, not Reload, asking no more (SHIPA-3)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       busy = true
@@ -672,7 +693,8 @@ describe("Ship's sidebar: where your five are read from (ALO-17)", () => {
           await vi.advanceTimersByTimeAsync(40_000)
         })
       }
-      await waitFor(() => expect(screen.getByText('Couldn’t load your initiatives. Reload to try again.')).toBeTruthy())
+      await waitFor(() => expect(screen.getByText('Server busy. Try again in a moment.')).toBeTruthy())
+      expect(screen.queryByText('Couldn’t load your initiatives. Reload to try again.')).toBeNull()
       const asked = rootReads()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(120_000)

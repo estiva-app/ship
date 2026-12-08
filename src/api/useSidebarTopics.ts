@@ -2,11 +2,12 @@ import { useMemo } from 'react'
 import type { Archives } from '@/lib/archive'
 import { sidebarTopicsOf, topicOfD, yourTopicsOf, type SidebarTopic, type TopicPageWork } from '@/lib/topics'
 import type { Route } from '@/router'
-import { landedAt, useMuted, useTopicActivity, useTopics, useTopicsOnReturn, useYourTopics } from './topics'
+import { landedAt, topicsGaveUpBusy, useMuted, useTopicActivity, useTopics, useTopicsOnReturn, useYourTopics } from './topics'
 
 /** The sidebar's topics, and where the route is among them. */
 export interface SidebarTopics {
-  topics: SidebarTopic[] | 'loading' | 'failed'
+  /** `busy`: the read gave up on a busy server; `failed`: it did not land for any other reason. */
+  topics: SidebarTopic[] | 'loading' | 'failed' | 'busy'
   /** The open topic's address, when the route is a topic's page. */
   openTopic?: string
 }
@@ -57,7 +58,7 @@ export function useSidebarTopics(work: TopicPageWork | undefined, archives: Arch
     const failed = onTopics ? read === 'failed' || order.failed : lean.read === 'failed'
     const source = latest ?? other
     return {
-      topics: source ? sidebarTopicsOf(source.topics, source.order, drawn, archives ?? NO_ARCHIVES) : failed ? ('failed' as const) : ('loading' as const),
+      topics: source ? sidebarTopicsOf(source.topics, source.order, drawn, archives ?? NO_ARCHIVES) : failed ? (topicsGaveUpBusy(onTopics) ? ('busy' as const) : ('failed' as const)) : ('loading' as const),
       // Only your topics can be open in the sidebar: the only ones it draws.
       yours: source?.topics,
     }

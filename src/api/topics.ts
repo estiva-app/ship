@@ -15,8 +15,6 @@ import { readPastLimit } from './waitedRead'
 
 /** How long a busy server is waited out, read again with backoff, before the line says it could not load: Leaf's minute. */
 const BUSY_WAIT_MS = 60_000
-/** A busy answer further than this after the last one starts a new wait: retries inside one are at most 40 s apart. */
-const BUSY_RUN_GAP_MS = 70_000
 
 /**
  * A wait, not a failure: read again with the platform's backoff, showing
@@ -29,22 +27,32 @@ const BUSY_RUN_GAP_MS = 70_000
  * drew them by itself (SHIPA-3). Any other failure, the server not reached
  * among them, is left to the next open or Try again.
  *
- * One per read, as each counts its own wait.
+ * One per read, as each counts its own wait: it starts at the first busy
+ * answer and ends when the read lands, gives up, or fails another way.
  *
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-busy-relay-says-it-is-busy.md
  */
-function waitingOut(now: () => number = () => Date.now()): (error: unknown) => boolean {
+function waitingOut(now: () => number = () => Date.now()) {
   let busySince: number | undefined
-  let busyLast = 0
-  return (error) => {
-    if (isRateLimited(error instanceof Error ? error.message : String(error))) return true
-    if (!isRelayBusy(error)) return false
-    const at = now()
-    if (busySince === undefined || at - busyLast > BUSY_RUN_GAP_MS) busySince = at
-    busyLast = at
-    if (at - busySince < BUSY_WAIT_MS) return true
-    busySince = undefined
-    return false
+  return {
+    retryable: (error: unknown): boolean => {
+      if (isRateLimited(error instanceof Error ? error.message : String(error))) return true
+      if (!isRelayBusy(error)) {
+        busySince = undefined
+        return false
+      }
+      const at = now()
+      busySince ??= at
+      if (at - busySince < BUSY_WAIT_MS) return true
+      busySince = undefined
+      return false
+    },
+    /** The read wrapped so that its landing ends the wait. */
+    landing: <T, A extends unknown[]>(load: (...args: A) => Promise<T>) => async (...args: A): Promise<T> => {
+      const value = await load(...args)
+      busySince = undefined
+      return value
+    },
   }
 }
 
@@ -56,7 +64,10 @@ function waitingOut(now: () => number = () => Date.now()): (error: unknown) => b
  * ({@link waitingOut}): otherwise the next open reads, or Try again, and a failed
  * read never replaces a good one.
  */
-const held = createRetryingRead<TopicsRead>({ retryable: waitingOut() })
+const everyWait = waitingOut()
+const held = createRetryingRead<TopicsRead>({ retryable: everyWait.retryable })
+/** Every topic, as `held` asks for it: its landing ends a busy wait. */
+const readEvery = everyWait.landing(() => readAllTopics())
 
 /** The order this tab's reads landed in, by the answer each gave (ALO-17): the sidebar draws its five from the latest. */
 const landings = new WeakMap<object, number>()
@@ -78,7 +89,7 @@ held.subscribe(() => {
 
 /** Every topic, read now or joining a read on the way; rejects while there is none to give. */
 async function topicsFresh(): Promise<TopicsRead> {
-  await held.reload(readAllTopics)
+  await held.reload(readEvery)
   const { value, error } = held.snapshot()
   if (value) return value
   throw error ?? new Error('Initiatives could not be read.')
@@ -106,7 +117,7 @@ export type TopicsState = TopicsRead | 'failed' | undefined
  * nothing is held or on the way (155 relay reads were two of each, SHIPS-3).
  */
 export function prefetchTopics(): Promise<void> {
-  return held.reload(readAllTopics)
+  return held.reload(readEvery)
 }
 
 /**
@@ -128,7 +139,7 @@ export function useTopics(on = true): TopicsState {
   useEffect(() => {
     if (!on) return
     let live = true
-    void held.ensure(readAllTopics).finally(() => live && setSettled(true))
+    void held.ensure(readEvery).finally(() => live && setSettled(true))
     return () => {
       live = false
     }
@@ -148,11 +159,12 @@ export function useTopics(on = true): TopicsState {
  * always moved (Miky, 6 Nov). Retried on its own only after a wait
  * ({@link waitingOut}); otherwise Try again reads.
  */
-const yourRead = createRetryingRead<YourTopicsRead>({ retryable: waitingOut() })
+const yoursWait = waitingOut()
+const yourRead = createRetryingRead<YourTopicsRead>({ retryable: yoursWait.retryable })
 yourRead.subscribe(() => stampLanding(yourRead.snapshot().value))
 /** When the lean read was last asked for, so a quick look away and back reads nothing. */
 let yoursReadAt = 0
-const readYours = async () => {
+const readYours = yoursWait.landing(async () => {
   yoursReadAt = Date.now()
   const asked = mutes.ticket()
   const read = await readSidebarTopics((ciphertext) => nip44.decrypt(ciphertext))
@@ -160,7 +172,7 @@ const readYours = async () => {
   knowSpacesAmong(read.topics)
   if (read.muted) mutes.give(read.muted, asked)
   return read
-}
+})
 
 /** Every topic, and only yours, as the copy on the device last saw them: drawn until the relay's read lands (SPD-5). */
 const topicsFromCopy = copyFirst(() => readAllTopics('copy'))
@@ -169,6 +181,17 @@ const yoursFromCopy = copyFirst(async () => {
   knowSpacesAmong(read.topics)
   return read
 })
+
+/**
+ * Whether the read the sidebar draws from (every topic on Topics, only yours
+ * elsewhere) gave up on a busy server: it says so in the decided words rather
+ * than Reload (round 2's Decision, 7 Dec: "When an app gives up it says … The
+ * server is busy").
+ */
+export function topicsGaveUpBusy(onTopics: boolean): boolean {
+  const { error } = (onTopics ? held : yourRead).snapshot()
+  return error !== undefined && isRelayBusy(error)
+}
 
 /** The lean read of your topics, while `on`: `undefined` while the first one is out, `failed` when it did not land. Off, what the tab holds, read nothing. */
 export function useYourTopics(on: boolean): { read: YourTopicsRead | 'failed' | undefined; retry: () => void } {
@@ -205,7 +228,7 @@ export function useYourTopics(on: boolean): { read: YourTopicsRead | 'failed' | 
  * (SHIPS-4): opened from Topics it draws from that read, with no request.
  */
 export function ensureTopics(): Promise<unknown> {
-  return held.ensure(readAllTopics)
+  return held.ensure(readEvery)
 }
 
 /**
@@ -270,7 +293,7 @@ export async function rereadTopics(): Promise<boolean> {
   // The held read says an error only while it has no answer to keep, so the failure is caught on its way.
   let landed = true
   await held.reload(() =>
-    readAllTopics().catch((error: unknown) => {
+    readEvery().catch((error: unknown) => {
       landed = false
       throw error
     }),
@@ -280,7 +303,7 @@ export async function rereadTopics(): Promise<boolean> {
 
 /** Try again after a failed read: read every topic now. */
 export function reloadTopics(): Promise<void> {
-  return held.reload(readAllTopics)
+  return held.reload(readEvery)
 }
 
 /**
