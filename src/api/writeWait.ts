@@ -8,7 +8,7 @@ import { RATE_LIMITED_WRITE_WAIT_MS, type RelayOptions, type SignedEvent } from 
  * saved". Reads already wait the limit out (SHI-61); now a write does too. The relay refuses before it takes the
  * event, so the same signed event is sent again after the wait it names (protocol's `writeWaitMs`), and the control
  * shows its usual saving state meanwhile, no words of its own. Past a little over a minute it gives up, and the
- * screen says what it said before ("Too busy right now").
+ * screen says what it said before ("Wait a moment, then try again.").
  *
  * **Leaving while a change waits asks first.** A wait is long enough to close the tab in, and a change lost then
  * would be lost with no word: no failure is said or reported from a page that is leaving (the platform reporter's `listen`). So while

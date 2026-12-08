@@ -1,6 +1,6 @@
 import type { Embed, Imeta, NostrTag, PublishResult } from '@estiva-app/protocol'
 import { BLOCK_DOCUMENT_FORMAT, serializeBlockDocument, textAsksOf, toRenderTree } from '@estiva-app/protocol'
-import { MAX_MENTIONED_PEOPLE, boxLinksOf, embedsToEdit, embedsToSend, namedBefore, withoutCard } from '@estiva-app/conversation'
+import { MAX_MENTIONED_PEOPLE, refusalReason, boxLinksOf, embedsToEdit, embedsToSend, namedBefore, withoutCard } from '@estiva-app/conversation'
 import { combineChanges, planAddMilestone, planMilestoneNote, planMoveMilestone, planRemoveMilestone, planRenameMilestone, planRestoreMilestone } from '@estiva-app/interop'
 import { fieldsSetBy, ISSUE_MILESTONE_FIELD, linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
 import type { FileText } from '@estiva-app/conversation'
@@ -403,7 +403,8 @@ export type MoveResult =
  */
 function ownFailure(stopped: { reason?: string; httpStatus?: number; threw?: unknown }): string | undefined {
   if (stopped.threw instanceof SignerTokenExpired) return 'your sign-in has ended. Sign in again.'
-  if (stopped.httpStatus === 429) return 'wait a moment, then try again.'
+  // The relay's limiter failing (`rate-limited: shared admission unavailable`) comes as a 429 too: the words decide.
+  if (stopped.httpStatus === 429) return `${refusalReason({ reason: stopped.reason, httpStatus: 429 })}.`
   if (isRelayBusy(stopped.reason ?? '') || isRelayBusy(stopped.threw)) return 'server busy, try again in a moment.'
   if ('threw' in stopped) return 'the move could not be sent. Try again.'
   return undefined
