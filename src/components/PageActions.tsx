@@ -45,11 +45,18 @@ export interface PageActionsProps {
   readOnlyReason?: string
   /** Why its fields are shut while archived: shuts a project's own Archive under its Folder's archive. */
   lockedReason?: string
+  /**
+   * Someone outside a private team, on its front (PRI-7): moving and archiving are its members', shut with this.
+   * Deleting is too, unless `ownWords`: an issue they filed is theirs to take back.
+   */
+  outsideReason?: string
+  ownWords?: boolean
 }
 
-export function PageActions({ what, comments, overview, archive, onArchive, onDelete, onMove, onCopyLink, readOnlyReason, lockedReason }: PageActionsProps) {
+export function PageActions({ what, comments, overview, archive, onArchive, onDelete, onMove, onCopyLink, readOnlyReason, lockedReason, outsideReason, ownWords = false }: PageActionsProps) {
   // Under its Folder's archive, archiving a project again is an edit; an issue's own stays offered whatever is archived above it.
-  const archiveShut = archive === 'with' && what === 'project' ? (readOnlyReason ?? lockedReason) : readOnlyReason
+  const archiveShut = (archive === 'with' && what === 'project' ? (readOnlyReason ?? lockedReason) : readOnlyReason) ?? outsideReason
+  const deleteShut = readOnlyReason ?? (ownWords ? undefined : outsideReason)
   const commentsWord = what === 'topic' ? (comments?.shown ? 'Hide conversation' : 'Show conversation') : comments?.shown ? 'Hide comments' : 'Show comments'
   const overviewWord = overview?.shown ? 'Hide side panel' : 'Show side panel'
   return (
@@ -88,13 +95,13 @@ export function PageActions({ what, comments, overview, archive, onArchive, onDe
           <>
             {archive === 'none' && (
               <>
-                {onMove && <MenuItem label="Move to team…" onClick={onMove} disabledReason={readOnlyReason} />}
+                {onMove && <MenuItem label="Move to team…" onClick={onMove} disabledReason={readOnlyReason ?? outsideReason} />}
                 <MenuItem label="Copy link" onClick={onCopyLink} />
                 <MenuSeparator />
               </>
             )}
             <MenuItem label={`${archive === 'own' ? 'Unarchive' : 'Archive'} ${what}`} onClick={onArchive} disabledReason={archiveShut} />
-            <MenuItem label={`Delete ${what}`} destructive onClick={onDelete} disabledReason={readOnlyReason} />
+            <MenuItem label={`Delete ${what}`} destructive onClick={onDelete} disabledReason={deleteShut} />
           </>
         )}
       </Menu>

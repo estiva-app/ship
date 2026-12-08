@@ -115,6 +115,8 @@ export interface IssueViewProps {
   readOnlyReason?: string
   /** Why this issue's own title, description and fields are shut while it can still be discussed, archived or deleted — an archived issue (SHI-36). */
   lockedReason?: string
+  /** Why only its fields are shut while its title and text stay editable: an issue someone outside a private team filed on its front (PRI-7). */
+  fieldsReason?: string
   /** The line in the comment box's place when this file takes no comment or reaction — archived (Decided 2026-10-17). */
   commentsClosed?: string
   /** The upload behind attach. Injected so a story needs no relay; the app's by default. */
@@ -132,7 +134,7 @@ export interface IssueViewProps {
 }
 
 /** One issue's page, its comments or its Overview beside it. */
-export function IssueView({ crumbs, team, title, summary, onSummarize, description, descriptionFormat, nameOf, onRename, onCopyBlockLink, onDescribe, onMention, descriptionBy, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, activity, activityTruncated, history, historyFold, textPending, merges, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, entryColumn }: IssueViewProps) {
+export function IssueView({ crumbs, team, title, summary, onSummarize, description, descriptionFormat, nameOf, onRename, onCopyBlockLink, onDescribe, onMention, descriptionBy, related, topics, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, activity, activityTruncated, history, historyFold, textPending, merges, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, fieldsReason, commentsClosed, upload, archivedNotice, members, edited, journal, entryColumn }: IssueViewProps) {
   // `linkTo` on each crumb (S15, 0.10.0): the breadcrumbs were the last links in Ship that reloaded the app (SHI-20).
   const items: Crumb[] = [{ label: 'Issues', ...linkTo(crumbs.issuesHref) }]
   // The box before the project's name says it is a project, as the sidebar's entry does (Katerina, 2026-09-09).
@@ -175,7 +177,7 @@ export function IssueView({ crumbs, team, title, summary, onSummarize, descripti
         {/* Blocks 16px apart (Katerina, 1 November). */}
         <Centred>
           {archivedNotice}
-          <LiveHeader fields={<IssueFields {...fields} readOnlyReason={readOnlyReason} lockedReason={lockedReason} />} title={title} titlePlaceholder="Untitled issue" onRename={onRename} summary={summary} onSummarize={onSummarize} description={description} format={descriptionFormat} onDescribe={onDescribe} merges={merges} textPending={textPending} onMention={onMention} descriptionBy={descriptionBy} nameOf={nameOf} readOnly={!!(readOnlyReason ?? lockedReason)} upload={upload} onCommentOnBlock={readOnlyReason ?? commentsClosed ? undefined : comment.start} onCopyBlockLink={onCopyBlockLink} holdKey={about && `description:${about}`} onDescriptionEditor={setEditor} />
+          <LiveHeader fields={<IssueFields {...fields} readOnlyReason={readOnlyReason ?? fieldsReason} lockedReason={lockedReason} />} title={title} titlePlaceholder="Untitled issue" onRename={onRename} summary={summary} onSummarize={onSummarize} description={description} format={descriptionFormat} onDescribe={onDescribe} merges={merges} textPending={textPending} onMention={onMention} descriptionBy={descriptionBy} nameOf={nameOf} readOnly={!!(readOnlyReason ?? lockedReason)} upload={upload} onCommentOnBlock={readOnlyReason ?? commentsClosed ? undefined : comment.start} onCopyBlockLink={onCopyBlockLink} holdKey={about && `description:${about}`} onDescriptionEditor={setEditor} />
           {/* The Journal entries about this issue (THE-28), drawn only when it has some. */}
           {journal}
         </Centred>

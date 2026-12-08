@@ -84,6 +84,43 @@ describe('NewProjectDialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
 
+  describe('in a private team (PRI-7)', () => {
+    const LEADERSHIP = 'b2c3d4e5-0000-4000-8000-00000000000a'
+    const FRONT = 'b2c3d4e5-0000-4000-8000-00000000000b'
+    const withPrivate = [...teams, { id: LEADERSHIP, name: 'Leadership', hasState: true, private: true, front: FRONT }]
+    const fill = async () => {
+      fireEvent.change(screen.getByPlaceholderText('New project title'), { target: { value: 'Ask Leadership' } })
+      await chooseTeam('Leadership')
+    }
+
+    it('asks who can see it, Leadership only already chosen, which files it inside the team', async () => {
+      const onCreate = vi.fn().mockResolvedValue(true)
+      render(<NewProjectDialog {...KEYS} teams={withPrivate} onClose={vi.fn()} onCreate={onCreate} />)
+      await fill()
+      expect(screen.getByRole('radio', { name: /Leadership only/ })).toBeChecked()
+      expect(screen.getByRole('radio', { name: /Everyone/ })).not.toBeChecked()
+      fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
+      await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ team: { folder: LEADERSHIP, hasState: true } })))
+    })
+
+    it('Everyone files it on the team’s front, which the whole company reads', async () => {
+      const onCreate = vi.fn().mockResolvedValue(true)
+      render(<NewProjectDialog {...KEYS} teams={withPrivate} onClose={vi.fn()} onCreate={onCreate} />)
+      await fill()
+      await userEvent.click(screen.getByRole('radio', { name: /Everyone/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
+      await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ team: { folder: FRONT, hasState: true } })))
+    })
+
+    it('an open team asks nothing, and no field explains itself', async () => {
+      render(<NewProjectDialog {...KEYS} teams={withPrivate} onClose={vi.fn()} onCreate={vi.fn()} />)
+      await chooseTeam('Peek')
+      expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
+      expect(screen.queryByText('Its issues and conversation live in this team.')).not.toBeInTheDocument()
+      expect(screen.queryByText(/One or two sentences/)).not.toBeInTheDocument()
+    })
+  })
+
   it('takes an optional summary under the title and hands it over on one line (SUM-4)', async () => {
     const onCreate = vi.fn().mockResolvedValue(true)
     render(<NewProjectDialog {...KEYS} teams={teams} onClose={vi.fn()} onCreate={onCreate} />)

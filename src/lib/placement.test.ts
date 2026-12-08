@@ -13,6 +13,11 @@ describe('placedIn — the sidebar’s rule, which the project rail names too', 
     expect(placedIn({ addr: '30850:x:new', folder: 'peek' }, [SHIP, PEEK])).toEqual([PEEK])
   })
 
+  it('is the private team whose front holds a project everyone sees, which no team the teams read lists (PRI-7)', () => {
+    const LEADERSHIP = { id: 'leadership', front: 'leadership-front', addresses: ['30850:x:inside'] }
+    expect(placedIn({ addr: '30850:x:ask', folder: 'leadership-front' }, [SHIP, LEADERSHIP])).toEqual([LEADERSHIP])
+  })
+
   it('is none when nothing lists it and its own Folder is no top-level one — a re-linked record channel', () => {
     expect(placedIn({ addr: '30850:x:old', folder: 'record-channel' }, [SHIP, PEEK])).toEqual([])
     expect(placedIn({ addr: '30850:x:old' }, [SHIP, PEEK])).toEqual([])

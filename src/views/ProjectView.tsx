@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react'
 import type { Editor } from '@tiptap/react'
 import { navigateTo } from '@/router'
 import { useOpenFile } from '@/launcher/openFile'
-import { PageHeader, TabRow, TeamChip } from '@estiva-app/ui'
+import { Chip, PageHeader, TabRow, TeamChip } from '@estiva-app/ui'
 import { Breadcrumb } from '@/components/ui/Breadcrumb'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import { href, linkTo, type ProjectTab } from '@/router'
@@ -133,6 +133,11 @@ export interface ProjectViewProps {
   readOnlyReason?: string
   /** Why this project's own title, description, fields and Add issue are shut while it can still be discussed, archived or deleted — an archived project (SHI-36). */
   lockedReason?: string
+  /**
+   * In a private team, who sees it, "Everyone" or "Leadership only" (PRI-7): said in the team chip's place, as PRI-1's
+   * stories draw it; the lock stays on the team.
+   */
+  readers?: string
   /** The line in the comment box's place when this file takes no comment or reaction — archived (Decided 2026-10-17). */
   commentsClosed?: string
   /** The upload behind attach. Injected so a story needs no relay; the app's by default. */
@@ -160,7 +165,7 @@ export const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; un
 ]
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, readers, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -201,7 +206,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
       {/* The kit's PageHeader (ONE-6, steps 4a and 4b) — see IssueView. The box before the name says it is a project — the sidebar's icon for one (Katerina, 2026-09-09). */}
       <PageHeader
         title={<Breadcrumb items={[{ label: 'Projects', ...linkTo(crumbs.projectsHref) }, { label: crumbs.title, icon: <IconBox size={16} stroke={1.5} /> }]} />}
-        after={team && <TeamChip name={team.name} {...linkTo(href({ name: 'folder', id: team.id }))} />}
+        after={readers ? <Chip type="neutral" label={readers} /> : team && <TeamChip name={team.name} {...linkTo(href({ name: 'folder', id: team.id }))} />}
         {...(edited ? { time: edited } : {})}
         members={members}
         actions={<PageActions what="project" comments={{ ...comments, unread: Object.values(stillUnread ?? {}).some((ids) => ids.length > 0) }} overview={overview} {...menu} readOnlyReason={readOnlyReason} lockedReason={lockedReason} />}

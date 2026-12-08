@@ -122,7 +122,7 @@ export function ProjectsPage({ state, directory, teams, archives, tab, folder, s
       />
       {adding && (
         <NewProjectDialog
-          teams={teams?.map((team) => ({ id: team.id, name: team.name ?? 'Untitled team', hasState: team.hasState }))}
+          teams={teams?.map((team) => ({ id: team.id, name: team.name ?? 'Untitled team', hasState: team.hasState, ...(team.private ? { private: true } : {}), ...(team.front ? { front: team.front } : {}) }))}
           team={folder}
           suggestKey={(title) => suggestKey(title, keys.taken)}
           keyProblem={(key) => keyProblem(key, state.projects, counted, keys.byProject)}

@@ -38,9 +38,14 @@ export interface NewIssueDialogProps {
   onCreate: (draft: NewIssueDraft) => Promise<boolean | void> | boolean | void
   /** Where its unsaved fields are held when the sign-in ends while it is open (AUT-4); the page reopens it from there. */
   holdKey?: string
+  /**
+   * One line at its end for someone outside a private team filing on its front (PRI-7, PRI-1's story "Someone outside:
+   * filing an issue"): who sorts it, "Leadership sets its status and owner."
+   */
+  note?: string
 }
 
-export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey }: NewIssueDialogProps) {
+export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey, note }: NewIssueDialogProps) {
   // What was typed here when the sign-in last ended, back after the passkey tap (AUT-4).
   const [held] = useState(() => heldFields<NewIssueDraft>(holdKey))
   const [title, setTitle] = useState(held?.title ?? '')
@@ -97,6 +102,7 @@ export function NewIssueDialog({ projects, project, onClose, onCreate, holdKey }
           <Select value={projectAddr} onChange={setProjectAddr} options={projects} ariaLabel="Project" />
         </Field>
       )}
+      {note && <p className="text-body-2 text-text-secondary">{note}</p>}
     </FormDialog>
   )
 }

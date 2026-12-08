@@ -27,13 +27,15 @@ export function listsFile(folder: Listing, address: string): boolean {
  * before the listing is read again. Empty when it is in none. Usually one; a
  * project two states list is under both.
  */
-export function placedIn<F extends Listing & { id: string }>(
+export function placedIn<F extends Listing & { id: string; front?: string }>(
   project: { addr: string; folder?: string },
   folders: readonly F[],
 ): F[] {
   const listing = folders.filter((folder) => listsFile(folder, project.addr))
   if (listing.length > 0) return listing
-  const own = project.folder ? folders.find((folder) => folder.id === project.folder) : undefined
+  // A project on a private team's front is the team's (PRI-7): interop folds the front into its team and keeps only
+  // the team's own list, so its record's room places it.
+  const own = project.folder ? folders.find((folder) => folder.id === project.folder || (!!folder.front && folder.front === project.folder)) : undefined
   return own ? [own] : []
 }
 

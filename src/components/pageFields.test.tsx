@@ -206,6 +206,30 @@ describe('the page’s ⋯', () => {
     expect(onCopyLink).toHaveBeenCalledTimes(1)
   })
 
+  it('someone outside a private team, on its project: Move, Archive and Delete shut, saying why; Copy link open (PRI-7)', async () => {
+    const user = userEvent.setup()
+    const onArchive = vi.fn()
+    const onDelete = vi.fn()
+    render(menu({ what: 'project', onMove: vi.fn(), onArchive, onDelete, outsideReason: 'Only Leadership changes this project' }))
+    await openMenu(user)
+    for (const name of ['Move to team…', 'Archive project', 'Delete project']) expect(shut(screen.getByRole('menuitem', { name }))).toBe(true)
+    await user.click(screen.getByRole('menuitem', { name: 'Delete project' }))
+    expect(onDelete).not.toHaveBeenCalled()
+    expect(shut(screen.getByRole('menuitem', { name: 'Copy link' }))).toBe(false)
+  })
+
+  it('someone outside, on an issue they filed: Archive shut, Delete theirs to take it back (PRI-7)', async () => {
+    const user = userEvent.setup()
+    const onArchive = vi.fn()
+    const onDelete = vi.fn()
+    render(menu({ what: 'issue', onArchive, onDelete, outsideReason: 'Leadership sets its status and who takes it', ownWords: true }))
+    await openMenu(user)
+    await user.click(screen.getByRole('menuitem', { name: 'Archive issue' }))
+    expect(onArchive).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('menuitem', { name: 'Delete issue' }))
+    expect(onDelete).toHaveBeenCalledTimes(1)
+  })
+
   // From "leaves the issue rail's read-only actions alone when there is no reason".
   it('with no reason, Delete is open to everyone: the relay decides who may (SHI-14, SHI-3)', async () => {
     const user = userEvent.setup()
