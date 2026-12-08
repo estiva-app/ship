@@ -187,6 +187,15 @@ function storedFrom(raw: RawStored): Awaited<ReturnType<SnapshotStorage['load']>
  * copy on this device — they signed out somewhere other than Ship's menu, or
  * their sign-in ran out — is removed before this one is read.
  */
+/**
+ * How many events the copy keeps; past it the least recently seen go, and the relay is asked for their questions
+ * again (platform 0.24). One Ship open reads about 8,000 events on Miky's workspace (a fresh copy after one Topics
+ * open held 8,018, 9.1 MB, 8 Dec). The platform's 20,000 is sized for Peek's Desk: kept that high, Miky's copy had grown
+ * to 15,177 events and 20 MB of comments and older changes, which every open read and folded, about 1.3 s in his
+ * browser, most of a 3.5 s reload.
+ */
+export const COPY_MAX_EVENTS = 10_000
+
 export function openDeviceCopy(relayUrl: string, pubkey: string): void {
   if (leaving) return
   const scope = snapshotScope(relayUrl, pubkey)
@@ -225,7 +234,7 @@ export function openDeviceCopy(relayUrl: string, pubkey: string): void {
     },
     clear: () => base.clear(),
   }
-  const snapshot = createEventSnapshot({ storage: held, scope, version: DEVICE_COPY_VERSION })
+  const snapshot = createEventSnapshot({ storage: held, scope, version: DEVICE_COPY_VERSION, maxEvents: COPY_MAX_EVENTS })
   current = { scope, snapshot }
   keptBeforeOpen = false
   // For the speed kit: when the stored copy has been read into the page (SPD-5).
