@@ -30,6 +30,8 @@ vi.mock('../lib/useRefresh', () => ({
   useRefresh: (fn: () => void, options?: { interval?: boolean }) => {
     refreshMock(options?.interval ?? true)
     handers.poll = fn
+    // What the hook returns: "owe this view a read when the relay's wait ends". The real one is in useWorkspace.poll.test.tsx.
+    return () => undefined
   },
 }))
 
