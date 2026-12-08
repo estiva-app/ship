@@ -219,6 +219,7 @@ export function useWorkspace(opened?: Opened): Workspace {
           setBehind(true)
           return
         }
+        console.warn('[ship] workspace read failed', text)
         setError(text)
         // A wrong clock fails every read first, and only its sentence says what to do (SHI-53).
         // Not awaited: a caller waiting on the read need not wait for the clock too.

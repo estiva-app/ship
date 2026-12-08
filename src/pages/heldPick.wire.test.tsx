@@ -165,7 +165,7 @@ describe('a status picked on an issue drawn from the copy', () => {
     act(() => {
       vi.advanceTimersByTime(HELD_PICK_MS)
     })
-    expect(main.getByText('Not sent: Ship could not reach the relay. Try again.')).toBeInTheDocument()
+    expect(main.getByText('Not sent: Ship could not reach the server. Try again.')).toBeInTheDocument()
     expect(main.getByRole('combobox', { name: 'Status' })).toHaveTextContent('Todo')
     expect(statusChanges()).toHaveLength(0)
   })

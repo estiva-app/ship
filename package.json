@@ -29,7 +29,7 @@
     "seed:peek": "tsx scripts/seed-for-peek.ts"
   },
   "dependencies": {
-    "@estiva-app/conversation": "^0.55.0",
+    "@estiva-app/conversation": "^0.56.0",
     "@estiva-app/identity": "^0.4.0",
     "@estiva-app/interop": "^0.135.0",
     "@estiva-app/launcher": "^0.5.1",

@@ -129,7 +129,7 @@ export const SomeoneSavedANewerVersion: Story = {
   },
 }
 
-export const SummaryRefused: Story ={ args: { refuse: 'Too busy right now — try again in 14s.' } }
+export const SummaryRefused: Story ={ args: { refuse: 'Wait a moment, then try again.' } }
 
 /** Links in the description open in a new tab on a click — a bare address and one with words. A click on plain text still places the caret. */
 export const WithLinks: Story = {

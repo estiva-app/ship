@@ -52,24 +52,24 @@ describe('act', () => {
     "Reaction rejected — rate-limited: quota exceeded; retry in 14s" reads as
     the second.
   */
-  it('reports a quota refusal as busy, with the relay’s own wait', async () => {
+  it('says a quota refusal as going too fast, in few words and never as rejected', async () => {
     const said: string[] = []
     await act('Reaction', refusedWith('rate-limited: quota exceeded; retry in 14s'), (t) => said.push(t))
-    expect(said[0]).toBe('Too busy right now — try again in 14s.')
+    expect(said[0]).toBe('Wait a moment, then try again.')
     expect(said[0]).not.toContain('rejected')
   })
 
   // APP-9: protocol's publish answers `{ ok: false, reason: RELAY_BUSY_MESSAGE }` once its quiet retries run out.
-  it('reports a relay that stayed busy as busy, not as the write rejected', async () => {
+  it('says a relay that stayed busy as the server busy, not as the write rejected', async () => {
     const said: string[] = []
     expect(await act('Status', refusedWith(RELAY_BUSY_MESSAGE), (t) => said.push(t))).toBe(false)
-    expect(said).toEqual(['Too busy right now — try again shortly.'])
+    expect(said).toEqual(['Server busy. Try again in a moment.'])
   })
 
-  it('still says something useful when the relay gives no wait', async () => {
+  it('says the same few words when the relay gives no wait', async () => {
     const said: string[] = []
     await act('Reaction', refusedWith('rate-limited: quota exceeded'), (t) => said.push(t))
-    expect(said[0]).toBe('Too busy right now — try again shortly.')
+    expect(said[0]).toBe('Wait a moment, then try again.')
   })
 
   /*

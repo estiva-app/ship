@@ -1,7 +1,7 @@
-import { refusalReason } from '@estiva-app/conversation'
+import { refusalReason, refusalSentence } from '@estiva-app/conversation'
 import type { Failure } from '@estiva-app/platform'
 import type { WriteResult } from '@/api'
-import { isRateLimited, isRelayBusy, retryHintMs } from '@/lib/relayBudget'
+import { isRateLimited, isRelayBusy } from '@/lib/relayBudget'
 
 /**
  * An error says what failed from the reporter's fixed list (`not-saved`), so it reaches Sentry without the text, which
@@ -83,8 +83,8 @@ export async function act(
       `api/writeWait.ts`), so this is the rare case, not the first answer.
     */
     if (isRateLimited(result.reason) || isRelayBusy(result.reason)) {
-      const wait = retryHintMs(result.reason)
-      say(wait ? `Too busy right now — try again in ${Math.ceil(wait / 1000)}s.` : 'Too busy right now — try again shortly.', 'error', failure)
+      // Going too fast and a busy server, each in its own few words (Miky, 8 Dec); never the relay's.
+      say(refusalSentence(result.reason), 'error', failure)
       return false
     }
     say(refused ? refused(result.reason) : `${what} rejected — ${result.reason}`, 'error', failure)
@@ -133,7 +133,7 @@ export async function deleteAnswer(write: () => Promise<WriteResult>, say: Say, 
  */
 export async function actInField(what: string, write: () => Promise<WriteResult>, refresh?: () => Promise<void>): Promise<true | string> {
   const sentence = (reason: string) => {
-    const text = reason.trim() || 'The relay gave no reason'
+    const text = reason.trim() || 'Try again.'
     return /[.!?]$/.test(text) ? text : `${text}.`
   }
   let words = ''

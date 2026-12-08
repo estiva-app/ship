@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { TeamMember } from '@estiva-app/conversation'
+import { refusalReason, type TeamMember } from '@estiva-app/conversation'
 import { archiveFolder, me, renameFolder, type DirectoryView, type WorkspaceState } from '@/api'
 import { folderArchiveImpact, loadQuery, readFolder, readTeamMembers, type FolderContents, type FolderSummary } from '@/api/foreign'
 import { readPastLimit } from '@/api/waitedRead'
@@ -240,7 +240,8 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
     try {
       setArchiving(await folderArchiveImpact(contents.channel, folders))
     } catch (error) {
-      say(`Could not count what archiving would hide — ${error instanceof Error ? error.message : String(error)}`, 'error', 'not-loaded')
+      console.warn('[ship] archive impact', error)
+      say(`Could not count what archiving would hide: ${refusalReason(error)}.`, 'error', 'not-loaded')
     }
   }, [contents, folders, say])
   const setArchived = useCallback(

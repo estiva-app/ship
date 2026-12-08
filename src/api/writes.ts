@@ -1,6 +1,6 @@
 import type { Embed, Imeta, NostrTag, PublishResult } from '@estiva-app/protocol'
 import { BLOCK_DOCUMENT_FORMAT, serializeBlockDocument, textAsksOf, toRenderTree } from '@estiva-app/protocol'
-import { MAX_MENTIONED_PEOPLE, boxLinksOf, embedsToEdit, embedsToSend, namedBefore, withoutCard } from '@estiva-app/conversation'
+import { MAX_MENTIONED_PEOPLE, refusalReason, boxLinksOf, embedsToEdit, embedsToSend, namedBefore, withoutCard } from '@estiva-app/conversation'
 import { combineChanges, planAddMilestone, planMilestoneNote, planMoveMilestone, planRemoveMilestone, planRenameMilestone, planRestoreMilestone } from '@estiva-app/interop'
 import { fieldsSetBy, ISSUE_MILESTONE_FIELD, linksIn, listedBeneath, MAX_LINKS_ASKED, openFile, textOf, within, type OwnPlace } from '@estiva-app/interop'
 import type { FileText } from '@estiva-app/conversation'
@@ -130,7 +130,7 @@ export async function joinTopic(topic: ReadTopic): Promise<JoinResult> {
   try {
     const me = signer.pubkey
     const joined = await store.setMembership({ folder: topic.folder, file: topic.address, person: me, member: true })
-    if (!joined.ok) return { ok: false, reason: 'The relay did not take it. Try again.' }
+    if (!joined.ok) return { ok: false, reason: 'The server did not take it. Try again.' }
     followed = true
     const events = await relay.query([mutedFilter(me)] as never)
     const newest = [...events].sort((a, b) => b.created_at - a.created_at)[0]
@@ -403,7 +403,9 @@ export type MoveResult =
  */
 function ownFailure(stopped: { reason?: string; httpStatus?: number; threw?: unknown }): string | undefined {
   if (stopped.threw instanceof SignerTokenExpired) return 'your sign-in has ended. Sign in again.'
-  if (stopped.httpStatus === 429 || isRelayBusy(stopped.reason ?? '') || isRelayBusy(stopped.threw)) return 'the relay is too busy right now. Try again shortly.'
+  // The relay's limiter failing (`rate-limited: shared admission unavailable`) comes as a 429 too: the words decide.
+  if (stopped.httpStatus === 429) return `${refusalReason({ reason: stopped.reason, httpStatus: 429 })}.`
+  if (isRelayBusy(stopped.reason ?? '') || isRelayBusy(stopped.threw)) return 'server busy, try again in a moment.'
   if ('threw' in stopped) return 'the move could not be sent. Try again.'
   return undefined
 }

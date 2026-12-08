@@ -94,6 +94,7 @@ import { pageTitleOf, useTabTitle } from '@/lib/tabTitle'
 import { MentionPeopleProvider, WorkspacePeopleProvider, mentionPeople, workspacePeople } from '@/components/editing/mentionables'
 import { useRoster } from '@/api/useRoster'
 import { isRelayBusy } from '@/lib/relayBudget'
+import { loadFailure, refusalReason, refusalSentence, WAITING_LINE } from '@estiva-app/conversation'
 import { HOME, go, href, navigateTo, replace, useRoute, type Route } from './router'
 
 /**
@@ -168,7 +169,8 @@ function Shell() {
       )
       if (!ok || !id) return false
       // Created and not listed: opened anyway, so the one Folder that exists is the one on screen rather than a retry's second.
-      say(unlisted ? `Created ${name}, but the relay refused to list it, so it is in no sidebar — ${unlisted}` : `Created ${name}`, unlisted ? 'error' : 'ok', 'not-added')
+      if (unlisted) console.warn('[ship] team not listed', unlisted)
+      say(unlisted ? `Created ${name}, but it could not be listed, so it is in no sidebar: ${refusalReason(unlisted)}.` : `Created ${name}`, unlisted ? 'error' : 'ok', 'not-added')
       go({ name: 'folder', id })
       return true
     },
@@ -266,7 +268,8 @@ function Shell() {
         clock ? (
           <Banner tone="error">{clock}</Banner>
         ) : error ? (
-          <Banner tone="error">{`Could not read from the relay — ${error}`}</Banner>
+          /* Never the server's own words ("query failed: NIP-98: replay detected", 1 Dec): those go to the console. */
+          <Banner tone="error">{loadFailure(error)}</Banner>
         ) : busy ? (
           /*
             The one case where a quota refusal is worth saying — SHI-12's rule
@@ -275,7 +278,7 @@ function Shell() {
             no issues, no explanation, and nothing to distinguish it from an
             app that has stopped.
           */
-          <Banner tone="info">The relay is busy — waiting to load the workspace. This clears on its own.</Banner>
+          <Banner tone="info">{WAITING_LINE}</Banner>
         ) : banner ? (
           /* An error stays until it is read, and the reader says when (D21's dismiss). */
           <Banner tone={banner.tone} onDismiss={clear}>
@@ -583,7 +586,7 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
           issue list with a false reason.
         */
         if (isRelayBusy(reason)) {
-          if (saidBusyFor.current !== naddr) say('Too busy right now — try again shortly.', 'error', 'not-loaded')
+          if (saidBusyFor.current !== naddr) say(refusalSentence(reason), 'error', 'not-loaded')
           saidBusyFor.current = naddr
           retry = setTimeout(() => setAttempt({ naddr, n: n + 1 }), INBOUND_BUSY_RETRY_MS)
           return
