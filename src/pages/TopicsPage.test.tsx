@@ -20,6 +20,8 @@ const held = wire.held
 let down = false
 /** The relay refuses every read with its quota answer: this person's requests for the minute are spent. */
 let limited = false
+/** The server answers every read "busy", past protocol's own quiet retries. */
+let busy = false
 /** Kinds the relay refuses to take. */
 const refuseKinds = new Set<number>()
 /** Every filter the page sent to the relay. */
@@ -43,6 +45,8 @@ const answer = async (filters: Record<string, unknown>[], { paging = false } = {
   if (down || (paging && pagedDown)) throw new Error('relay unreachable')
   // The relay's own words (buzz api/bridge.rs), as protocol's `Relay.query` throws them.
   if (limited) throw new Error('query failed: rate-limited: quota exceeded; retry in 3s')
+  // What protocol's `Relay.query` throws once its own retries of a 503 are spent.
+  if (busy) throw new RelayBusyError(503)
   // The list read (`fields: 'newest'`) answered as the relay does: each file with its fields' current changes.
   return relayAnswer(held, filters, (e, f) => matches(f, e))
 }
@@ -69,7 +73,7 @@ const landed = vi.hoisted(() => ({}))
 vi.mock('@/api/readStateSync', async (actual) => ({ ...(await actual<object>()), useLandedReadState: () => landed }))
 
 import { Store } from '@/nostr/store'
-import type { Relay, UnsignedEvent } from '@estiva-app/protocol'
+import { RelayBusyError, type Relay, type UnsignedEvent } from '@estiva-app/protocol'
 import { TopicsPage } from './TopicsPage'
 import { ensureTopics, prefetchTopics, resetTopicsForTests, topicChoicesNow } from '@/api/topics'
 import { TopicPage } from './TopicPage'
@@ -164,6 +168,7 @@ beforeEach(() => {
   asked.length = 0
   down = false
   limited = false
+  busy = false
   muteGate = undefined
   everyTopicGate = undefined
   paged.length = 0
@@ -621,6 +626,58 @@ describe("Ship's sidebar: where your five are read from (ALO-17)", () => {
       await waitFor(() => expect(sidebarTopics()).toEqual(['Topic 1']))
       expect(rootReads()).toBe(2)
       expect(screen.queryByText('Didn’t load.')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('on Issues, a busy server leaves your initiatives loading, never “Couldn’t load your initiatives”, and draws them when it answers (SHIPA-3)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      busy = true
+      held.push(shipManifest(), topic('t-1', 'Topic 1'), joined('t-1'))
+      render(<Sidebar state={ship([], [])} route={{ name: 'issues' }} />)
+      await waitFor(() => expect(rootReads()).toBe(1))
+      await settle()
+      expect(screen.queryByText('Couldn’t load your initiatives. Reload to try again.')).toBeNull()
+
+      // Still busy at the next ask: still loading.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      await waitFor(() => expect(rootReads()).toBe(2))
+      expect(screen.queryByText('Couldn’t load your initiatives. Reload to try again.')).toBeNull()
+
+      // The server answers: the list draws, with no Reload.
+      busy = false
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+      await waitFor(() => expect(sidebarTopics()).toEqual(['Topic 1']))
+      expect(screen.queryByText('Couldn’t load your initiatives. Reload to try again.')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('on Issues, a server busy for over a minute ends the wait and says “Couldn’t load your initiatives”, asking no more (SHIPA-3)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      busy = true
+      held.push(shipManifest(), topic('t-1', 'Topic 1'), joined('t-1'))
+      render(<Sidebar state={ship([], [])} route={{ name: 'issues' }} />)
+      await waitFor(() => expect(rootReads()).toBe(1))
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(40_000)
+        })
+      }
+      await waitFor(() => expect(screen.getByText('Couldn’t load your initiatives. Reload to try again.')).toBeTruthy())
+      const asked = rootReads()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_000)
+      })
+      expect(rootReads()).toBe(asked)
     } finally {
       vi.useRealTimers()
     }

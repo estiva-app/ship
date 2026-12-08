@@ -10,30 +10,53 @@ import { readMuted } from './useFeedJudges'
 import { nip44 } from './nip44'
 import { copyFirst, useCopyFirst } from './copyFirst'
 import { relay, signer, times } from './store'
-import { isRateLimited } from '@/lib/relayBudget'
+import { isRateLimited, isRelayBusy } from '@/lib/relayBudget'
 import { readPastLimit } from './waitedRead'
 
+/** How long a busy server is waited out, read again with backoff, before the line says it could not load: Leaf's minute. */
+const BUSY_WAIT_MS = 60_000
+/** A busy answer further than this after the last one starts a new wait: retries inside one are at most 40 s apart. */
+const BUSY_RUN_GAP_MS = 70_000
+
 /**
- * The relay saying the person's requests for the minute are spent is read
- * again once the wait it names is over, showing loading meanwhile: it is a
- * wait, not a failure. Opening Ship a few times in a minute said "Didn't load"
- * under Topics, and never read again (SHI-61). A busy relay is not this: it
- * was already retried quietly by protocol, and then shows its error, as the
- * record says. Any other failure is left to the next open or Try again.
+ * A wait, not a failure: read again with the platform's backoff, showing
+ * loading meanwhile. The relay saying the person's requests for the minute are
+ * spent is waited out every time: opening Ship a few times in a minute said
+ * "Didn't load" under Topics, and never read again (SHI-61). A busy server is
+ * waited out for {@link BUSY_WAIT_MS} past protocol's own quiet retries, then
+ * it shows the line it has, as the record says: opened in a busy moment, the
+ * sidebar said "Couldn't load your initiatives. Reload to try again." and then
+ * drew them by itself (SHIPA-3). Any other failure, the server not reached
+ * among them, is left to the next open or Try again.
+ *
+ * One per read, as each counts its own wait.
  *
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-busy-relay-says-it-is-busy.md
  */
-const waitOut = (error: unknown): boolean => isRateLimited(error instanceof Error ? error.message : String(error))
+function waitingOut(now: () => number = () => Date.now()): (error: unknown) => boolean {
+  let busySince: number | undefined
+  let busyLast = 0
+  return (error) => {
+    if (isRateLimited(error instanceof Error ? error.message : String(error))) return true
+    if (!isRelayBusy(error)) return false
+    const at = now()
+    if (busySince === undefined || at - busyLast > BUSY_RUN_GAP_MS) busySince = at
+    busyLast = at
+    if (at - busySince < BUSY_WAIT_MS) return true
+    busySince = undefined
+    return false
+  }
+}
 
 /**
  * Every topic the reader can read, held per tab (SHIPS-2) — interop's
  * `readTopics`, held as the Folder listing is (`useFolders`), so Add to topic
  * opened again draws at once while it reads again, and opens filled once the
  * Topics page has read them (SHIPS-3). Retried on its own only after a wait
- * ({@link waitOut}): otherwise the next open reads, or Try again, and a failed
+ * ({@link waitingOut}): otherwise the next open reads, or Try again, and a failed
  * read never replaces a good one.
  */
-const held = createRetryingRead<TopicsRead>({ retryable: waitOut })
+const held = createRetryingRead<TopicsRead>({ retryable: waitingOut() })
 
 /** The order this tab's reads landed in, by the answer each gave (ALO-17): the sidebar draws its five from the latest. */
 const landings = new WeakMap<object, number>()
@@ -123,9 +146,9 @@ export function useTopics(on = true): TopicsState {
  * first such page opens, and again when you come back to the tab
  * {@link REREAD_AFTER_MS} after the last read, never live, as the five have
  * always moved (Miky, 6 Nov). Retried on its own only after a wait
- * ({@link waitOut}); otherwise Try again reads.
+ * ({@link waitingOut}); otherwise Try again reads.
  */
-const yourRead = createRetryingRead<YourTopicsRead>({ retryable: waitOut })
+const yourRead = createRetryingRead<YourTopicsRead>({ retryable: waitingOut() })
 yourRead.subscribe(() => stampLanding(yourRead.snapshot().value))
 /** When the lean read was last asked for, so a quick look away and back reads nothing. */
 let yoursReadAt = 0
