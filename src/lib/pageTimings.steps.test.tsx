@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('@/config', () => ({
   ID_CONFIG: { base: 'https://id.estiva.app', clientId: 'estiva-ship' },
   RELEASE: 'abc123',
+  RELAY_URL: 'wss://estiva.estiva.app',
 }))
 vi.mock('@/auth/estivaId', () => ({
   currentToken: () => ({ accessToken: 'qa-1-token' }),
@@ -86,6 +87,32 @@ it('a page load sends when its saved picture showed, its copy was read, and the 
   // The ask is still sent as the page wrote it.
   expect(socket.sent).toEqual(['["AUTH",{"kind":22242}]', '["REQ","topics",{"kinds":[30850]}]'])
   marks.mockRestore()
+})
+
+it('a page load that asked the relay over HTTP first sends that ask and its answer, not a later socket ask', async () => {
+  const resources = vi.spyOn(performance, 'getEntriesByType').mockImplementation(
+    () =>
+      [
+        { name: 'https://id.estiva.app/sign', startTime: 100, responseEnd: 200 }, // not the relay
+        { name: 'https://estiva.estiva.app/query', startTime: 250, responseEnd: 480 },
+        { name: 'https://estiva.estiva.app/query', startTime: 300, responseEnd: 900 },
+      ] as unknown as PerformanceEntryList,
+  )
+  const { startPageTimings } = await import('./pageTimings')
+  stop = startPageTimings()
+  await flush()
+  vi.advanceTimersByTime(700)
+  const socket = new FakeSocket()
+  socket.send('["REQ","later",{}]')
+  vi.advanceTimersByTime(100)
+  socket.answer('["EOSE","later"]')
+  document.body.innerHTML = '<main><h1>Topics</h1></main>'
+  await flush()
+  vi.advanceTimersByTime(1000)
+  await flush()
+
+  expect(bodies).toEqual([expect.objectContaining({ askMs: 250, answerMs: 480 })])
+  resources.mockRestore()
 })
 
 it('a page load whose relay never answered sends no answer time, and later asks are not timed', async () => {
