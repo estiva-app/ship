@@ -302,6 +302,17 @@ describe('a suggestion into a milestone (ISSU-6)', () => {
     expect(screen.getByRole('combobox', { name: 'Milestone' }).textContent).toContain('2. Ship')
     view.unmount()
 
+    // The project's milestones read after the suggestion: the picker still starts on the suggested one.
+    let known: typeof plan = {}
+    issue.milestones = (p: string) => known[p] ?? []
+    const late = render(<>{actions(intoShip[0]!)}</>)
+    expect(screen.queryByRole('combobox', { name: 'Milestone' })).toBeNull()
+    known = plan
+    late.rerender(<>{actions(intoShip[0]!)}</>)
+    expect(screen.getByRole('combobox', { name: 'Milestone' }).textContent).toContain('2. Ship')
+    late.unmount()
+    issue.milestones = (p: string) => plan[p] ?? []
+
     const picked = render(<>{actions(unread)}</>)
     await userEvent.click(screen.getByRole('combobox', { name: 'Milestone' }))
     await userEvent.click(await screen.findByRole('option', { name: '1. Build' }))

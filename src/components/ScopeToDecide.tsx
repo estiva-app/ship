@@ -476,16 +476,16 @@ function MakeIssue({ line, issue, busy }: { line: ScopeLine; issue: NonNullable<
   const [milestone, setMilestone] = useState(() => startOn(project))
   // A suggestion read after the line opened sets where both pickers start, until the person picks: their pick is
   // never replaced under them (ISSU-6 production check, 8 Dec: one read late reset a pick made before it).
-  const suggestionId = waiting && line.suggestion ? line.suggestion.id : ''
-  const [startedFor, setStartedFor] = useState(suggestionId)
+  // The start is computed from what is read now (the suggestion, the projects and their milestones, any of which can
+  // land late); a pick no longer offered (an answer took the suggestion away, a project left the list) starts again.
   const [touched, setTouched] = useState(false)
-  if (startedFor !== suggestionId) {
-    setStartedFor(suggestionId)
-    if (!touched) {
-      const start = suggested ?? (followUp ? SUGGESTED_PROJECT : issue.here.addr)
-      setProject(start)
-      setMilestone(startOn(start))
-    }
+  const startProject = suggested ?? (followUp ? SUGGESTED_PROJECT : issue.here.addr)
+  const startMilestone = startOn(startProject)
+  const offered = project === SUGGESTED_PROJECT ? !!followUp : project === issue.here.addr || issue.projects.some((p) => p.value === project)
+  if ((!touched && (project !== startProject || milestone !== startMilestone)) || (touched && !offered)) {
+    setTouched(false)
+    setProject(startProject)
+    setMilestone(startMilestone)
   }
   const milestones = project === SUGGESTED_PROJECT ? [] : issue.milestones(project)
   const pickProject = (value: string) => {
