@@ -12,7 +12,7 @@
  */
 import type { ThreadsWanted, WorkspaceEvents } from '../nostr/store'
 import type { Directory } from '../nostr/profiles'
-import { naddrToAddr } from '@estiva-app/protocol'
+import { RelayBusyError, naddrToAddr } from '@estiva-app/protocol'
 
 export type { Change, Issue, Project } from '../nostr/files'
 export type { Conversation, Message } from '../nostr/conversations'
@@ -291,7 +291,7 @@ export async function resolveInbound(
 ): Promise<
   | { addr: string; kind: 'project' | 'issue' }
   | { addr: string; kind: 'entry'; about: string; todo?: true }
-  | { addr: string; kind: 'elsewhere'; url: string }
+  | { addr: string; kind: 'elsewhere'; url?: string }
   | null
 > {
   const linked = naddrToAddr(naddr)
@@ -315,8 +315,13 @@ export async function resolveInbound(
     if (about) return { addr, kind: 'entry', about, ...(word === 'todo' ? { todo: true } : {}) }
     // Marked on a page and added to no project: it opens on its page, in the app that draws it (HIGH-4).
     const page = file?.root.tags.find((t) => t[0] === 'o')?.[1]
-    const url = page ? await highlightOnItsPage(naddr, page) : undefined
-    return url ? { addr, kind: 'elsewhere', url } : null
+    if (!page) return null
+    // Readable here, so never "you may not have access": with no page or no link to it, the app says so (HIGH-4).
+    const url = await highlightOnItsPage(naddr, page).catch((error: unknown) => {
+      if (error instanceof RelayBusyError) throw error
+      return undefined
+    })
+    return { addr, kind: 'elsewhere', ...(url ? { url } : {}) }
   }
   return addr.startsWith(`${KIND.ISSUE}:`) ? { addr, kind: 'issue' } : null
 }
