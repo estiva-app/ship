@@ -41,6 +41,7 @@ import { useJournal, useJournalNew, type JournalEntry } from '@/api/useJournal'
 import { IssueJournal } from '@/components/JournalList'
 import { JournalEntryColumn } from '@/components/JournalEntryColumn'
 import { useJournalActions } from './journalActions'
+import { BoxReadersContext, useBoxReaders } from '@/components/conversations/readers'
 
 /**
  * One issue from the fold, as the old app's issueView: the trail (its
@@ -80,6 +81,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   // A status, assignee, project or milestone picked while the page is drawn from the copy waits for the relay's read (SPD-5).
   const fromCopy = useContext(DrawnFromCopy)
   const yours = useContext(TeamsYouAreIn)
+  // Inside a private team, its boxes warn of a mention of someone outside it (PRI-12).
+  const readers = useBoxReaders(teams, issue?.folder)
   const picks = useHeldPick(
     fromCopy,
     (field) => (field === 'status' ? issue?.status : field === 'assignee' ? issue?.assignee : field === 'milestone' ? milestone : issue?.projectAddr) ?? '',
@@ -286,7 +289,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   const outsideReason = outsideTeam && (ownWords ? `${teamName} sets its status and who takes it` : `Only ${teamName} changes this issue`)
 
   return (
-    <>
+    <BoxReadersContext.Provider value={readers}>
       <IssueView
         // When it last changed, over the page (ONE-6, step 4a).
         edited={editedFor(issue.addr, ownChanges, directory, { at: issue.createdAt, by: issue.author })}
@@ -601,6 +604,6 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
           }}
         />
       )}
-    </>
+    </BoxReadersContext.Provider>
   )
 }

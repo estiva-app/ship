@@ -74,6 +74,7 @@ import { PageSkeleton } from '@/components/PageSkeleton'
 import type { WorkspacePerson } from '@/components/PageFields'
 import { placedIn } from '@/lib/placement'
 import { outsideOf, privateRoomOf, readsLabel } from '@/lib/privateTeams'
+import { BoxReadersContext, useBoxReaders } from '@/components/conversations/readers'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ProjectView } from '@/views/ProjectView'
 import { go, href, type ProjectTab, type ProjectView as ProjectViewName } from '../router'
@@ -611,6 +612,8 @@ export function ProjectPage({
   // A status or assignee picked while the page is drawn from the copy waits for the relay's read (SPD-5).
   const fromCopy = useContext(DrawnFromCopy)
   const yours = useContext(TeamsYouAreIn)
+  // Inside a private team, its boxes warn of a mention of someone outside it (PRI-12).
+  const readers = useBoxReaders(teams, project?.contentFolder)
   const picks = useHeldPick(
     fromCopy,
     (field) => (field === 'status' ? projectStatus(project?.status ?? '').value : (project?.lead ?? '')),
@@ -1079,7 +1082,7 @@ export function ProjectPage({
     : undefined
 
   return (
-    <>
+    <BoxReadersContext.Provider value={readers}>
       <ProjectView
         // When it last changed, over the page (ONE-6, step 4a).
         edited={editedFor(project.addr, ownChanges, directory, { at: project.createdAt, by: project.author })}
@@ -1490,6 +1493,6 @@ export function ProjectPage({
           <p>It leaves every list and search. Its link still opens it, with Restore.</p>
         </ConfirmDialog>
       )}
-    </>
+    </BoxReadersContext.Provider>
   )
 }
