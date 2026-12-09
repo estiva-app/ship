@@ -772,7 +772,7 @@ export async function readTopicMembers(topics: readonly ReadTopic[], teams?: rea
   // A topic or space an agent made lists its owner, as its author (THEJ-2).
   const ownerOf = await agentOwners()
   if (!people) throw new Error('The people could not be read just now.')
-  const fronts = await frontsOf(teams)
+  const fronts = await frontsOf(topics.map((topic) => topic.folder), teams)
   const asked = topics.map((topic) => {
     const place = topicPlaceOf(topic, fronts)
     try {
@@ -799,11 +799,12 @@ export async function readTopicMembers(topics: readonly ReadTopic[], teams?: rea
 
 /**
  * Each private team's front, mapped to its team: the pairing the relay signs on the team's `kind:39000` (SPEC §3),
- * from the teams the sidebar already holds when the caller passes them, else read. A failed read maps nothing, and an
- * Everyone topic then reads as before.
+ * from the teams the sidebar already holds when the caller passes them; read only when those name none of these topics'
+ * teams (not read yet, or a team made since). A failed read maps nothing, and an Everyone topic then reads as before.
  */
-async function frontsOf(teams?: readonly FolderSummary[]): Promise<ReadonlyMap<string, string>> {
-  const folders = teams ?? (await readFolders().catch(() => [] as FolderSummary[]))
+async function frontsOf(topicFolders: readonly string[], teams?: readonly FolderSummary[]): Promise<ReadonlyMap<string, string>> {
+  const knows = (list: readonly FolderSummary[]) => topicFolders.every((id) => list.some((folder) => folder.id === id || folder.front === id))
+  const folders = teams && knows(teams) ? teams : await readFolders().catch(() => [] as FolderSummary[])
   return new Map(folders.flatMap((folder) => (folder.private && folder.front ? [[folder.front, folder.id] as const] : [])))
 }
 
@@ -860,7 +861,7 @@ export async function readTeamsYouAreIn(teams: readonly string[], viewer: string
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-place-lists-who-chose-a-level-and-its-teams-members.md
  */
 export async function readTopicPlace(topic: { address: string; folder: string }, teams?: readonly FolderSummary[]): Promise<{ listed: Listed[]; events: SignedEvent[] }> {
-  const place = topicPlaceOf(topic, await frontsOf(teams))
+  const place = topicPlaceOf(topic, await frontsOf([topic.folder], teams))
   const people = await profileKeys()
   // A topic or space an agent made lists its owner, as its author (THEJ-2).
   const ownerOf = await agentOwners()
