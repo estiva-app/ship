@@ -61,7 +61,7 @@ import { copyWasKept } from '../nostr/deviceCopy'
 
 /** Chain-walking, from the runtime — one implementation, not one per consumer. */
 export { pickWidget } from '@estiva-app/interop'
-import { KIND_CHANGE, placeFilters, placeListing, teamMembersOf, type Listed, type ReferenceCandidate, type TeamMember } from '@estiva-app/conversation'
+import { KIND_CHANGE, placeFilters, placeListing, teamMembersOf, type Listed, type Place, type ReferenceCandidate, type TeamMember } from '@estiva-app/conversation'
 import { relatedTo } from '@/lib/ownKinds'
 import { safeLink } from '@/lib/handoff'
 import { rememberFileTeams, rememberPrivateTeams } from '@/lib/insideLinks'
@@ -772,8 +772,9 @@ export async function readTopicMembers(topics: readonly ReadTopic[]): Promise<Ma
   // A topic or space an agent made lists its owner, as its author (THEJ-2).
   const ownerOf = await agentOwners()
   if (!people) throw new Error('The people could not be read just now.')
+  const fronts = await frontsOf()
   const asked = topics.map((topic) => {
-    const place = { address: topic.address, team: topic.folder }
+    const place = topicPlaceOf(topic, fronts)
     try {
       const filters = (placeFilters(place, signer.pubkey, people) as Record<string, unknown>[]).filter((filter) => !(filter.kinds as number[]).includes(KIND_APP_DATA))
       return { topic, place, filters }
@@ -794,6 +795,24 @@ export async function readTopicMembers(topics: readonly ReadTopic[]): Promise<Ma
       return [topic.address, placeListing(place, { events: own, roster, listing, ownerOf }).map((listed) => listed.pubkey)]
     }),
   )
+}
+
+/**
+ * Each private team's front, mapped to its team: the pairing the relay signs on the team's `kind:39000` (SPEC §3),
+ * from the team list Ship already reads. A failed read maps nothing, and an Everyone topic then reads as before.
+ */
+async function frontsOf(): Promise<ReadonlyMap<string, string>> {
+  const folders = await readFolders().catch(() => [] as FolderSummary[])
+  return new Map(folders.flatMap((folder) => (folder.private && folder.front ? [[folder.front, folder.id] as const] : [])))
+}
+
+/**
+ * A topic as a place: its team, and for an Everyone topic stored on a private team's front, the front too, so the
+ * team's members and followers are reached there by its default and listed among its people (PRI-13; Miky, 9 Dec 2026).
+ */
+export function topicPlaceOf(topic: { address: string; folder: string }, fronts: ReadonlyMap<string, string>): Place {
+  const team = fronts.get(topic.folder)
+  return team ? { address: topic.address, team, front: topic.folder } : { address: topic.address, team: topic.folder }
 }
 
 /** How many stored roster commands one team's read asks for at most, as Peek's team read does. */
@@ -840,7 +859,7 @@ export async function readTeamsYouAreIn(teams: readonly string[], viewer: string
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-place-lists-who-chose-a-level-and-its-teams-members.md
  */
 export async function readTopicPlace(topic: { address: string; folder: string }): Promise<{ listed: Listed[]; events: SignedEvent[] }> {
-  const place = { address: topic.address, team: topic.folder }
+  const place = topicPlaceOf(topic, await frontsOf())
   const people = await profileKeys()
   // A topic or space an agent made lists its owner, as its author (THEJ-2).
   const ownerOf = await agentOwners()
