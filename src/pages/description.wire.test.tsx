@@ -23,7 +23,7 @@ import { stubLayout } from '@/test/inlineText'
 type Signed = { id: string; kind: number; tags: string[][]; content: string }
 
 const relay = vi.hoisted(() => {
-  const relay = { refusing: false, published: [] as Signed[], sent: [] as Signed[], profiles: [] as Signed[] }
+  const relay = { refusing: false, published: [] as Signed[], sent: [] as Signed[], profiles: [] as Signed[], profileReads: 0 }
   globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(url)).pathname
     if (init?.method === 'POST' && path.endsWith('/events')) {
@@ -37,7 +37,10 @@ const relay = vi.hoisted(() => {
     if (init?.method === 'POST' && path.endsWith('/query')) {
       const body = String(init.body)
       // The profiles read answers the agents the test placed; every other read nothing.
-      if (/"kinds":\[0\]/.test(body)) return new Response(JSON.stringify(relay.profiles), { status: 200 })
+      if (/"kinds":\[0\]/.test(body)) {
+        relay.profileReads += 1
+        return new Response(JSON.stringify(relay.profiles), { status: 200 })
+      }
       return new Response(body.includes('"times"') ? '{"times":[]}' : '[]', { status: 200 })
     }
     return new Response('{}', { status: 404 })
@@ -118,6 +121,7 @@ beforeEach(() => {
   relay.published.length = 0
   relay.sent.length = 0
   relay.profiles.length = 0
+  relay.profileReads = 0
   showing(stateWith('Totals are off.'))
   vi.mocked(useDirectory).mockReturnValue({
     directory: new Map(),
@@ -265,17 +269,32 @@ describe('naming a person’s agent in a description adds its person, never the 
     const { box } = await openDescription(ISSUE_PATH)
     insertInto(box, [{ type: 'text', text: ' And ' }, { type: 'reference', attrs: { uri: uri(OWNER) } }])
     leave(box)
-    await waitFor(() => expect(descriptionSaves()).toHaveLength(1))
+    await waitFor(() => expect(relay.profileReads).toBe(1))
     await act(async () => {})
     expect(addsOf(OWNER)).toHaveLength(0)
     expect(addsOf(AGENT)).toHaveLength(0)
+  })
+
+  it('a text that named her agent and now names only her adds nobody, so someone who left stays out', async () => {
+    showing(stateWith(`Ask ${uri(AGENT)}.`))
+    const { box } = await openDescription(ISSUE_PATH)
+    act(() => {
+      box.editor.view.focus()
+      fireEvent.focus(box)
+      box.editor.chain().focus().selectAll().insertContent([{ type: 'text', text: 'Ask ' }, { type: 'reference', attrs: { uri: uri(OWNER) } }] as never).run()
+    })
+    leave(box)
+    await waitFor(() => expect(relay.profileReads).toBe(1))
+    await act(async () => {})
+    expect(descriptionSaves()).toHaveLength(1)
+    expect(addsOf(OWNER)).toHaveLength(0)
   })
 
   it('naming an agent nobody owns adds nobody', async () => {
     const { box } = await openDescription(ISSUE_PATH)
     insertInto(box, [{ type: 'text', text: ' Ask ' }, { type: 'reference', attrs: { uri: uri(LONE_BOT) } }])
     leave(box)
-    await waitFor(() => expect(descriptionSaves()).toHaveLength(1))
+    await waitFor(() => expect(relay.profileReads).toBe(1))
     await act(async () => {})
     expect(relay.published.filter((event) => tag(event, 'field')?.startsWith('member:'))).toEqual([])
   })

@@ -69,6 +69,18 @@ describe('Members', () => {
     expect(onAdd).toHaveBeenCalledExactlyOnceWith([RAVI])
   })
 
+  it("leaves a person's agent out of Add members, since the relay never takes it as a member (CLAU-7)", async () => {
+    const user = userEvent.setup()
+    const AGENT = 'd'.repeat(64)
+    render(fixture({ people: [{ value: ANA, name: 'Ana Duarte' }, { value: RAVI, name: 'Ravi Mehta' }, { value: AGENT, name: 'Claude', bot: true }, { value: ME, name: 'Miky' }] }))
+    await open(user)
+    await user.click(screen.getByRole('button', { name: 'Add members' }))
+    // "a" is in both names, so both would be offered if the agent were.
+    await user.type(await screen.findByRole('combobox'), 'a')
+    expect(await screen.findByRole('option', { name: /Ravi Mehta/ })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: /Claude/ })).toBeNull()
+  })
+
   it('offers Leave to a member and sends false, once', async () => {
     const user = userEvent.setup()
     const onSetMine = vi.fn(async () => true)

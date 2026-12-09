@@ -72,7 +72,8 @@ export function parseProfile(event: SignedEvent): Profile | null {
     nip05: str('nip05'),
     about: str('about'),
     bot: meta.bot === true,
-    ...(ownerOf(event) ? { owner: ownerOf(event) } : {}),
+    // Owned only when the profile says bot, as protocol's parseProfile reads it in Leaf and the agent.
+    ...(meta.bot === true && ownerOf(event) ? { owner: ownerOf(event) as string } : {}),
     createdAt: event.created_at,
   }
 }
