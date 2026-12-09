@@ -14,6 +14,7 @@ import {
 } from '@estiva-app/protocol'
 import { newlyNamedPeople, peopleNamedInText, type FileText } from '@estiva-app/conversation'
 import { DocumentEditor, type DocumentAsks, type DocumentCodec, type HeldTyping, type MentionPerson } from '@estiva-app/ui/editor'
+import { personOfKeys } from '@/api'
 import { uploadAttachment } from '@/api/blobs'
 import { REFERENCE_COPY, fileSections, subscribeReferences } from '@/api/references'
 import { sessionEnded } from '@/auth/estivaId'
@@ -132,7 +133,13 @@ export function LiveDescription({
       lastSave.current = saved
       if (onMention) {
         const named = peopleNamedInText(saved)
-        const people = [...new Set([...newlyNamedPeople(saved, from), ...unadded.current.filter((person) => named.has(person))])]
+        // A person's agent named is its person (CLAU-7): the keys are read for whom they stand, only when somebody may be added.
+        const asking = newlyNamedPeople(saved, from).length > 0 || unadded.current.length > 0
+        const personOf = asking ? await personOfKeys([...named, ...peopleNamedInText(from), ...unadded.current]) : (key: string) => key
+        const persons = new Set([...named].map(personOf))
+        // A refused Add is tried again by whom its key stands for now: an agent's key refused while its profile was unread retries as its person.
+        const retry = unadded.current.map(personOf).filter((person): person is string => !!person && persons.has(person))
+        const people = [...new Set([...newlyNamedPeople(saved, from, personOf), ...retry])]
         unadded.current = people.length ? await onMention(people) : []
       }
       return true

@@ -118,7 +118,7 @@ import { firstLoad, loadQuery } from './foreign'
 import { openFile } from '@estiva-app/interop'
 import { HIGHLIGHT_KIND } from './useJournal'
 import { KIND } from '../nostr/kinds'
-import { foldThreads, type EditFold, type Reaction, type Resolution, type RootState } from '@estiva-app/conversation'
+import { foldThreads, personOfFrom, type EditFold, type PersonOf, type Reaction, type Resolution, type RootState } from '@estiva-app/conversation'
 import type { Imeta, SignedEvent } from '@estiva-app/protocol'
 
 
@@ -248,6 +248,22 @@ export async function threadsOn(threads: readonly ThreadToRead[]): Promise<{
 /** kind:0 profiles for a set of pubkeys — names and faces, never keys. */
 export function profiles(pubkeys: string[]): Promise<Directory> {
   return store.profiles(pubkeys)
+}
+
+/**
+ * Whom each of these keys stands for, read from their profiles (CLAU-7): a
+ * person's agent its person, an agent nobody owns nobody, any other key itself.
+ * A read that fails reads every key as a person: the relay then refuses an
+ * agent's Add, and the next save that names it tries again.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/naming-a-persons-agent-places-its-person.md
+ */
+export async function personOfKeys(pubkeys: readonly string[]): Promise<PersonOf> {
+  try {
+    return personOfFrom((await store.profiles([...pubkeys])).values())
+  } catch {
+    return (key) => key
+  }
 }
 
 /** The names and pictures the copy on the device holds for `pubkeys`, or `null` when it cannot say (SPD-5). */

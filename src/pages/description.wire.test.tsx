@@ -14,13 +14,16 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { Editor } from '@tiptap/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { encodeNpub } from '@estiva-app/protocol'
+import { schnorr } from '@noble/curves/secp256k1'
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils'
 import type { WorkspaceState } from '@/api'
 import { stubLayout } from '@/test/inlineText'
 
-type Signed = { id: string; kind: number; tags: string[][]; content: string }
+type Signed = { id: string; kind: number; tags: string[][]; content: string; pubkey?: string }
 
 const relay = vi.hoisted(() => {
-  const relay = { refusing: false, published: [] as Signed[], sent: [] as Signed[] }
+  const relay = { refusing: false, published: [] as Signed[], sent: [] as Signed[], profiles: [] as Signed[], profileReads: 0 }
   globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(url)).pathname
     if (init?.method === 'POST' && path.endsWith('/events')) {
@@ -31,7 +34,19 @@ const relay = vi.hoisted(() => {
       return new Response(JSON.stringify({ accepted: true, event_id: event.id }), { status: 200 })
     }
     // The times read (SPEC §6.13) answers `{ times }`; every other read nothing.
-    if (init?.method === 'POST' && path.endsWith('/query')) return new Response(String(init.body).includes('"times"') ? '{"times":[]}' : '[]', { status: 200 })
+    if (init?.method === 'POST' && path.endsWith('/query')) {
+      const body = String(init.body)
+      // The profiles read answers the agents the test placed; every other read nothing.
+      if (/"kinds":\[0\]/.test(body)) {
+        relay.profileReads += 1
+        // Only the profiles of the authors asked for, as a relay answers.
+        const sent = JSON.parse(body) as { filters?: unknown } | unknown[]
+        const filters = (Array.isArray(sent) ? sent : Array.isArray(sent.filters) ? sent.filters : [sent]) as { authors?: string[] }[]
+        const asked = new Set(filters.flatMap((filter) => filter.authors ?? []))
+        return new Response(JSON.stringify(relay.profiles.filter((event) => asked.has(event.pubkey ?? ''))), { status: 200 })
+      }
+      return new Response(body.includes('"times"') ? '{"times":[]}' : '[]', { status: 200 })
+    }
     return new Response('{}', { status: 404 })
   }) as typeof fetch
   return relay
@@ -109,6 +124,8 @@ beforeEach(() => {
   relay.refusing = false
   relay.published.length = 0
   relay.sent.length = 0
+  relay.profiles.length = 0
+  relay.profileReads = 0
   showing(stateWith('Totals are off.'))
   vi.mocked(useDirectory).mockReturnValue({
     directory: new Map(),
@@ -224,6 +241,72 @@ describe('a mention in a description adds the person, as the Add button does (WB
     leave(box)
     await waitFor(() => expect(addsOf(KATERINA)).toHaveLength(1))
     expect(addsOf(me)).toHaveLength(0)
+  })
+})
+
+describe('naming a person’s agent in a description adds its person, never the agent (CLAU-7)', () => {
+  // Katerina's key is real here, so the NIP-OA tag on her agent's profile verifies as Estiva ID's does.
+  const katerinaSecret = new Uint8Array(32).fill(9)
+  const OWNER = bytesToHex(schnorr.getPublicKey(katerinaSecret))
+  const AGENT = 'd'.repeat(64)
+  const LONE_BOT = 'e'.repeat(64)
+  const auth = bytesToHex(schnorr.sign(sha256(utf8ToBytes(`nostr:agent-auth:${AGENT}:`)), katerinaSecret))
+  const profile = (pubkey: string, tags: string[][]) =>
+    ({ id: pubkey.slice(0, 63) + '0', kind: 0, pubkey, created_at: 1_700_000_000, tags, content: JSON.stringify({ name: 'Claude', bot: true }), sig: '' }) as Signed
+  const uri = (key: string) => `nostr:${encodeNpub(key)}`
+  const ISSUE_PATH = `/issue/invoice-totals-${D_ISSUE}`
+  beforeEach(() => {
+    relay.profiles.push(profile(AGENT, [['auth', OWNER, '', auth]]), profile(LONE_BOT, []))
+  })
+
+  it('a save naming Katerina’s agent writes Katerina’s Add to the file, and none for the agent', async () => {
+    const { box } = await openDescription(ISSUE_PATH)
+    insertInto(box, [{ type: 'text', text: ' Ask ' }, { type: 'reference', attrs: { uri: uri(AGENT) } }])
+    leave(box)
+    await waitFor(() => expect(addsOf(OWNER)).toHaveLength(1))
+    expect([tag(addsOf(OWNER)[0], 'a'), tag(addsOf(OWNER)[0], 'p')]).toEqual([ISSUE_ADDR, OWNER])
+    expect(addsOf(AGENT)).toHaveLength(0)
+  })
+
+  it('a text that named her agent and now names her too adds nobody, so someone who left stays out', async () => {
+    showing(stateWith(`Ask ${uri(AGENT)}.`))
+    const { box } = await openDescription(ISSUE_PATH)
+    insertInto(box, [{ type: 'text', text: ' And ' }, { type: 'reference', attrs: { uri: uri(OWNER) } }])
+    leave(box)
+    await waitFor(() => expect(relay.profileReads).toBeGreaterThan(0))
+    // Signing and posting an Add after the read takes a few turns of the event loop: let them all run.
+    for (let turn = 0; turn < 10; turn++) await act(async () => {})
+    expect(addsOf(OWNER)).toHaveLength(0)
+    expect(addsOf(AGENT)).toHaveLength(0)
+  })
+
+  it('a text that named her agent and now names only her adds nobody, so someone who left stays out', async () => {
+    showing(stateWith(`Ask ${uri(AGENT)}.`))
+    const { box } = await openDescription(ISSUE_PATH)
+    act(() => {
+      box.editor.view.focus()
+      fireEvent.focus(box)
+      box.editor.chain().focus().clearContent(true).insertContent([{ type: 'text', text: 'Ask ' }, { type: 'reference', attrs: { uri: uri(OWNER) } }] as never).run()
+    })
+    leave(box)
+    await waitFor(() => expect(relay.profileReads).toBeGreaterThan(0))
+    // Signing and posting an Add after the read takes a few turns of the event loop: let them all run.
+    for (let turn = 0; turn < 10; turn++) await act(async () => {})
+    // The save names her and no longer her agent.
+    expect(descriptionSaves()).toHaveLength(1)
+    expect(tag(descriptionSaves()[0], 'value')).toContain(encodeNpub(OWNER))
+    expect(tag(descriptionSaves()[0], 'value')).not.toContain(encodeNpub(AGENT))
+    expect(addsOf(OWNER)).toHaveLength(0)
+  })
+
+  it('naming an agent nobody owns adds nobody', async () => {
+    const { box } = await openDescription(ISSUE_PATH)
+    insertInto(box, [{ type: 'text', text: ' Ask ' }, { type: 'reference', attrs: { uri: uri(LONE_BOT) } }])
+    leave(box)
+    await waitFor(() => expect(relay.profileReads).toBeGreaterThan(0))
+    // Signing and posting an Add after the read takes a few turns of the event loop: let them all run.
+    for (let turn = 0; turn < 10; turn++) await act(async () => {})
+    expect(relay.published.filter((event) => tag(event, 'field')?.startsWith('member:'))).toEqual([])
   })
 })
 
