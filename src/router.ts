@@ -330,11 +330,23 @@ export function movedRedirect(location: string): string | null {
 const openListeners = new Set<() => void>()
 /** True while the app's own `popstate` is dispatched: any other is the browser's back or forward. */
 let announcing = false
-/** The path the last open or `popstate` left the page on. */
+/** The path and query the last open or `popstate` left the page on. */
 let openPath: string | undefined
+
+/** What makes an open: another path, or the same path with another query (a tab, a view, a filter). Never the hash alone. */
+const openedAt = () => `${location.pathname}${location.search}`
 
 const opened = () => {
   for (const listener of openListeners) listener()
+}
+
+/**
+ * A tab or filter the page keeps in its own state changed: an open like a click to another page. Call it before the
+ * state changes, so the page timer starts before the new view draws. Typing in a search box is not one.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
+ */
+export function openedInPlace(): void {
+  opened()
 }
 
 /** Tell the route listeners the address changed: the app's own `popstate`. */
@@ -349,16 +361,18 @@ function announce(): void {
 
 /**
  * Hear each page opened in place: a click or `go`, and the browser's back and
- * forward. Only an address with another path, never a `replace` (a redirect)
- * and never a change of query alone (a tab or a filter on the same page). The
- * page timer starts here, before the new page draws.
+ * forward, and `openedInPlace`. An address with another path or another query
+ * (a tab, a view or a filter on the same page counts as an open too), never a
+ * `replace` (a redirect) and never the hash alone (a block on the same page).
+ * The page timer starts here, before the new page draws.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
  */
 export function onOpen(listener: () => void): () => void {
   if (openPath === undefined) {
-    openPath = location.pathname
+    openPath = openedAt()
     addEventListener('popstate', () => {
-      if (!announcing && location.pathname !== openPath) opened()
-      openPath = location.pathname
+      if (!announcing && openedAt() !== openPath) opened()
+      openPath = openedAt()
     })
   }
   openListeners.add(listener)
@@ -366,9 +380,9 @@ export function onOpen(listener: () => void): () => void {
 }
 
 function pushAddress(url: string): void {
-  const before = location.pathname
+  const before = openedAt()
   history.pushState(null, '', url)
-  if (location.pathname !== before) opened()
+  if (openedAt() !== before) opened()
   announce()
 }
 

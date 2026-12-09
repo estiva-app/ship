@@ -6,7 +6,9 @@
  * rules (quiet spell, hidden tabs, allowance) are `@estiva-app/platform`'s,
  * tested there; here, which navigations in Ship start one.
  */
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { JournalEntry } from '@/api/useJournal'
 
 // The sign-in's own token handling is @estiva-app/identity's, tested there; here a signed-in QA-1.
 vi.mock('@/config', () => ({
@@ -73,6 +75,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  cleanup()
   stopTimings()
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -112,13 +115,79 @@ describe('Ship page-open timings', () => {
     expect(bodies().map((b) => [b.screen, b.how])).toEqual([['issues', 'in-app']])
   })
 
-  it('starts no timing for a change of tab or filter on the same page, nor for a redirect', async () => {
+  it('times a change of tab or view on the same page as an open inside the app, back to it included', async () => {
+    const { navigateTo } = await import('@/router')
+    navigateTo('/projects')
+    await load(100)
+    requests = []
+    navigateTo('/projects?tab=all')
+    await load(250)
+    // Back, as the browser does it: the query changes, the path does not.
+    window.history.replaceState({}, '', '/projects')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await load(150)
+    expect(bodies().map((b) => [b.screen, b.how, b.waitMs, b.spentWorkMs])).toEqual([
+      ['projects', 'in-app', 250, 250],
+      ['projects', 'in-app', 150, 150],
+    ])
+  })
+
+  it('times a filter the page keeps in its own state, and not a click on the filter already shown', async () => {
+    const { ProjectJournal } = await import('@/components/JournalList')
+    const entry: JournalEntry = {
+      address: `30852:${'c'.repeat(64)}:1`,
+      d: '1',
+      author: 'c'.repeat(64),
+      team: 'a78e60b1-a41f-48c9-bcb0-6ceacdee8c69',
+      word: 'decision',
+      title: 'One type, its word a field',
+      status: 'accepted',
+      about: '636ba7cd-9100-42cd-94c6-793eda3eb2fc',
+      why: 'said in a Claude session',
+      createdAt: 1_795_970_000,
+    }
+    render(<ProjectJournal read={{ state: 'ready', entries: [entry] }} isNew={() => false} onOpen={() => {}} nameOf={() => 'QA-1'} />)
+    fireEvent.click(screen.getByRole('tab', { name: /All/ }))
+    vi.advanceTimersByTime(5000)
+    await flush()
+    expect(requests).toEqual([])
+    fireEvent.click(screen.getByRole('tab', { name: /Decided/ }))
+    vi.advanceTimersByTime(5000)
+    await flush()
+    expect(bodies().map((b) => [b.screen, b.how])).toEqual([['issue', 'in-app']])
+  })
+
+  it('starts no timing for a redirect, nor for a link to a block on the same page', async () => {
     const { navigateTo, replace } = await import('@/router')
-    navigateTo(`${ISSUE}?tab=activity`)
+    navigateTo(`${ISSUE}#block-1`)
     await load(300)
     replace({ name: 'projects', tab: 'all' })
     await load(300)
     expect(requests).toEqual([])
+  })
+
+  it('counts a request already waiting when a move starts only from the move on, and not among its requests', async () => {
+    const { waitingOn } = await import('@estiva-app/platform')
+    const { navigateTo } = await import('@/router')
+    const answered = waitingOn('relay')
+    vi.advanceTimersByTime(500)
+    navigateTo(OTHER_ISSUE)
+    const main = document.createElement('main')
+    main.innerHTML = '<div class="animate-pulse h-4"></div>'
+    document.body.replaceChildren(main)
+    await flush()
+    vi.advanceTimersByTime(200)
+    answered()
+    const asked = waitingOn('relay')
+    vi.advanceTimersByTime(100)
+    asked()
+    vi.advanceTimersByTime(400)
+    main.innerHTML = `<h1>${PLANTED_TITLE}</h1>`
+    await flush()
+    vi.advanceTimersByTime(1000)
+    await flush()
+    // 200 ms of the old request inside the move, 100 ms of the new one, and only the new one counted.
+    expect(bodies().map((b) => [b.waitMs, b.spentRelayMs, b.relayAsks, b.spentWorkMs])).toEqual([[700, 300, 1, 400]])
   })
 
   it("times the browser's own back button", async () => {
