@@ -210,6 +210,57 @@ describe('App — the shell around the route', () => {
     expect(resolveInbound).toHaveBeenCalledWith('naddr1abc')
   })
 
+  describe('a link to a highlight no project has added (HIGH-4)', () => {
+    /** Ship at its real host, with the tab's own navigation watched. */
+    const atShip = () => {
+      goTo('/o/naddr1highlight')
+      const replace = vi.fn()
+      const spy = vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, hostname: 'ship.estiva.app', replace } as Location)
+      return { replace, restore: () => spy.mockRestore() }
+    }
+
+    it('sends the tab to its page, in the app beside Ship that draws it, with no error', async () => {
+      const { replace, restore } = atShip()
+      try {
+        const leaf = 'https://leaf.estiva.app/o/naddr1highlight'
+        vi.mocked(resolveInbound).mockResolvedValue({ addr: `30852:x:${D('13')}`, kind: 'elsewhere', url: leaf })
+        render(<App />)
+        await waitFor(() => expect(replace).toHaveBeenCalledWith(leaf))
+        expect(screen.queryByText(/Could not resolve that reference/)).toBeNull()
+      } finally {
+        restore()
+      }
+    })
+
+    it('never sends the tab, by itself, to a site a manifest names that is not beside Ship, nor back to Ship', async () => {
+      for (const url of ['https://evil.example/o/naddr1highlight', 'https://ship.estiva.app/o/naddr1highlight']) {
+        const { replace, restore } = atShip()
+        try {
+          vi.mocked(resolveInbound).mockResolvedValue({ addr: `30852:x:${D('13')}`, kind: 'elsewhere', url })
+          const { unmount } = render(<App />)
+          expect(await screen.findByText('Couldn’t open the page this highlight is on.')).toBeTruthy()
+          expect(replace).not.toHaveBeenCalled()
+          unmount()
+        } finally {
+          restore()
+        }
+      }
+    })
+
+    it('says it could not open the page, not that the reader may lack access, when its page has no link', async () => {
+      const { replace, restore } = atShip()
+      try {
+        vi.mocked(resolveInbound).mockResolvedValue({ addr: `30852:x:${D('13')}`, kind: 'elsewhere' })
+        render(<App />)
+        expect(await screen.findByText('Couldn’t open the page this highlight is on.')).toBeTruthy()
+        expect(screen.queryByText(/you may not have access/)).toBeNull()
+        expect(replace).not.toHaveBeenCalled()
+      } finally {
+        restore()
+      }
+    })
+  })
+
   /*
     APP-9: a relay that stayed busy through protocol's quiet retries throws a
     `RelayBusyError`. That says nothing about the link, so it is not "not a

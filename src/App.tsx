@@ -62,6 +62,7 @@ import { PageSkeleton, skeletonFor } from '@/components/PageSkeleton'
 import { IdentityMenu } from '@/components/IdentityMenu'
 import { ShipSidebar, type SidebarEntry, type SidebarFolder, type SidebarPlace } from '@/components/ShipSidebar'
 import { placedIn } from '@/lib/placement'
+import { isSiblingHost } from '@/lib/topicLinks'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { reloadFolders, topLevelFolders, useFolders } from '@/api/useFolders'
 import { useTeamsYouAreIn } from '@/api/useTeamsYouAreIn'
@@ -567,6 +568,14 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
         }
         if (!found) {
           say('Could not resolve that reference — you may not have access to its team.', 'error', 'not-resolved')
+          return replace(HOME)
+        }
+        // A highlight marked on a page, in no project: it opens on its page, in the app that draws it (HIGH-4). The
+        // link comes from a manifest any member may publish, so the tab goes there by itself only on a host beside
+        // this one, never on this one (a link back here would load forever) — as TopicPage sends a reader to Peek.
+        if (found.kind === 'elsewhere') {
+          if (found.url && isSiblingHost(found.url, window.location.hostname)) return window.location.replace(found.url)
+          say('Couldn’t open the page this highlight is on.', 'error', 'not-resolved')
           return replace(HOME)
         }
         // The resolved object's `d`, whole: an id a file can have, or no page (LIN-4).

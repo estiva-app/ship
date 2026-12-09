@@ -64,6 +64,7 @@ export { pickWidget } from '@estiva-app/interop'
 import { KIND_CHANGE, placeFilters, placeListing, teamMembersOf, type Listed, type Place, type ReferenceCandidate, type TeamMember } from '@estiva-app/conversation'
 import { relatedTo } from '@/lib/ownKinds'
 import { safeLink } from '@/lib/handoff'
+import { highlightLinkOn } from '@/lib/highlightLink'
 import { rememberFileTeams, rememberPrivateTeams } from '@/lib/insideLinks'
 import { KIND } from '../nostr/kinds'
 import { DOCUMENT_TYPE, ISSUE_TYPE, PROJECT_TYPE, TOPIC_TYPE } from '@estiva-app/protocol'
@@ -214,6 +215,23 @@ const profiles = createPeopleCache()
 export function isEventReference(reference: string): boolean {
   const bare = reference.replace(/^nostr:/i, '')
   return /^(?:nevent|note)1/i.test(bare) || /^[0-9a-f]{64}$/i.test(bare)
+}
+
+/**
+ * Where a link to a highlight marked on a page opens when no project has added it: the app that draws that page,
+ * at that app's own link shape (its `web` template, as the page's `openUrl` shows it), naming the highlight in place
+ * of the page. Leaf opens it on its page with the highlight beside its passage. Undefined when the page cannot be
+ * read here or its app declares no link.
+ * Miky, 9 Dec 2026 (HIGH-4 /land): "Open it in Leaf". Ship answers for a highlight only once a project adds it
+ * (record a-highlight-is-made-on-one-side-and-used-on-the-other-and-only-the-using-app-answers-for-itself).
+ */
+export async function highlightOnItsPage(naddr: string, pageId: string): Promise<string | undefined> {
+  // Only a Leaf page: a highlight marked from a message names a topic, whose app does not open a highlight's link.
+  const [page] = await loadQuery()([{ kinds: [LEAF_DOCUMENT], '#d': [pageId], limit: 1 }])
+  if (!page) return undefined
+  const object = await resolveForeign(`${page.kind}:${page.pubkey}:${pageId}`)
+  const url = object?.openUrl ? safeLink(object.openUrl) : undefined
+  return url ? highlightLinkOn(url, naddr) : undefined
 }
 
 export interface ResolveOptions {
