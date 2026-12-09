@@ -114,7 +114,7 @@ export {
 export { clockProblem } from './clock'
 import { copyStore, signer, store } from './store'
 import { NotInCopy } from '../nostr/copyRelay'
-import { firstLoad, loadQuery } from './foreign'
+import { firstLoad, highlightOnItsPage, loadQuery } from './foreign'
 import { openFile } from '@estiva-app/interop'
 import { HIGHLIGHT_KIND } from './useJournal'
 import { KIND } from '../nostr/kinds'
@@ -288,7 +288,12 @@ export const me: string = signer.pubkey
  */
 export async function resolveInbound(
   naddr: string,
-): Promise<{ addr: string; kind: 'project' | 'issue' } | { addr: string; kind: 'entry'; about: string; todo?: true } | null> {
+): Promise<
+  | { addr: string; kind: 'project' | 'issue' }
+  | { addr: string; kind: 'entry'; about: string; todo?: true }
+  | { addr: string; kind: 'elsewhere'; url: string }
+  | null
+> {
   const linked = naddrToAddr(naddr)
   const found = await store.resolveObject(linked)
   if (!found) return null
@@ -307,7 +312,11 @@ export async function resolveInbound(
     const about = file?.fields.about?.value
     // A To-do opens beside the Issues tab, in Scope to decide (SCO-5); an entry beside the Journal.
     const word = file?.fields.word?.value ?? file?.root.tags.find((t) => t[0] === 'set' && t[1] === 'word')?.[2]
-    return about ? { addr, kind: 'entry', about, ...(word === 'todo' ? { todo: true } : {}) } : null
+    if (about) return { addr, kind: 'entry', about, ...(word === 'todo' ? { todo: true } : {}) }
+    // Marked on a page and added to no project: it opens on its page, in the app that draws it (HIGH-4).
+    const page = file?.root.tags.find((t) => t[0] === 'o')?.[1]
+    const url = page ? await highlightOnItsPage(naddr, page) : undefined
+    return url ? { addr, kind: 'elsewhere', url } : null
   }
   return addr.startsWith(`${KIND.ISSUE}:`) ? { addr, kind: 'issue' } : null
 }

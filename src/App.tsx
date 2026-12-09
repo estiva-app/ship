@@ -569,6 +569,8 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
           say('Could not resolve that reference — you may not have access to its team.', 'error', 'not-resolved')
           return replace(HOME)
         }
+        // A highlight marked on a page, in no project: it opens on its page, in the app that draws it (HIGH-4).
+        if (found.kind === 'elsewhere') return window.location.replace(found.url)
         // The resolved object's `d`, whole: an id a file can have, or no page (LIN-4).
         const d = fileIdOfAddress(found.addr)
         if (!d) {
