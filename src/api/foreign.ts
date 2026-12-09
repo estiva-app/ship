@@ -766,13 +766,13 @@ function answersFilter(event: SignedEvent, filter: Record<string, unknown>): boo
  * the viewer's private teams list (a topic's listing never needs it), merged
  * by shape. A failed read rejects: a failed read is not "nobody".
  */
-export async function readTopicMembers(topics: readonly ReadTopic[]): Promise<Map<string, string[] | undefined>> {
+export async function readTopicMembers(topics: readonly ReadTopic[], teams?: readonly FolderSummary[]): Promise<Map<string, string[] | undefined>> {
   if (topics.length === 0) return new Map()
   const people = await profileKeys()
   // A topic or space an agent made lists its owner, as its author (THEJ-2).
   const ownerOf = await agentOwners()
   if (!people) throw new Error('The people could not be read just now.')
-  const fronts = await frontsOf()
+  const fronts = await frontsOf(teams)
   const asked = topics.map((topic) => {
     const place = topicPlaceOf(topic, fronts)
     try {
@@ -799,10 +799,11 @@ export async function readTopicMembers(topics: readonly ReadTopic[]): Promise<Ma
 
 /**
  * Each private team's front, mapped to its team: the pairing the relay signs on the team's `kind:39000` (SPEC §3),
- * from the team list Ship already reads. A failed read maps nothing, and an Everyone topic then reads as before.
+ * from the teams the sidebar already holds when the caller passes them, else read. A failed read maps nothing, and an
+ * Everyone topic then reads as before.
  */
-async function frontsOf(): Promise<ReadonlyMap<string, string>> {
-  const folders = await readFolders().catch(() => [] as FolderSummary[])
+async function frontsOf(teams?: readonly FolderSummary[]): Promise<ReadonlyMap<string, string>> {
+  const folders = teams ?? (await readFolders().catch(() => [] as FolderSummary[]))
   return new Map(folders.flatMap((folder) => (folder.private && folder.front ? [[folder.front, folder.id] as const] : [])))
 }
 
@@ -858,8 +859,8 @@ export async function readTeamsYouAreIn(teams: readonly string[], viewer: string
  * Add to follow a leave. A failed read rejects.
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-place-lists-who-chose-a-level-and-its-teams-members.md
  */
-export async function readTopicPlace(topic: { address: string; folder: string }): Promise<{ listed: Listed[]; events: SignedEvent[] }> {
-  const place = topicPlaceOf(topic, await frontsOf())
+export async function readTopicPlace(topic: { address: string; folder: string }, teams?: readonly FolderSummary[]): Promise<{ listed: Listed[]; events: SignedEvent[] }> {
+  const place = topicPlaceOf(topic, await frontsOf(teams))
   const people = await profileKeys()
   // A topic or space an agent made lists its owner, as its author (THEJ-2).
   const ownerOf = await agentOwners()
