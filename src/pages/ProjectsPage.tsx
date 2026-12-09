@@ -11,7 +11,7 @@ import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { ProjectsView, type ProjectsLayout } from '@/views/ProjectsView'
 import type { Archives } from '@/lib/archive'
 import { projectTabs, type ProjectRowData } from '@/lib/projects'
-import { go, href, type ProjectsTab } from '../router'
+import { go, href, openedInPlace, type ProjectsTab } from '../router'
 import { useTabTitle } from '@/lib/tabTitle'
 import { act, type Say } from './act'
 import { useReopenHeld } from '@/auth/heldTyping'
@@ -46,6 +46,7 @@ export function ProjectsPage({ state, directory, teams, archives, tab, folder, s
   const unfinished = useUnfinished('Project')
   const [layout, setLayout] = useState<ProjectsLayout>(storedLayout)
   const chooseLayout = (next: ProjectsLayout) => {
+    if (next !== layout) openedInPlace()
     setLayout(next)
     try {
       localStorage.setItem(LAYOUT_KEY, next)

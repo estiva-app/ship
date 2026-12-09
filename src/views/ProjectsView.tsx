@@ -10,7 +10,7 @@ import { ProjectCard } from '@/components/ProjectCard'
 import { DeletedList } from '@/components/DeletedProjectRow'
 import { workItems } from '@/components/workItems'
 import type { ProjectRowData } from '@/lib/projects'
-import { href, linkTo, PROJECTS_TABS, type ProjectsTab } from '@/router'
+import { href, linkTo, openedInPlace, PROJECTS_TABS, type ProjectsTab } from '@/router'
 
 /**
  * Ship's Projects, as the approved story draws it (estiva-ui `concept/cross-app-navigation`, `ShipTopics.tsx`;
@@ -115,7 +115,10 @@ export function ProjectsView({ title = 'Projects', team, lists, tab, onTab, layo
             { id: 'deleted', label: 'Deleted', count: deleted.length },
           ]}
           active={showDeleted ? 'deleted' : 'archived'}
-          onChange={(id) => setFilter(id === 'deleted' ? 'deleted' : 'archived')}
+          onChange={(id) => {
+            if (id !== (showDeleted ? 'deleted' : 'archived')) openedInPlace()
+            setFilter(id === 'deleted' ? 'deleted' : 'archived')
+          }}
         />
       )}
       {showDeleted && deletedLoading ? (

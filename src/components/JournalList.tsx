@@ -13,7 +13,7 @@ import { Avatar, Button, Card, EmptyState, IconButton, Link, MetaText, SectionHe
 import type { JournalEntry, JournalRead } from '@/api/useJournal'
 import { JournalWordChip } from '@/components/JournalWordChip'
 import { ago, agoOrDate, day } from '@/lib/time'
-import { linkTo } from '@/router'
+import { linkTo, openedInPlace } from '@/router'
 
 export type JournalFilter = 'all' | 'decided' | 'updates' | 'to-decide'
 
@@ -282,7 +282,15 @@ export function ProjectJournal({ read, onRetry, box, ...timeline }: ProjectJourn
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       {box}
-      <Tabs tabs={tabs} active={filter} onChange={(id) => setFilter(id as JournalFilter)} size="small" />
+      <Tabs
+        tabs={tabs}
+        active={filter}
+        onChange={(id) => {
+          if (id !== filter) openedInPlace()
+          setFilter(id as JournalFilter)
+        }}
+        size="small"
+      />
       {shown.length ? (
         <JournalTimeline entries={shown} label="Journal" {...timeline} />
       ) : (

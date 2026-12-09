@@ -9,7 +9,7 @@ import type { IssueRowData } from '@/components/IssueRow'
 import { NewIssueDialog } from '@/components/NewIssueDialog'
 import { IssuesView, type IssuesScope } from '@/views/IssuesView'
 import type { Archives } from '@/lib/archive'
-import { href } from '../router'
+import { href, openedInPlace } from '../router'
 import { useTabTitle } from '@/lib/tabTitle'
 import { type Say } from './act'
 import { useReopenHeld } from '@/auth/heldTyping'
@@ -119,7 +119,10 @@ export function IssuesPage({ state, directory, teams, archives, folder, say, ref
 
   return (
     <>
-      <IssuesView title={title} {...(team ? { team } : {})} issues={rows} statuses={ISSUE_STATUSES} mine={mine} scope={scope} onScope={setScope} hrefFor={hrefForIssue} onAddIssue={() => setAdding(true)} archived={archivedRows} deleted={deleted} deletedLoading={scope === 'archived' && !gone.deleted} />
+      <IssuesView title={title} {...(team ? { team } : {})} issues={rows} statuses={ISSUE_STATUSES} mine={mine} scope={scope} onScope={(next) => {
+        if (next !== scope) openedInPlace()
+        setScope(next)
+      }} hrefFor={hrefForIssue} onAddIssue={() => setAdding(true)} archived={archivedRows} deleted={deleted} deletedLoading={scope === 'archived' && !gone.deleted} />
       {adding && (
         <NewIssueDialog
           projects={projectOptions}

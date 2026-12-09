@@ -8,7 +8,7 @@ import type { StatusEntry } from '@/lib/issues'
 import { issueStage } from '@/api'
 import { IssueList } from '@/components/IssueList'
 import type { IssueRowData } from '@/components/IssueRow'
-import { linkTo } from '@/router'
+import { linkTo, openedInPlace } from '@/router'
 
 /**
  * Every issue in the workspace, as production: the heading with "Add issue",
@@ -110,7 +110,10 @@ export function IssuesView({ title = 'Issues', team, issues, statuses, mine, sco
             { id: 'deleted', label: 'Deleted', count: deleted.length },
           ]}
           active={showDeleted ? 'deleted' : 'archived'}
-          onChange={(id) => setFilter(id === 'deleted' ? 'deleted' : 'archived')}
+          onChange={(id) => {
+            if (id !== (showDeleted ? 'deleted' : 'archived')) openedInPlace()
+            setFilter(id === 'deleted' ? 'deleted' : 'archived')
+          }}
         />
       )}
       {showDeleted ? (

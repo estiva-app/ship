@@ -9,7 +9,7 @@ import { topicAsDrawn } from '@/api/foreign'
 import { useTabTitle } from '@/lib/tabTitle'
 import { joinedToYours, topicsByTab, yourTopics, type TopicRowData, type TopicsTab } from '@/lib/topics'
 import { TopicsView } from '@/views/TopicsView'
-import { href } from '@/router'
+import { href, openedInPlace } from '@/router'
 
 /**
  * Ship's Topics, which the sidebar's Explore topics opens (TOPI-9): every
@@ -99,7 +99,10 @@ export function TopicsPage({ folders, folder, say, directory }: { folders: Folde
       {...(folder && folders && folderName ? { team: { name: folderName, href: href({ name: 'folder', id: folder }) } } : {})}
       lists={lists ?? (read === 'failed' ? 'failed' : 'loading')}
       tab={tab}
-      onTab={setTab}
+      onTab={(next) => {
+        if (next !== tab) openedInPlace()
+        setTab(next)
+      }}
       onRetry={() => void reloadTopics()}
       onJoin={(address) => void onJoin(address)}
       joining={joining}
