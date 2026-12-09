@@ -116,7 +116,8 @@ export function ProjectsView({ title = 'Projects', team, lists, tab, onTab, layo
           ]}
           active={showDeleted ? 'deleted' : 'archived'}
           onChange={(id) => {
-            if (id !== (showDeleted ? 'deleted' : 'archived')) openedInPlace()
+            // Timed only when what shows changes: with nothing archived, Deleted stays whichever is clicked.
+            if (showDeleted !== (id === 'deleted' || lists.archived.length === 0)) openedInPlace()
             setFilter(id === 'deleted' ? 'deleted' : 'archived')
           }}
         />

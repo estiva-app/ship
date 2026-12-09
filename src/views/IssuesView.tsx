@@ -111,7 +111,8 @@ export function IssuesView({ title = 'Issues', team, issues, statuses, mine, sco
           ]}
           active={showDeleted ? 'deleted' : 'archived'}
           onChange={(id) => {
-            if (id !== (showDeleted ? 'deleted' : 'archived')) openedInPlace()
+            // Timed only when what shows changes: with nothing archived, Deleted stays whichever is clicked.
+            if (showDeleted !== (id === 'deleted' || archived.length === 0)) openedInPlace()
             setFilter(id === 'deleted' ? 'deleted' : 'archived')
           }}
         />
