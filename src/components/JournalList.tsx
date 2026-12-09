@@ -9,7 +9,7 @@
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { IconNotebook, IconX } from '@tabler/icons-react'
-import { Avatar, Button, Card, EmptyState, IconButton, Link, MetaText, SectionHeader, SkeletonBar, Tabs, cn } from '@estiva-app/ui'
+import { AgentStar, Avatar, Button, Card, EmptyState, IconButton, Link, MetaText, SectionHeader, SkeletonBar, Tabs, cn, type AgentOf } from '@estiva-app/ui'
 import type { JournalEntry, JournalRead } from '@/api/useJournal'
 import { JournalWordChip } from '@/components/JournalWordChip'
 import { ago, agoOrDate, day } from '@/lib/time'
@@ -34,6 +34,8 @@ export interface JournalPeople {
   pictureOf?: (pubkey: string) => string | undefined
   /** An agent's key: its face is the kit's robot, as everywhere else it writes. */
   isBot?: (pubkey: string) => boolean
+  /** Concept (agent-as-its-person): for a person's agent's key, the person it is drawn as, with the agent. */
+  personOf?: (pubkey: string) => { name: string; picture?: string; agent: AgentOf } | undefined
 }
 
 /**
@@ -99,8 +101,9 @@ function TitleWithDot({ title, isNew }: { title: string; isNew: boolean }) {
  * One entry, read like a changelog: who and when on a quiet first row with its word, what happened as its title, then
  * what waits on you or what replaced it. Its why is read where it opens.
  */
-function JournalEntryRow({ entry, entries, isNew, selected, onOpen, nameOf, pictureOf, isBot, onAnswer, answering }: EntryProps) {
-  const name = nameOf(entry.author)
+function JournalEntryRow({ entry, entries, isNew, selected, onOpen, nameOf, pictureOf, isBot, personOf, onAnswer, answering }: EntryProps) {
+  const twin = personOf?.(entry.author)
+  const name = twin?.name ?? nameOf(entry.author)
   const ended = ENDED.has(entry.status)
   const asks = entry.status === 'proposed' && onAnswer
   const said = ended || (entry.status === 'proposed' && !onAnswer) ? STATUS_WORD[entry.status] : undefined
@@ -108,8 +111,13 @@ function JournalEntryRow({ entry, entries, isNew, selected, onOpen, nameOf, pict
   return (
     <Card fill="none" hover="fill" quietUntilHover onPress={onOpen} selected={selected} className="flex flex-col gap-1 p-3">
       <span className="flex h-6 min-w-0 items-center gap-2">
-        <Avatar name={name} size={20} {...(isBot?.(entry.author) ? { bot: true } : { src: pictureOf?.(entry.author) })} />
+        {twin ? (
+          <Avatar name={twin.name} src={twin.picture} agent={twin.agent} size={20} />
+        ) : (
+          <Avatar name={name} size={20} {...(isBot?.(entry.author) ? { bot: true } : { src: pictureOf?.(entry.author) })} />
+        )}
         <span className="min-w-0 truncate text-caption text-text-secondary">{name}</span>
+        {twin && <AgentStar agent={twin.agent} className="-ml-1" />}
         <span className="shrink-0">
           <MetaText tone="muted">· {agoOrDate(entry.createdAt)}</MetaText>
         </span>
