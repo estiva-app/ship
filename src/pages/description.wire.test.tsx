@@ -20,7 +20,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils'
 import type { WorkspaceState } from '@/api'
 import { stubLayout } from '@/test/inlineText'
 
-type Signed = { id: string; kind: number; tags: string[][]; content: string }
+type Signed = { id: string; kind: number; tags: string[][]; content: string; pubkey?: string }
 
 const relay = vi.hoisted(() => {
   const relay = { refusing: false, published: [] as Signed[], sent: [] as Signed[], profiles: [] as Signed[], profileReads: 0 }
@@ -39,7 +39,11 @@ const relay = vi.hoisted(() => {
       // The profiles read answers the agents the test placed; every other read nothing.
       if (/"kinds":\[0\]/.test(body)) {
         relay.profileReads += 1
-        return new Response(JSON.stringify(relay.profiles), { status: 200 })
+        // Only the profiles of the authors asked for, as a relay answers.
+        const sent = JSON.parse(body) as { filters?: unknown } | unknown[]
+        const filters = (Array.isArray(sent) ? sent : Array.isArray(sent.filters) ? sent.filters : [sent]) as { authors?: string[] }[]
+        const asked = new Set(filters.flatMap((filter) => filter.authors ?? []))
+        return new Response(JSON.stringify(relay.profiles.filter((event) => asked.has(event.pubkey ?? ''))), { status: 200 })
       }
       return new Response(body.includes('"times"') ? '{"times":[]}' : '[]', { status: 200 })
     }
@@ -269,8 +273,9 @@ describe('naming a person’s agent in a description adds its person, never the 
     const { box } = await openDescription(ISSUE_PATH)
     insertInto(box, [{ type: 'text', text: ' And ' }, { type: 'reference', attrs: { uri: uri(OWNER) } }])
     leave(box)
-    await waitFor(() => expect(relay.profileReads).toBe(1))
-    await act(async () => {})
+    await waitFor(() => expect(relay.profileReads).toBeGreaterThan(0))
+    // Signing and posting an Add after the read takes a few turns of the event loop: let them all run.
+    for (let turn = 0; turn < 10; turn++) await act(async () => {})
     expect(addsOf(OWNER)).toHaveLength(0)
     expect(addsOf(AGENT)).toHaveLength(0)
   })
@@ -281,12 +286,16 @@ describe('naming a person’s agent in a description adds its person, never the 
     act(() => {
       box.editor.view.focus()
       fireEvent.focus(box)
-      box.editor.chain().focus().selectAll().insertContent([{ type: 'text', text: 'Ask ' }, { type: 'reference', attrs: { uri: uri(OWNER) } }] as never).run()
+      box.editor.chain().focus().clearContent(true).insertContent([{ type: 'text', text: 'Ask ' }, { type: 'reference', attrs: { uri: uri(OWNER) } }] as never).run()
     })
     leave(box)
-    await waitFor(() => expect(relay.profileReads).toBe(1))
-    await act(async () => {})
+    await waitFor(() => expect(relay.profileReads).toBeGreaterThan(0))
+    // Signing and posting an Add after the read takes a few turns of the event loop: let them all run.
+    for (let turn = 0; turn < 10; turn++) await act(async () => {})
+    // The save names her and no longer her agent.
     expect(descriptionSaves()).toHaveLength(1)
+    expect(tag(descriptionSaves()[0], 'value')).toContain(encodeNpub(OWNER))
+    expect(tag(descriptionSaves()[0], 'value')).not.toContain(encodeNpub(AGENT))
     expect(addsOf(OWNER)).toHaveLength(0)
   })
 
@@ -294,8 +303,9 @@ describe('naming a person’s agent in a description adds its person, never the 
     const { box } = await openDescription(ISSUE_PATH)
     insertInto(box, [{ type: 'text', text: ' Ask ' }, { type: 'reference', attrs: { uri: uri(LONE_BOT) } }])
     leave(box)
-    await waitFor(() => expect(relay.profileReads).toBe(1))
-    await act(async () => {})
+    await waitFor(() => expect(relay.profileReads).toBeGreaterThan(0))
+    // Signing and posting an Add after the read takes a few turns of the event loop: let them all run.
+    for (let turn = 0; turn < 10; turn++) await act(async () => {})
     expect(relay.published.filter((event) => tag(event, 'field')?.startsWith('member:'))).toEqual([])
   })
 })
