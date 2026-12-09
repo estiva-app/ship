@@ -14,7 +14,7 @@
  * is, the layer has failed and that belongs on PRO-7 rather than being worked
  * around here.
  */
-import { FILE_KINDS, changeTypeOf, pointerToAddress, referenceToPointer, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
+import { changeTypeOf, pointerToAddress, referenceToPointer, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
 import type { CreatableKindRead, LauncherApplied, LauncherApply } from '@estiva-app/launcher'
 import type { AddressPointer } from '@estiva-app/protocol'
 import { failureReason } from './failureReason'
@@ -225,15 +225,14 @@ export function isEventReference(reference: string): boolean {
  * Miky, 9 Dec 2026 (HIGH-4 /land): "Open it in Leaf". Ship answers for a highlight only once a project adds it
  * (record a-highlight-is-made-on-one-side-and-used-on-the-other-and-only-the-using-app-answers-for-itself).
  */
-export async function highlightOnItsPage(naddr: string, pageId: string, read: QueryFn = loadQuery()): Promise<string | undefined> {
-  const [page] = await read([{ kinds: [...FILE_KINDS].filter((k) => k !== KIND_HIGHLIGHT), '#d': [pageId], limit: 1 }])
+export async function highlightOnItsPage(naddr: string, pageId: string): Promise<string | undefined> {
+  // Only a Leaf page: a highlight marked from a message names a topic, whose app does not open a highlight's link.
+  const [page] = await loadQuery()([{ kinds: [LEAF_DOCUMENT], '#d': [pageId], limit: 1 }])
   if (!page) return undefined
   const object = await resolveForeign(`${page.kind}:${page.pubkey}:${pageId}`)
   const url = object?.openUrl ? safeLink(object.openUrl) : undefined
   return url ? highlightLinkOn(url, naddr) : undefined
 }
-
-const KIND_HIGHLIGHT = 30852
 
 export interface ResolveOptions {
   /**

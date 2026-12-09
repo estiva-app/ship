@@ -12,7 +12,7 @@
  */
 import type { ThreadsWanted, WorkspaceEvents } from '../nostr/store'
 import type { Directory } from '../nostr/profiles'
-import { RelayBusyError, naddrToAddr } from '@estiva-app/protocol'
+import { RelayBusyError, addrToNaddr, naddrToAddr } from '@estiva-app/protocol'
 
 export type { Change, Issue, Project } from '../nostr/files'
 export type { Conversation, Message } from '../nostr/conversations'
@@ -317,7 +317,7 @@ export async function resolveInbound(
     const page = file?.root.tags.find((t) => t[0] === 'o')?.[1]
     if (!page) return null
     // Readable here, so never "you may not have access": with no page or no link to it, the app says so (HIGH-4).
-    const url = await highlightOnItsPage(naddr, page).catch((error: unknown) => {
+    const url = await highlightOnItsPage(addrToNaddr(linked), page).catch((error: unknown) => {
       if (error instanceof RelayBusyError) throw error
       return undefined
     })
