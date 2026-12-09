@@ -11,7 +11,7 @@
  *
  * Pure parsing plus a small in-memory directory. The fetch lives in `store.ts`.
  */
-import type { SignedEvent } from '@estiva-app/protocol'
+import { ownerOf, type SignedEvent } from '@estiva-app/protocol'
 import { KIND } from './kinds'
 
 /** A person, as the relay describes them. Every field is optional — a profile is free text. */
@@ -29,6 +29,8 @@ export interface Profile {
    * not say so.
    */
   bot?: boolean
+  /** An agent's person: the NIP-OA tag its owner signed over its key, verified (protocol's `ownerOf`). */
+  owner?: string
   /** `created_at`, kept so a later profile can replace an earlier one. */
   createdAt: number
 }
@@ -70,6 +72,7 @@ export function parseProfile(event: SignedEvent): Profile | null {
     nip05: str('nip05'),
     about: str('about'),
     bot: meta.bot === true,
+    ...(ownerOf(event) ? { owner: ownerOf(event) } : {}),
     createdAt: event.created_at,
   }
 }
