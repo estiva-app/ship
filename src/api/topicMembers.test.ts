@@ -113,3 +113,31 @@ describe('a topic an agent made lists the agent’s owner (THEJ-2)', () => {
     }
   })
 })
+
+describe('a private team’s Everyone topic lists the team’s members among its people (PRI-13)', () => {
+  it('the topic’s page and Explore’s Members name a member of the team who never joined the topic', async () => {
+    const RELAY = 'e'.repeat(64)
+    const PRIVATE = '6f0b2c4d-8e1a-4b3c-9d5e-7f6a8b9c0d1e'
+    const FRONT = '7a1c3e5f-9b2d-4c4e-8f6a-1b3d5f7a9c2e'
+    const d = '2c4e6a8b-0d1f-4a3c-9e5b-7d9f1b3c5e7a'
+    const ask = `30840:${ME}:${d}`
+    const added = [
+      event({ kind: 39000, pubkey: RELAY, tags: [['d', PRIVATE], ['name', 'Leadership'], ['private'], ['front', FRONT]] }),
+      event({ kind: 39000, pubkey: RELAY, tags: [['d', FRONT], ['name', 'Leadership'], ['front-of', PRIVATE], ['closed']] }),
+      event({ kind: 30890, pubkey: RELAY, tags: [['d', PRIVATE]] }),
+      event({ kind: 30890, pubkey: RELAY, tags: [['d', FRONT], ['a', ask, '', 'space']] }),
+      event({ kind: 39002, pubkey: RELAY, tags: [['d', PRIVATE], ['p', ME], ['p', KATERINA]] }),
+      event({ kind: 9021, pubkey: KATERINA, tags: [['h', PRIVATE]] }),
+      event({ kind: 30840, tags: [['d', d], ['h', FRONT]] }),
+    ]
+    stored.push(...added)
+    try {
+      const { listed } = await readTopicPlace({ address: ask, folder: FRONT })
+      expect(listed.map((p) => p.pubkey)).toContain(KATERINA)
+      const members = await readTopicMembers([{ address: ask, folder: FRONT } as typeof topic])
+      expect(members.get(ask)).toContain(KATERINA)
+    } finally {
+      for (const e of added) stored.splice(stored.indexOf(e), 1)
+    }
+  })
+})

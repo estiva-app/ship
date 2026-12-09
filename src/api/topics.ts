@@ -273,7 +273,7 @@ export function useTopicPlace(topic: { address: string; folder: string } | undef
   const load = useCallback(async () => {
     if (!topic) return
     try {
-      const value = await readPastLimit(() => readTopicPlace(topic), () => onKey.current === key)
+      const value = await readPastLimit(() => readTopicPlace(topic, heldFolders()), () => onKey.current === key)
       if (onKey.current !== key) return
       setAnswer({ key, value })
     } catch (error) {
@@ -561,7 +561,7 @@ const activity = perTopicRead<number>(async (topics) => (await readTopicActivity
  * Who each topic lists, by key (record a-place-lists-who-chose-a-level-and-its-teams-members): Explore's Members, a count and faces.
  * Read once per topic in a tab, not again on return: it reads each topic's whole roster and changes, and a count a minute old orders nothing.
  */
-const members = perTopicRead<string[] | undefined>((topics) => readTopicMembers(topics), { onReturn: false })
+const members = perTopicRead<string[] | undefined>((topics) => readTopicMembers(topics, heldFolders()), { onReturn: false })
 
 export const useTopicActivity = activity.useRead
 export const useTopicMembers = members.useRead
