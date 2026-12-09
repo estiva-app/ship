@@ -19,6 +19,7 @@ import { act, type Say } from './act'
 import { copyFileLink, copyText, pickerPeople } from './ProjectPage'
 import { useTopicConversation } from './topicConversation'
 import { placedIn } from '@/lib/placement'
+import { BoxReadersContext, useBoxReaders } from '@/components/conversations/readers'
 
 
 /** What another app's file is, as Leaf's rows say it: its app's own noun for it ("Board"), else its kind. */
@@ -196,6 +197,8 @@ export function TopicPage({
   const { place, reload: reloadPlace } = useTopicPlace(topic && !sendsOn ? topic : undefined)
   const members = useMemo(() => (place ? new Map(place.listed.map((listed) => [listed.pubkey, listed])) : undefined), [place])
   const people = useMemo(() => pickerPeople(state, directory), [state, directory])
+  // A topic inside a private team: its boxes warn of a mention of someone outside it (PRI-12).
+  const readers = useBoxReaders(folders, topic?.folder)
 
   useTabTitle(page && !sendsOn ? page.title : undefined)
 
@@ -220,7 +223,9 @@ export function TopicPage({
       conversation={
         // An archived topic takes no message, as an archived file's comments do not (Decided 2026-10-17).
         // Said as the approved story says it: where to bring it back.
-        <ThreadList {...conversation.list} disabledReason={page?.archived ? archivedLine({}, undefined, { in: 'Peek', to: 'reply' }) : undefined} className="min-h-0 flex-1" />
+        <BoxReadersContext.Provider value={readers}>
+          <ThreadList {...conversation.list} disabledReason={page?.archived ? archivedLine({}, undefined, { in: 'Peek', to: 'reply' }) : undefined} className="min-h-0 flex-1" />
+        </BoxReadersContext.Provider>
       }
       members={
         topic && (

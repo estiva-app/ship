@@ -16,6 +16,7 @@ import { useMentionPeople } from '@/components/editing/mentionables'
 import { MessageCard, MessageChip } from '@/components/ui/MessageLinks'
 import { PartCard } from '@/components/ui/PartCard'
 import { referenceOfValue, sameFiles, type Answer, type Picks } from './shared'
+import { BoxReadersContext } from './readers'
 
 /**
  * Ship's comment box: estiva-ui's `CommentBox`, the one box every app writes a
@@ -115,6 +116,8 @@ export interface ConversationBoxProps {
 
 export function ConversationBox({ kind, onSend, references, captions, nameOf, resolved, here, draftKey, drafts = DEFAULT_DRAFTS, upload = uploadAttachment, closed, autoFocus, editing, className }: ConversationBoxProps) {
   const people = useMentionPeople()
+  // Only a private team's members read it: the kit's box warns of a mention of anyone else (PRI-12).
+  const readers = useContext(BoxReadersContext)
   // The latest people and captions, for the labels a draft or an edit opens with: the directory may land after the box.
   const latest = useRef({ people, nameOf, captions })
   latest.current = { people, nameOf, captions }
@@ -231,6 +234,7 @@ export function ConversationBox({ kind, onSend, references, captions, nameOf, re
         send={send}
         under={under}
         closed={closed ? { reason: closed } : undefined}
+        {...(readers ? { readers } : {})}
         autoFocus={autoFocus}
         className={className}
       />
