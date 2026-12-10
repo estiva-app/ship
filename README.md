@@ -252,3 +252,7 @@ Two things those patches decide, beyond registering the numbers:
 - **30850/30851/1851 require `h`** at ingest. The Folder is not optional, and
   since several apps write these kinds, one of them forgetting would put an
   unreachable object into the shared space that nobody can unpublish.
+
+## License
+
+[Apache-2.0](LICENSE). Copyright 2026 Estiva.
