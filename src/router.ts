@@ -139,8 +139,8 @@ export type ProjectView = 'table' | 'board'
  * short. An old `?tab=activity` opens Overview, its comments beside it, which
  * is where the conversation it meant is now; an issue's, its one page.
  */
-export type ProjectTab = 'overview' | 'issues' | 'journal'
-const PROJECT_TABS: ProjectTab[] = ['overview', 'issues', 'journal']
+export type ProjectTab = 'overview' | 'issues' | 'insights' | 'journal' | 'risks'
+const PROJECT_TABS: ProjectTab[] = ['overview', 'issues', 'insights', 'journal', 'risks']
 
 /** The Projects page's tabs, by what each status means (SHIPS-7); Active is the one a bare link opens. */
 export type ProjectsTab = 'all' | 'planned' | 'active' | 'completed' | 'archived'

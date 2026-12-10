@@ -86,6 +86,9 @@ import { useJournal, useJournalNew, useTodo } from '@/api/useJournal'
 import { ProjectJournal } from '@/components/JournalList'
 import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
+import { useSuggestionActions } from './suggestionActions'
+import { useSuggestedSignals } from '@/api/useSuggestedSignals'
+import { NewlySuggested } from '@/components/NewlySuggested'
 import { JournalEntryColumn, TodoMadeAnIssue, TodoNotPlaced } from '@/components/JournalEntryColumn'
 import { issueAnswerOf, moveOf, ScopeToDecide, todoStanding, type TodoAnswers } from '@/components/ScopeToDecide'
 import { cannotTakeIn, placeOf as scopePlaceOf, useScope, type ScopeLine } from '@/api/useScope'
@@ -786,6 +789,8 @@ export function ProjectPage({
     return held ? (held.milestones ?? []) : undefined
   }, [state.projects])
   const scope = useScope(journal, { project: project?.addr, isPerson, parentGone, milestonesOf, projectsKnown: !partial })
+  const suggested = useSuggestedSignals(project ? { id: project.id, team: project.contentFolder, address: project.addr } : undefined, isPerson)
+  const suggestionActions = useSuggestionActions(project, say, suggested.reread)
   const projectTitle = useCallback((address: string) => state.projects.find((p) => p.addr === address)?.title, [state.projects])
   const foundIn = useCallback(
     (about: string) => {
@@ -1196,6 +1201,20 @@ export function ProjectPage({
           />
         }
         journalNew={tab !== 'journal' && journal.state === 'ready' && journal.entries.some(isNewEntry)}
+        {...(suggested.state === 'ready' && !(deleted || archive || outsideReason)
+          ? {
+              suggestedOn: (on: ProjectTab) => suggested.signals.some((s) => s.tab === on),
+              suggested: (on: ProjectTab) => (
+                <NewlySuggested
+                  signals={suggested.signals.filter((s) => s.tab === on)}
+                  nameOf={directory.nameOf}
+                  busy={suggestionActions.busy}
+                  onAdd={suggestionActions.add}
+                  onDecline={suggestionActions.decline}
+                />
+              ),
+            }
+          : {})}
         scope={
           <ScopeToDecide
             read={scope}

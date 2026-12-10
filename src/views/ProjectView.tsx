@@ -155,17 +155,26 @@ export interface ProjectViewProps {
   entryColumn?: ReactNode
   /** Scope to decide, Later and Not doing, under the issues on the Issues tab, in both views (SCO-5). */
   scope?: ReactNode
+  /** Newly suggested (HIGH-6): the signals suggested to this project whose word belongs on a tab, at its top. */
+  suggested?: (tab: ProjectTab) => ReactNode
+  /** Whether anything waits under Newly suggested on a tab: an empty Insights or Risks tab says so instead. */
+  suggestedOn?: (tab: ProjectTab) => boolean
 }
 
-/** Overview, Issues and the Journal (THE-28): its dot while an entry in it is new to you. */
+/**
+ * Overview, Issues, Insights, the Journal (THE-28; its dot while an entry in it is new to you) and Risks & questions
+ * (HIGH-6), in the approved story's order.
+ */
 export const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; unread?: boolean }[] => [
   { id: 'overview', label: 'Overview' },
   { id: 'issues', label: 'Issues' },
+  { id: 'insights', label: 'Insights' },
   { id: 'journal', label: 'Journal', unread: journalNew },
+  { id: 'risks', label: 'Risks & questions' },
 ]
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, readers, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, readers, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, suggested, suggestedOn }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -232,7 +241,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
               />
             )}
             {/* Not on the Journal: what is written there is an update or a decision, never an issue. The row keeps its height. */}
-            {onAddIssue && tab !== 'journal' && (
+            {onAddIssue && (tab === 'overview' || tab === 'issues') && (
               <Button variant="primary" onClick={onAddIssue} disabledReason={readOnlyReason}>
                 Add issue
               </Button>
@@ -252,6 +261,9 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
         )}
 
         {tab === 'issues' && archivedNotice}
+        {tab !== 'overview' && suggested?.(tab)}
+        {tab === 'insights' && !suggestedOn?.('insights') && <EmptyState scope="section" message="No insights yet." />}
+        {tab === 'risks' && !suggestedOn?.('risks') && <EmptyState scope="section" message="No risks or questions yet." />}
         {tab === 'issues' &&
           (plan && view === 'table' ? (
             // Its milestones draw even before an issue is in one: each says it has none yet.

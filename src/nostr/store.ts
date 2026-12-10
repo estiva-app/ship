@@ -27,6 +27,7 @@ import {
   type CommentRef,
 } from './events'
 import { findNaddrs, naddrToAddr, buildReaction, buildResolution, buildEdit, buildDeletion as buildEventDeletion, imetaTag, needsRelayKey, RELAY_KEY_FILTER, type Authored } from '@estiva-app/protocol'
+import { answering, buildDecline, buildUndoDecline, type Suggestion } from '@estiva-app/interop'
 import { DELETED_FIELD, FORM_FIELD, ISSUE_MILESTONE_FIELD, createFile, finishCreating, listFiles, listsField, openFile, writeChange, writeChanges, writeMilestoneChange, TEXT_FIELD, type CreateFileArgs, type CreateFileResult, type FieldWrite, type FileFields, type WriteChangeResult } from '@estiva-app/interop'
 import { createLoadQuery, withTimes, type TimesFn, planArchiveFolder, planCreateFolder, planDeleteFolder, planListInTopic, planMoveFromFolders, planPlaceFile, planRemoveFromTopic, planRenameFolder, readMentionedIn, readMoveRefusal, type ListHolder, type FolderRef, type MovableFile, type MoveRefusal } from '@estiva-app/interop'
 import { readState, type FolderState } from './read'
@@ -1671,6 +1672,53 @@ export class Store {
       if (written.ok) return { ok: true }
       return { ok: false, reason: 'refused' in written ? written.refused : 'The topic changed at the same time. Try again.' }
     }
+  }
+
+  /**
+   * Add a suggested signal to a project (HIGH-6): the project lists it, a `lists:<d>` = `true` change on the project
+   * (SPEC §6.14) marked as accepting Claude's suggestion (§6.16), signed by the person who pressed Add. The signal
+   * itself is not changed; the add keeps it for the project's readers.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-that-uses-a-signal-lists-it-on-its-own-file-and-the-add-counts-for-that-files-readers.md
+   */
+  async addSuggestedSignal(args: { project: ListHolder; signal: string; suggestion: string }): Promise<PublishResult> {
+    const [kind, pubkey, ...d] = args.project.address.split(':')
+    const pointer = { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }
+    const query = this.read
+    const field = listsField(args.signal)
+    const opened = await openFile(query, pointer, { text: false }).catch(() => undefined)
+    const prev = opened ? (opened.fields[field]?.id ?? opened.root.id) : undefined
+    if (!prev) return { ok: false, reason: 'The project could not be read just now, so nothing was changed. Try again.' }
+    const written = await writeChange({
+      field,
+      value: 'true',
+      prev,
+      build: (input) =>
+        answering(planListInTopic(this.signer.pubkey, input.createdAtMs, { topic: args.project, file: args.signal, prev: input.prev })[0]!, args.suggestion, 'accepts'),
+      sign: (event) => this.signer.sign(event),
+      publish: async (event) => {
+        const result = await this.relay.publish(event)
+        return { ok: result.ok, reason: result.reason, eventId: event.id }
+      },
+      query,
+      current: async (asked) => (await openFile(query, pointer, { text: false }))?.fields[asked]?.event,
+    }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
+    if (written.ok) return { ok: true }
+    return { ok: false, reason: 'refused' in written ? written.refused : 'The project changed at the same time. Try again.' }
+  }
+
+  /** "Not for this project" on a suggested signal (HIGH-6): a `kind:9101` declining it (§6.16). Answers its id, for Undo. */
+  async declineSuggestion(suggestion: Suggestion): Promise<PublishResult & { id?: string }> {
+    const event = await this.signer.sign(buildDecline({ pubkey: this.signer.pubkey, suggestion, createdAtMs: Date.now() }))
+    const result = await this.relay.publish(event)
+    return result.ok ? { ok: true, id: event.id } : result
+  }
+
+  /** Undo a "Not for this project": the person deletes their own `9101` and the suggestion waits again (§6.16). */
+  async undoDecline(declineId: string, team: string): Promise<PublishResult> {
+    const pubkey = this.signer.pubkey
+    const built = buildUndoDecline({ pubkey, decline: { id: declineId, pubkey }, team, createdAtMs: Date.now() })
+    if (typeof built === 'string') return { ok: false, reason: built }
+    return this.publish(built)
   }
 
   /**

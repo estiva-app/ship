@@ -25,6 +25,7 @@ import { nip44 } from './nip44'
 import { mutedFilter, parseMutedBlob, serializeMutedBlob, type Following } from '@estiva-app/conversation'
 import type { SignedEvent } from '@estiva-app/protocol'
 import type { ReadTopic } from '@estiva-app/interop'
+import type { SuggestedSignal } from './useSuggestedSignals'
 
 /**
  * The writes (REW-5). Every one changes exactly one object, by design —
@@ -83,6 +84,27 @@ async function publish(action: () => Promise<PublishResult>): Promise<WriteResul
 }
 
 // ── Projects ────────────────────────────────────────────────────────────────
+
+/**
+ * Newly suggested (HIGH-6): Add lists the signal on the project, accepting Claude's suggestion; ✕ turns it down for
+ * this project, and Undo deletes that no, so it waits again. The signal itself is never changed.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-that-uses-a-signal-lists-it-on-its-own-file-and-the-add-counts-for-that-files-readers.md
+ */
+export const signalSuggestionWrites = {
+  add: (project: Project, signal: SuggestedSignal) =>
+    publish(() => store.addSuggestedSignal({ project: { address: project.addr, folder: project.contentFolder }, signal: signal.d, suggestion: signal.suggestion.id })),
+  /** The decline's id on success, for Undo. */
+  async decline(signal: SuggestedSignal): Promise<WriteResult & { id?: string }> {
+    let id: string | undefined
+    const written = await publish(async () => {
+      const result = await store.declineSuggestion(signal.suggestion)
+      id = result.id
+      return result
+    })
+    return written.ok && id ? { ok: true, id } : written
+  },
+  undoDecline: (declineId: string, team: string) => publish(() => store.undoDecline(declineId, team)),
+}
 
 /**
  * Join or leave an issue or a project yourself, or add somebody to it (SHI-31,
