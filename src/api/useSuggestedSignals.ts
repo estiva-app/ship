@@ -163,7 +163,8 @@ export function suggestedSignals(
       markedBy: root.pubkey,
       markedAt,
       why: suggestion.reason,
-      ...(page ? { page: { title: page.fields.title?.value ?? setOnRoot(page.root, 'title') ?? '', address: page.address } } : {}),
+      // A Leaf page carries its first title as a plain `title` tag on its record (448 of 448 on 10 Dec).
+      ...(page ? { page: { title: page.fields.title?.value ?? setOnRoot(page.root, 'title') ?? page.root.tags.find((t) => t[0] === 'title')?.[1] ?? '', address: page.address } } : {}),
       by: event.pubkey,
       at: suggestion.at,
     })
