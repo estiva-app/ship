@@ -273,6 +273,8 @@ export interface ProjectJournalProps extends Omit<JournalTimelineProps, 'entries
   onRetry?: () => void
   /** The box to write an update or a decision in, at the top; absent where nobody may write. */
   box?: ReactNode
+  /** A line under the box, over the entries: what could not be read beside them (HIGH-7: the signals added from Leaf). */
+  notice?: ReactNode
 }
 
 /** Entries still coming, shaped as they draw: the filters' row, then each entry's who-and-when row over its title. */
@@ -299,7 +301,13 @@ function JournalSkeleton() {
 const TITLE_WIDTHS = ['62%', '48%', '70%', '40%']
 
 /** The project's Journal tab: the box, the filters, then the timeline, at the reading width. */
-export function ProjectJournal({ read, onRetry, box, ...timeline }: ProjectJournalProps) {
+export function ProjectJournal({ read, onRetry, box: writeBox, notice, ...timeline }: ProjectJournalProps) {
+  const box = (
+    <>
+      {writeBox}
+      {read.state === 'ready' && notice}
+    </>
+  )
   const [filter, setFilter] = useState<JournalFilter>('all')
   // Loading and a failed read keep the box where it will stay: writing waits on no read, and nothing jumps when the
   // entries land (Katerina, 1 December).

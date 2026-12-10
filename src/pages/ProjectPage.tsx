@@ -1107,8 +1107,9 @@ export function ProjectPage({
   // What waits, less what was answered here and its read has not caught up with yet.
   const waitingSignals = suggested.state === 'ready' ? suggested.signals.filter((s) => !suggestionActions.gone.has(s.suggestion.id)) : []
   // The signal open beside Insights or Risks & questions: an added one, else one still waiting there.
+  // On the Journal, an added one is among its entries; a suggested Decision or Update opens here.
   const openedSignal = ((): { entry: JournalEntry; waiting?: SuggestedSignal } | undefined => {
-    if (!entryId || (tab !== 'insights' && tab !== 'risks')) return undefined
+    if (!entryId || (tab !== 'insights' && tab !== 'risks' && tab !== 'journal')) return undefined
     const addedOne = addedSignalsHere.find((s) => s.d === entryId && s.tab === tab)
     if (addedOne) return { entry: entryOfAdded(addedOne, project.id) }
     const waiting = waitingSignals.find((s) => s.d === entryId && s.tab === tab)
@@ -1118,7 +1119,11 @@ export function ProjectPage({
     !(deleted || archive)
       ? waitingSignals
           .filter((s) => s.tab === on)
-          .map((s) => ({ key: s.suggestion.id, at: Math.floor(s.at / 1000), row: <SuggestedRow signal={s} {...suggestedProps} /> }))
+          .map((s) => ({
+            key: s.suggestion.id,
+            at: Math.floor(s.at / 1000),
+            row: <SuggestedRow signal={s} {...suggestedProps} {...(on === 'journal' ? { onOpen: () => openSignal('journal', s.d), selected: s.d === entryId } : {})} />,
+          }))
       : []
 
   const progress = progressOf(issues)
@@ -1245,6 +1250,8 @@ export function ProjectPage({
             isBot={(key) => directory.personOf(key)?.bot === true}
             authorOf={(key) => authorOf(directory, key)}
             waiting={waitingRows('journal')}
+            // The Decisions and Updates added from Leaf pages are read apart: a failed read says so, never reads as none.
+            {...(added.state === 'error' ? { notice: <EmptyState scope="section" message="Couldn’t load what was added from Leaf." action={{ label: 'Try again', onClick: () => void added.reread() }} /> } : {})}
             // Archived or deleted, nothing is written to its Journal, as nothing is commented (Decided 2026-10-17).
             {...(deleted || archive || outsideReason
               ? {}
@@ -1268,6 +1275,9 @@ export function ProjectPage({
                   // Waiting first, then what was added, grouped by word (HIGH-7); each opens beside the list.
                   <>
                     <NewlySuggested signals={waitingSignals.filter((s) => s.tab === on)} {...suggestedProps} onOpen={(s) => openSignal(on, s.d)} openId={entryId} />
+                    {(on === 'insights' || on === 'risks') && added.state === 'error' && (
+                      <EmptyState scope="section" message="Couldn’t load what was added." action={{ label: 'Try again', onClick: () => void added.reread() }} />
+                    )}
                     {(on === 'insights' || on === 'risks') && (
                       <AddedSignals tab={on} signals={addedSignalsHere.filter((s) => s.tab === on)} {...(entryId ? { openId: entryId } : {})} onOpen={(s) => openSignal(on, s.d)} nameOf={suggestedProps.nameOf} pictureOf={suggestedProps.pictureOf} isBot={suggestedProps.isBot} />
                     )}
@@ -1324,7 +1334,7 @@ export function ProjectPage({
                 {...(lookup.state === 'elsewhere' ? { elsewhere: { ...lookup, ...elsewhereProject(lookup.about) } } : {})}
               />
             ) : undefined
-          ) : (tab === 'insights' || tab === 'risks') && openedSignal ? (
+          ) : (tab === 'insights' || tab === 'risks' || (tab === 'journal' && !entry)) && openedSignal ? (
             // An added or suggested signal beside its tab (HIGH-7): its words, its page, and Add and ✕ while it waits.
             <JournalEntryColumn
               entry={openedSignal.entry}

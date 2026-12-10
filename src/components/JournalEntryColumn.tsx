@@ -19,7 +19,7 @@ import { loadQuery } from '@/api/foreign'
 import type { DirectoryView } from '@/api/useDirectory'
 import { HIGHLIGHT_KIND, type JournalEntry } from '@/api/useJournal'
 import { ThreadList } from '@/components/conversations/ThreadList'
-import { SignalSourceDetails, type SignalAnswer } from '@/components/SignalSourceDetails'
+import { SignalAnswerButtons, SignalQuotes, SignalSourceDetails, type SignalAnswer } from '@/components/SignalSourceDetails'
 import { ShipRichText } from '@/components/ui/ShipRichText'
 import { agoOrDate, day } from '@/lib/time'
 import { useMarkRead } from '@/lib/useMarkRead'
@@ -505,6 +505,8 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
         ) : text ? (
           <ShipRichText value={text.value} format={text.format} nameOf={nameOf} />
         ) : null}
+        {/* A signal from a Leaf page says its quoted words here, where an entry's text sits (HIGH-7). */}
+        {entry.source && <SignalQuotes source={entry.source} />}
         {/* 16px over its pickers, whatever stands above them (its text, or the byline when it has none): 4px more than
             the 12px between the rest (Katerina, 1 December). */}
         {/* A To-do says where it stands in its notice, not with a status picker (the Scope to decide story). */}
@@ -523,7 +525,15 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
           <Divider />
         </section>
       )}
-      {entry.source && !todo && <SignalSourceDetails source={entry.source} nameOf={nameOf} {...(signalAnswer ? { answer: signalAnswer } : {})} />}
+      {entry.source && !todo && signalAnswer && (
+        // A suggested signal waits on you: Add and ✕ in the notice, as an entry waiting for your answer has them.
+        <section className="flex flex-col gap-6" aria-label="Notice">
+          <Divider />
+          <JournalNotice icon={<IconHourglass size={16} stroke={1.5} />} title="Waiting for your answer" action={<SignalAnswerButtons answer={signalAnswer} />} />
+          <Divider />
+        </section>
+      )}
+      {entry.source && !todo && <SignalSourceDetails source={entry.source} nameOf={nameOf} decision={entry.word === 'decision'} />}
       {!todo && !entry.source && hasEntryNotice(entry, actions) && (
         // Its own section, a line above and below, 24px each side of each line, as between every section here.
         <section className="flex flex-col gap-6" aria-label="Notice">

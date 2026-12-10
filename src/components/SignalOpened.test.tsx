@@ -2,7 +2,7 @@
  * HIGH-7: a signal marked in a Leaf page, as a person meets it on a project — under its word on Insights or Risks &
  * questions, in the Journal with the project's own entries, and opened beside the list with its words and its page.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FileFields, ListedFile } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
@@ -116,9 +116,18 @@ describe('a signal opened beside its tab', () => {
     expect(screen.getByText(/Marked by Claude/)).toBeTruthy()
     expect(details).toContain('Added by')
     expect(details).toContain('Miky')
-    expect(details).toContain('“we keep notes private … until access lands”')
     expect(details).toContain('Call about navigation, 3 Dec')
+    // Its words are what it says, over its Details, not one of them.
+    expect(details).not.toContain('we keep notes private')
+    expect(screen.getByText('“we keep notes private … until access lands”')).toBeTruthy()
     expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  it('names whoever added a Decision once, as the one who decided it', () => {
+    const [decision] = addedSignals({ listed: [listed('s2', MIKY)], signals: [signal('s2', 'decision', 'Notes stay private')], pages: [page] }, { isPerson })
+    draw(entryOfAdded(decision!, 'proj'))
+    expect(screen.getByText(/Decided by Miky · marked by Claude/)).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Details' }).textContent).not.toContain('Added by')
   })
 
   it('answers a waiting one with Add and Not for this project', () => {
@@ -127,8 +136,11 @@ describe('a signal opened beside its tab', () => {
     const onDecline = vi.fn()
     draw(entryOfSuggested(waiting, 'proj'), { onAdd, onDecline })
     expect(screen.getByRole('region', { name: 'Details' }).textContent).toContain('It is about private notes')
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Not for this project' }))
+    // The answer waiting on you sits in the notice, as an entry waiting for your answer has it.
+    const notice = within(screen.getByRole('region', { name: 'Notice' }))
+    expect(notice.getByText('Waiting for your answer')).toBeTruthy()
+    fireEvent.click(notice.getByRole('button', { name: 'Add' }))
+    fireEvent.click(notice.getByRole('button', { name: 'Not for this project' }))
     expect(onAdd).toHaveBeenCalledOnce()
     expect(onDecline).toHaveBeenCalledOnce()
   })

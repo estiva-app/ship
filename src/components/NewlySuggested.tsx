@@ -88,10 +88,11 @@ function Words({ signal }: { signal: SuggestedSignal }) {
  * A suggestion in place in a list (HIGH-6; Miky 10 Dec): a Decision or an Update in the Journal at its date, a To-do in
  * Scope to decide, with Add and ✕ on it.
  */
-export function SuggestedRow(props: SuggestedProps & { signal: SuggestedSignal }) {
+export function SuggestedRow({ onOpen, selected, ...props }: SuggestedProps & { signal: SuggestedSignal; onOpen?: () => void; selected?: boolean }) {
   const { signal } = props
   return (
-    <Card fill="surface" aria-label={`Suggested: ${signal.title}`}>
+    // In the Journal it opens beside the list, as an entry does (HIGH-7).
+    <Card fill="surface" aria-label={`Suggested: ${signal.title}`} {...(onOpen ? { onPress: onOpen, selected: !!selected } : {})}>
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <JournalWordChip word={signal.word} />
