@@ -1,0 +1,34 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Projects/PageLink" />
+
+# PageLink
+
+The page a signal was marked in, by its title, opening in the app that draws it.
+
+**Seen in** *Pages*: a project's Newly suggested cards (`Leaf · <page>`) and an
+opened signal's Details, "Marked in" (HIGH-7).
+
+## When
+
+- **A page of another app, named in a line of text**: its title, a link to the
+  page in that app, at the link its manifest gives.
+
+## When not
+
+- **A project, an issue or a topic**: Ship has its own page for each, linked
+  through `linkTo`.
+- **A file drawn as a card or a chip**: the link cards draw it.
+
+## How
+
+```tsx
+<PageLink address={signal.page.address} title={signal.page.title} />
+```
+
+## What it owns
+
+- The page's link: its `openUrl`, `https:` only, opening in a new tab. Never
+  Ship's own `/o/<naddr>`, which lands on Ship's Topics for a page.
+- Its title alone while the page is read, and when its app gives no link;
+  "Untitled page" for a blank one.

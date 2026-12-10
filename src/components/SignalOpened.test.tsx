@@ -2,7 +2,7 @@
  * HIGH-7: a signal marked in a Leaf page, as a person meets it on a project — under its word on Insights or Risks &
  * questions, in the Journal with the project's own entries, and opened beside the list with its words and its page.
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FileFields, ListedFile } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
@@ -122,7 +122,7 @@ describe('a signal opened beside its tab', () => {
     expect(details).toContain('Miky')
     expect(details).toContain('Call about navigation, 3 Dec')
     // Its page opens in Leaf, at the link Leaf gives it, never at Ship's own /o/ (which lands on Ship's Topics).
-    expect((await screen.findByRole('link', { name: 'Call about navigation, 3 Dec' })).getAttribute('href')).toBe(LEAF_URL)
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Call about navigation, 3 Dec' })?.getAttribute('href')).toBe(LEAF_URL))
     // Its words are what it says, over its Details, not one of them.
     expect(details).not.toContain('we keep notes private')
     expect(screen.getByText('“we keep notes private … until access lands”')).toBeTruthy()
