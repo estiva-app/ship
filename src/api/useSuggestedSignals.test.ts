@@ -92,7 +92,7 @@ describe('Newly suggested on a project', () => {
   })
 
   it("carries the finder's why and the page the signal was marked on", () => {
-    const page = { address: `30842:${MIKY}:doc1`, root: signed({ pubkey: MIKY, kind: 30842, created_at: 1, content: '', tags: [['d', 'doc1'], ['set', 'title', 'Pricing notes']] }), fields: {} } as unknown as FileFields
+    const page = { address: `30842:${MIKY}:doc1`, root: signed({ pubkey: MIKY, kind: 30842, created_at: 1, content: '', tags: [['d', 'doc1'], ['title', 'Pricing notes']] }), fields: {} } as unknown as FileFields
     const marked = signal('s1', 'concern')
     marked.root.tags.push(['o', 'doc1'])
     const [s] = suggestedSignals(read([offer('s1')], [marked], { pages: [page] }), project, { isPerson, now: NOW })
