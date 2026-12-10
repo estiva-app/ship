@@ -186,6 +186,9 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
   const [editor, setEditor] = useState<Editor | null>(null)
+  // A suggestion's dot on a tab clears once you have opened that tab, as the approved story has it (HIGH-6).
+  const [seenTabs, setSeenTabs] = useState<ReadonlySet<ProjectTab>>(() => new Set([tab]))
+  if (!seenTabs.has(tab)) setSeenTabs(new Set([...seenTabs, tab]))
   useOpenFile(
     about
       ? {
@@ -231,7 +234,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
           under it, the view switch and Add issue at its end. It stays while the page scrolls, as it did. */}
       <TabRow<ProjectTab>
         aria-label="Project"
-        tabs={tabsOf(journalNew ?? false, (id) => id !== tab && !!suggestedOn?.(id))}
+        tabs={tabsOf(journalNew ?? false, (id) => id !== tab && !seenTabs.has(id) && !!suggestedOn?.(id))}
         active={tab}
         onChange={onTab}
         end={
@@ -268,7 +271,8 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
         )}
 
         {tab === 'issues' && archivedNotice}
-        {(tab === 'insights' || tab === 'risks') && suggested?.(tab)}
+        {(tab === 'insights' || tab === 'risks') &&
+          (suggested ? suggested(tab) : <EmptyState scope="section" message={tab === 'insights' ? 'No insights waiting.' : 'No risks or questions waiting.'} />)}
         {tab === 'issues' &&
           (plan && view === 'table' ? (
             // Its milestones draw even before an issue is in one: each says it has none yet.

@@ -186,6 +186,9 @@ export interface JournalTimelineProps extends JournalPeople, JournalAnswer {
   waiting?: readonly WaitingRow[]
 }
 
+/** One empty list for every timeline with nothing waiting: a fresh `[]` each render would re-run the line's measure for ever. */
+const NONE_WAITING: readonly WaitingRow[] = []
+
 /** A suggestion drawn in place in a list: when it was suggested (seconds), and its row. */
 export interface WaitingRow {
   key: string
@@ -198,7 +201,7 @@ export interface WaitingRow {
  * one's (one element, measured as entries come and change; none for a single entry), the entries 8px apart so a
  * hovered one's fill never touches the next. A suggestion waiting on the project sits at its date, its dot hollow.
  */
-export function JournalTimeline({ entries, label, isNew, openAddress, onOpen, waiting = [], ...people }: JournalTimelineProps) {
+export function JournalTimeline({ entries, label, isNew, openAddress, onOpen, waiting = NONE_WAITING, ...people }: JournalTimelineProps) {
   const list = useRef<HTMLOListElement>(null)
   const [line, setLine] = useState<{ top: number; height: number }>()
   useLayoutEffect(() => {
@@ -213,7 +216,8 @@ export function JournalTimeline({ entries, label, isNew, openAddress, onOpen, wa
         return r.top + r.height / 2 - base
       }
       const top = centre(dots[0]!)
-      setLine({ top, height: centre(dots[dots.length - 1]!) - top })
+      const height = centre(dots[dots.length - 1]!) - top
+      setLine((was) => (was && was.top === top && was.height === height ? was : { top, height }))
     }
     measure()
     // Every browser has it; a test's document has none, and there the first measure stands.
@@ -315,11 +319,12 @@ export function ProjectJournal({ read, onRetry, box, ...timeline }: ProjectJourn
   const tabs = (['all', 'decided', 'updates', 'to-decide'] as const).map((id) => ({
     id,
     label: { all: 'All', decided: 'Decided', updates: 'Updates', 'to-decide': 'To decide' }[id],
-    count: filterJournal(entries, id).length,
+    // A suggestion waiting for an answer is counted where it shows: under All and To decide.
+    count: filterJournal(entries, id).length + (id === 'all' || id === 'to-decide' ? (timeline.waiting?.length ?? 0) : 0),
   }))
   const shown = filterJournal(entries, filter)
   // A suggestion waits for a person's answer: it shows under All and To decide, never under Decided or Updates.
-  const waiting = filter === 'all' || filter === 'to-decide' ? (timeline.waiting ?? []) : []
+  const waiting = filter === 'all' || filter === 'to-decide' ? (timeline.waiting ?? NONE_WAITING) : NONE_WAITING
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       {box}

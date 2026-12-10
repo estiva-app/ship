@@ -5,14 +5,6 @@ import type { SuggestedSignal } from '@/api/useSuggestedSignals'
 import type { Project } from '@/nostr/files'
 import type { Say } from './act'
 
-/** The tab a signal's word lands on when added, as its toast names it. */
-const ADDED_TO: Record<SuggestedSignal['tab'], string> = {
-  issues: 'Issues',
-  insights: 'Insights',
-  journal: 'the Journal',
-  risks: 'Risks & questions',
-}
-
 /**
  * Add and ✕ on a suggested signal (HIGH-6), each with Undo in its toast as the approved story has it. ✕'s Undo deletes
  * the person's own no; Add's Undo writes a second change naming the add (Miky, 10 Dec: the history keeps both). Either
@@ -30,11 +22,23 @@ export function useSuggestionActions(project: Project | undefined, say: Say, rer
       return next
     })
 
+  // Answered here: hidden at once, whatever a read in flight still says, so nothing can answer it twice (review). Undo
+  // brings it back.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
+  const hide = (id: string, on: boolean) =>
+    setGone((was) => {
+      const next = new Set(was)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+
   const undo = useCallback(
     async (id: string, write: () => Promise<{ ok: boolean }>) => {
       hold(id, true)
       const undone = await write()
       if (!undone.ok) say('Couldn’t undo. Try again.', 'error')
+      else hide(id, false)
       await reread()
       hold(id, false)
     },
@@ -53,10 +57,12 @@ export function useSuggestionActions(project: Project | undefined, say: Say, rer
         return say('Couldn’t add it. Try again.', 'error')
       }
       const added = 'added' in written ? written.added : undefined
+      hide(id, true)
       await reread()
       hold(id, false)
       showToast({
-        label: `Added to ${ADDED_TO[signal.tab]}`,
+        // Not "Added to <tab>": nothing draws an added signal on its tab until HIGH-7 (review-product).
+        label: 'Added to this project',
         type: 'success',
         ...(added ? { actionLabel: 'Undo', onAction: () => void undo(id, () => signalSuggestionWrites.undoAdd(added)) } : {}),
       })
@@ -73,9 +79,10 @@ export function useSuggestionActions(project: Project | undefined, say: Say, rer
       if (!written.ok || !('id' in written) || !written.id) {
         if (!written.ok) console.warn('[suggested] no refused', written.reason)
         hold(id, false)
-        return say('Couldn’t save that. Try again.', 'error')
+        return say('Couldn’t set it aside. Try again.', 'error')
       }
       const no = written.id
+      hide(id, true)
       await reread()
       hold(id, false)
       showToast({
@@ -88,5 +95,5 @@ export function useSuggestionActions(project: Project | undefined, say: Say, rer
     [project, busy, say, reread, showToast, undo],
   )
 
-  return { busy, add: (s: SuggestedSignal) => void add(s), decline: (s: SuggestedSignal) => void decline(s) }
+  return { busy, gone, add: (s: SuggestedSignal) => void add(s), decline: (s: SuggestedSignal) => void decline(s) }
 }

@@ -8,8 +8,8 @@ import { useRefresh } from '../lib/useRefresh'
 /**
  * Newly suggested (HIGH-6): the signals Claude's finder suggested to a project and nobody answered yet. An insight, a
  * question, a concern or a blocker waits above its tab's list; a Decision or an Update waits in place in the Journal,
- * and a To-do in Scope to decide (Miky, 10 Dec). Add lists it on the project, and Undo deletes that add; ✕ says "not
- * for this project", and Undo deletes that no.
+ * and a To-do in Scope to decide (Miky, 10 Dec). Add lists it on the project, and Undo writes a second change naming
+ * that add (the history keeps both); ✕ says "not for this project", and Undo deletes that no.
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-that-uses-a-signal-lists-it-on-its-own-file-and-the-add-counts-for-that-files-readers.md
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-suggestion-is-a-signed-statement-beside-the-item-and-an-accept-is-one-change-that-names-it.md
  */
@@ -66,9 +66,30 @@ export interface SuggestedRead {
   touches: SignedEvent[]
   /** The project's current list entry for each suggested signal (`lists:<d>` → its change id). */
   heads: Record<string, string>
+  /** Every file's list changes naming the suggested signals, for whether one stands added somewhere (§6.1). */
+  lists?: SignedEvent[]
 }
 
-export async function readSuggestedSignals(project: { id: string; address: string }): Promise<SuggestedRead> {
+/**
+ * Whether a person's add of the signal stands on any file's list (§6.1 "added"), read as the finder reads it: per file,
+ * the entry that stands after undone adds are left out (`listHeads`), set to `true` by a person.
+ */
+export function addedSomewhere(d: string, lists: readonly SignedEvent[], isPerson: (key: string) => boolean): boolean {
+  const byFile = new Map<string, SignedEvent[]>()
+  for (const e of lists) {
+    if (tagOf(e, 'field') !== `lists:${d}`) continue
+    const file = tagOf(e, 'a') ?? ''
+    byFile.set(file, [...(byFile.get(file) ?? []), e])
+  }
+  for (const entries of byFile.values()) {
+    const head = listHeads(entries).get(`lists:${d}`)
+    const stands = head && entries.find((e) => e.id === head)
+    if (stands && tagOf(stands, 'value') === 'true' && isPerson(stands.pubkey)) return true
+  }
+  return false
+}
+
+export async function readSuggestedSignals(project: { id: string; address: string; team: string }): Promise<SuggestedRead> {
   const stored = (await relay.queryAll([{ kinds: [KIND_SUGGESTION], '#O': [project.id], limit: MAX_SUGGESTIONS }])).filter((e) => e.kind === KIND_SUGGESTION)
   const offered = stored.flatMap((e) => {
     const suggestion = suggestionOf(e)
@@ -77,11 +98,13 @@ export async function readSuggestedSignals(project: { id: string; address: strin
   })
   if (!offered.length) return { events: [], signals: [], pages: [], touches: [], heads: {} }
   const ds = [...new Set(offered.map((o) => o.listed))]
-  const [answers, found, entries] = await Promise.all([
+  const [answers, found, lists] = await Promise.all([
     relay.queryAll([{ kinds: [1851, 9101], '#e': offered.map((o) => o.event.id) }]),
     listFiles(loadQuery(), { kinds: [HIGHLIGHT_KIND], '#d': ds }),
-    relay.queryAll([{ kinds: [1851], '#a': [project.address], '#o': ds }]),
+    relay.queryAll([{ kinds: [1851], '#o': ds }]),
   ])
+  // The project's own list: its changes filed in its team, never one filed elsewhere that names it (review-security).
+  const entries = lists.filter((e) => tagOf(e, 'a') === project.address && tagOf(e, 'h') === project.team && (tagOf(e, 'field') ?? '').startsWith('lists:'))
   const signals = found.filter((f) => f.address.startsWith(`${HIGHLIGHT_KIND}:`))
   const addresses = signals.map((f) => f.address)
   const pageDs = [...new Set(signals.map((f) => tagOf(f.root, 'o')).filter((d): d is string => !!d))]
@@ -94,7 +117,7 @@ export async function readSuggestedSignals(project: { id: string; address: strin
     pageDs.length ? listFiles(loadQuery(), { kinds: [DOCUMENT_KIND], '#d': pageDs }) : [],
   ])
   const events = [...new Map([...offered.map((o) => o.event), ...answers, ...entries, ...undone].map((e) => [e.id, e])).values()]
-  return { events, signals, pages, touches, heads: Object.fromEntries(listHeads(entries)) }
+  return { events, signals, pages, touches, heads: Object.fromEntries(listHeads(entries)), lists }
 }
 
 /**
@@ -127,7 +150,7 @@ export function suggestedSignals(
     if (!tab) continue
     const markedAt = root.created_at * 1000
     const touches = read.touches.filter((e) => tagOf(e, 'a') === file.address || tagOf(e, 'A') === file.address)
-    if (signalFades({ markedBy: root.pubkey, markedAt, touches, added: false, isPerson, now })) continue
+    if (signalFades({ markedBy: root.pubkey, markedAt, touches, added: addedSomewhere(d, read.lists ?? [], isPerson), isPerson, now })) continue
     seen.add(d)
     const page = pageOf.get(tagOf(root, 'o') ?? '')
     out.push({

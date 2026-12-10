@@ -1082,9 +1082,12 @@ export function ProjectPage({
     ...(outsideReason ? { readOnlyReason: outsideReason } : {}),
   }
   // A suggested Decision or Update waits in place in the Journal, a To-do in Scope to decide (Miky, 10 Dec).
+  // Nothing waits on an archived or deleted project: nothing is written to it (Decided 2026-10-17).
+  // What waits, less what was answered here and its read has not caught up with yet.
+  const waitingSignals = suggested.state === 'ready' ? suggested.signals.filter((s) => !suggestionActions.gone.has(s.suggestion.id)) : []
   const waitingRows = (on: 'journal' | 'issues'): WaitingRow[] =>
-    suggested.state === 'ready'
-      ? suggested.signals
+    !(deleted || archive)
+      ? waitingSignals
           .filter((s) => s.tab === on)
           .map((s) => ({ key: s.suggestion.id, at: Math.floor(s.at / 1000), row: <SuggestedRow signal={s} {...suggestedProps} /> }))
       : []
@@ -1224,16 +1227,16 @@ export function ProjectPage({
           />
         }
         journalNew={tab !== 'journal' && journal.state === 'ready' && journal.entries.some(isNewEntry)}
-        {...(!(deleted || archive || outsideReason)
+        {...(!(deleted || archive)
           ? {
-              suggestedOn: (on: ProjectTab) => suggested.state === 'ready' && suggested.signals.some((s) => s.tab === on),
+              suggestedOn: (on: ProjectTab) => waitingSignals.some((s) => s.tab === on),
               suggested: (on: ProjectTab) =>
                 suggested.state === 'loading' ? (
                   <SkeletonList rows={2} />
                 ) : suggested.state === 'error' ? (
                   <EmptyState scope="section" message="Couldn’t load the suggestions." action={{ label: 'Try again', onClick: () => void suggested.reread() }} />
-                ) : suggested.signals.some((s) => s.tab === on) ? (
-                  <NewlySuggested signals={suggested.signals.filter((s) => s.tab === on)} {...suggestedProps} />
+                ) : waitingSignals.some((s) => s.tab === on) ? (
+                  <NewlySuggested signals={waitingSignals.filter((s) => s.tab === on)} {...suggestedProps} />
                 ) : (
                   <EmptyState scope="section" message={on === 'insights' ? 'No insights waiting.' : 'No risks or questions waiting.'} />
                 ),

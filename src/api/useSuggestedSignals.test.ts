@@ -52,6 +52,21 @@ describe('Newly suggested on a project', () => {
     expect(shown(read([offer('s1'), offer('s2')], [signal('s1', 'concern', CLAUDE, old), signal('s2', 'concern', MIKY, old)]))).toEqual(['s2:risks'])
   })
 
+  it("keeps Claude's old signal a person added to another project, and lets it fade once that add is undone", () => {
+    const old = NOW - 40 * DAY
+    const other = `30850:${MIKY}:other`
+    const add = signed({ pubkey: MIKY, kind: 1851, created_at: old / 1000 + 5, content: '', tags: [['a', other], ['h', TEAM], ['field', 'lists:s1'], ['value', 'true'], ['o', 's1']] })
+    const signals = [signal('s1', 'concern', CLAUDE, old)]
+    expect(shown(read([offer('s1')], signals, { lists: [add] }))).toEqual(['s1:risks'])
+    const undo = signed(buildUndoAdd({ pubkey: MIKY, add, createdAtMs: old + 60_000 }) as object)
+    expect(shown(read([offer('s1')], signals, { lists: [add, undo] }))).toEqual([])
+  })
+
+  it('leaves out a suggestion to a project with the same id in another team', () => {
+    const elsewhere = signed(buildSuggestion({ pubkey: CLAUDE, file: { ...file, team: 'another-team' }, answer: listAnswer('s1'), reason: 'A concern', createdAtMs: NOW - DAY }) as object)
+    expect(shown(read([elsewhere], [signal('s1', 'concern')]))).toEqual([])
+  })
+
   it('leaves out a signal the project already lists', () => {
     expect(shown(read([offer('s1')], [signal('s1', 'concern')], { heads: { 'lists:s1': 'e'.repeat(64) } }))).toEqual([])
   })

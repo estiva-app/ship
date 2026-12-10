@@ -1,7 +1,10 @@
 import { IconX } from '@tabler/icons-react'
 import { Avatar, Button, Card, IconButton, Link, MetaText, SectionHeader } from '@estiva-app/ui'
 import type { SuggestedSignal } from '@/api/useSuggestedSignals'
+import { fileUrlOf } from '@estiva-app/interop'
 import { JournalWordChip } from '@/components/JournalWordChip'
+import { heldLinkWords } from '@/api/fileLinks'
+import { isInside } from '@/lib/insideLinks'
 import { ago } from '@/lib/time'
 
 export interface SuggestedProps {
@@ -16,8 +19,12 @@ export interface SuggestedProps {
   onDecline: (signal: SuggestedSignal) => void
 }
 
-/** A Leaf page's link, by its address (SPEC §7.7: an app's link names the file by its id). */
-const leafHref = (address: string) => `https://leaf.estiva.app/document/${address.split(':')[2]}`
+/**
+ * The page's link as Copy link hands it out (SPEC §7.7), from the manifests' words: `/o/<naddr>` before they are read,
+ * no title inside a private team, and nothing for an id no file can have (review: never build a link by hand).
+ */
+const pageHref = (address: string, title: string) =>
+  fileUrlOf(address, heldLinkWords() ?? { byKind: {} }, window.location.origin, title, { inside: isInside(address) }) ?? undefined
 
 /** Add and ✕ "Not for this project". */
 function Answer({ signal, busy, readOnlyReason, onAdd, onDecline }: SuggestedProps & { signal: SuggestedSignal }) {
@@ -43,6 +50,8 @@ function Answer({ signal, busy, readOnlyReason, onAdd, onDecline }: SuggestedPro
 /** Who marked it, and on which page: the face, then `Leaf · <page>`, the page opening in Leaf. */
 function Source({ signal, nameOf, pictureOf, isBot }: SuggestedProps & { signal: SuggestedSignal }) {
   const name = nameOf(signal.markedBy)
+  const pageTitle = signal.page ? signal.page.title || 'Untitled page' : ''
+  const href = signal.page && pageHref(signal.page.address, signal.page.title)
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <Avatar name={name} size={16} {...(isBot(signal.markedBy) ? { bot: true } : { src: pictureOf(signal.markedBy) })} />
@@ -51,9 +60,13 @@ function Source({ signal, nameOf, pictureOf, isBot }: SuggestedProps & { signal:
         {signal.page ? (
           <>
             {' · Leaf · '}
-            <Link href={leafHref(signal.page.address)} target="_blank" rel="noreferrer">
-              {signal.page.title || 'Untitled page'}
-            </Link>
+            {href ? (
+              <Link href={href} target="_blank" rel="noreferrer">
+                {pageTitle}
+              </Link>
+            ) : (
+              pageTitle
+            )}
           </>
         ) : null}
       </MetaText>
@@ -78,7 +91,7 @@ function Words({ signal }: { signal: SuggestedSignal }) {
 export function SuggestedRow(props: SuggestedProps & { signal: SuggestedSignal }) {
   const { signal } = props
   return (
-    <Card fill="surface" hover="hairline" aria-label={`Suggested: ${signal.title}`}>
+    <Card fill="surface" aria-label={`Suggested: ${signal.title}`}>
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <JournalWordChip word={signal.word} />
@@ -104,7 +117,7 @@ export function NewlySuggested({ signals, ...props }: SuggestedProps & { signals
       <SectionHeader title="Newly suggested" count={signals.length} hover="none" />
       <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
         {signals.map((signal) => (
-          <Card key={signal.suggestion.id} fill="surface" hover="hairline">
+          <Card key={signal.suggestion.id} fill="surface">
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
                 <JournalWordChip word={signal.word} />
