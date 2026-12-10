@@ -2,6 +2,7 @@
   "name": "estiva-ship",
   "private": true,
   "version": "0.0.0",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "A minimal issue tracker on Nostr — projects, issues, comments",
   "scripts": {
