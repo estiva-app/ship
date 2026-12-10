@@ -1274,6 +1274,8 @@ export function ProjectPage({
                   </>
                 ) : added.state === 'loading' ? (
                   <SkeletonList rows={2} />
+                ) : added.state === 'error' ? (
+                  <EmptyState scope="section" message={on === 'insights' ? 'Couldn’t load the insights.' : 'Couldn’t load the risks and questions.'} action={{ label: 'Try again', onClick: () => void added.reread() }} />
                 ) : (
                   // Both tabs stay on every project, with this line when nothing is there (Miky, 10 Dec, HIGH-7 kickoff).
                   <EmptyState scope="section" message={on === 'insights' ? 'No insights yet.' : 'No risks or questions yet.'} />

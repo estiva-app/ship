@@ -47,8 +47,8 @@ export function quotesOf(root: SignedEvent): SignalQuote[] {
   }
 }
 
-/** A blank title reads as its words: the first quote's start (To-do 50a9207f), else nothing. */
-export const titleOrWords = (title: string, quotes: readonly SignalQuote[]): string => title.trim() || quotes[0]?.start.trim() || ''
+/** A blank title reads as its words: the first quote's start (To-do 50a9207f); with no quote, "Untitled signal". */
+export const titleOrWords = (title: string, quotes: readonly SignalQuote[]): string => title.trim() || quotes[0]?.start.trim() || 'Untitled signal'
 
 /** One suggested signal, as a tab draws it. */
 export interface SuggestedSignal {

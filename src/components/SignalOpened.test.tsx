@@ -63,6 +63,12 @@ describe('the signals a project added', () => {
     expect(addedSignals(read, { isPerson })[0]!.title).toBe('People open Ship from Peek')
   })
 
+  it('names a blank-titled whole-block signal as untitled rather than drawing an empty line', () => {
+    const file = signal('s1', 'insight', '')
+    const root = { ...file.root, tags: file.root.tags.map((t) => (t[1] === 'sources' ? ['set', 'sources', JSON.stringify([{ part: ['b1'], pin: 'p' }])] : t)) }
+    expect(addedSignals({ listed: [listed('s1', MIKY)], signals: [{ ...file, root } as FileFields], pages: [] }, { isPerson })[0]!.title).toBe('Untitled signal')
+  })
+
   it('reads an added Decision as decided by whoever pressed Add', () => {
     const [decision] = addedSignals({ listed: [listed('s2', MIKY)], signals: [signal('s2', 'decision', 'Notes stay private')], pages: [page] }, { isPerson })
     expect(entryOfAdded(decision!, 'proj')).toMatchObject({ status: 'accepted', decider: MIKY, author: CLAUDE, about: 'proj', word: 'decision' })
