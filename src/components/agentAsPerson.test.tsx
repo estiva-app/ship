@@ -80,7 +80,7 @@ describe('"Opened by" in the issues list', () => {
   it("shows Miky with the sparkles naming his Claude for an issue his Claude opened, and Miky plain for his own", () => {
     const issue = (id: string, author: string) => ({ addr: `30851:${author}:${id}`, id, ref: id.toUpperCase(), title: `Issue ${id}`, status: 'todo', author, createdAt: 1 })
     const state = { projects: [], issues: [], conversations: [] } as unknown as FolderState
-    const rows = [issue('one', CLAUDE), issue('two', MIKY)].map((i) => ({ ...rowFor(i as never, state, directory, false), openedBy: rowFor(i as never, state, directory, false).openedBy! }))
+    const rows = [issue('one', CLAUDE), issue('two', MIKY)].map((i) => rowFor(i as never, state, directory, false))
     render(<IssuesTable issues={rows as never} statuses={[]} hrefFor={() => '#'} />)
     const [, byClaude, byMiky] = screen.getAllByRole('row')
     expect(byClaude).toHaveTextContent(/Miky\s*, by Claude \(steered by Miky\)/)
@@ -94,9 +94,9 @@ describe("a comment by a person's Claude", () => {
   it("shows Miky's name and face with the mark, never the agent's name as the author", () => {
     const message = { id: 'm1', author: CLAUDE, createdAt: 1000, body: 'Built and checked on production.', folder: 'f1', about: [] }
     const thread = threadFor({ id: 'm1', root: message, replies: [], about: [], createdAt: 1000, lastAt: 1000 } as never, directory)
-    render(<ThreadListView threads={[thread]} onStart={async () => true} onReply={async () => true} />)
-    const article = screen.getByText('Built and checked on production.').closest('article, li, [role="article"]') ?? document.body
-    expect(within(article as HTMLElement).getAllByText('Miky').length).toBeGreaterThan(0)
-    expect(article).toHaveTextContent(/by Claude \(steered by Miky\)/)
+    const { container } = render(<ThreadListView threads={[thread]} onStart={async () => true} onReply={async () => true} />)
+    // The list draws this one comment: its author line reads Miky with the sparkles naming his Claude.
+    expect(container).toHaveTextContent(/Miky\s*, by Claude \(steered by Miky\)/)
+    expect(within(container).queryByText(AGENT_NAME)).toBeNull()
   })
 })

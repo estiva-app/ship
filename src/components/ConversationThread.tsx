@@ -58,8 +58,11 @@ export interface MessageData {
    * only the page holds the description; see `threadFor`.
    */
   anchor?: BlockAnchor
-  /** `bot` is the author's profile flag, undefined when none was read — what §6.5's controls rule reads. */
-  /** `agent` set: a person's agent wrote it, and `name` and `picture` are the person's (WHA-6). */
+  /**
+   * Who the message is drawn as. `bot` is the profile flag, undefined when none was read; `agent` set means a person's
+   * agent wrote it, and `name` and `picture` are the person's, with `bot` false (WHA-6). For drawing only: Edit and
+   * Delete read `by` (§6.5).
+   */
   author: { name?: string; picture?: string; bot?: boolean; agent?: AgentOf }
   /** Seconds. */
   at: number
