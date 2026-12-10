@@ -2,7 +2,7 @@
  * HIGH-7: a signal marked in a Leaf page, as a person meets it on a project — under its word on Insights or Risks &
  * questions, in the Journal with the project's own entries, and opened beside the list with its words and its page.
  */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FileFields, ListedFile } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
@@ -10,6 +10,10 @@ import { addedSignals, entryOfAdded, entryOfSuggested } from '@/api/useAddedSign
 import type { SuggestedSignal } from '@/api/useSuggestedSignals'
 import { AddedSignals } from './AddedSignals'
 import { JournalEntryPanel } from './JournalEntryColumn'
+
+// The page's own app answers for its link (its manifest's `openUrl`); resolveForeign's read has its own tests.
+const LEAF_URL = 'https://leaf.estiva.app/document/call-about-navigation-page1'
+vi.mock('@/api/foreign', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/api/foreign')>()), resolveForeign: vi.fn(async () => ({ openUrl: LEAF_URL })) }))
 
 const MIKY = 'a'.repeat(64)
 const CLAUDE = 'c'.repeat(64)
@@ -109,7 +113,7 @@ describe('a signal opened beside its tab', () => {
       />,
     )
 
-  it('says who marked it and who added it, its words and its page, and no status to pick', () => {
+  it('says who marked it and who added it, its words and its page, and no status to pick', async () => {
     const [concern] = addedSignals({ listed: [listed('s1', MIKY)], signals: [signal('s1', 'concern', 'Export may leak notes')], pages: [page] }, { isPerson })
     draw(entryOfAdded(concern!, 'proj'))
     const details = screen.getByRole('region', { name: 'Details' }).textContent ?? ''
@@ -117,6 +121,8 @@ describe('a signal opened beside its tab', () => {
     expect(details).toContain('Added by')
     expect(details).toContain('Miky')
     expect(details).toContain('Call about navigation, 3 Dec')
+    // Its page opens in Leaf, at the link Leaf gives it, never at Ship's own /o/ (which lands on Ship's Topics).
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Call about navigation, 3 Dec' })?.getAttribute('href')).toBe(LEAF_URL))
     // Its words are what it says, over its Details, not one of them.
     expect(details).not.toContain('we keep notes private')
     expect(screen.getByText('“we keep notes private … until access lands”')).toBeTruthy()

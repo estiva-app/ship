@@ -1,10 +1,8 @@
 import { IconX } from '@tabler/icons-react'
-import { Avatar, Button, Card, IconButton, Link, MetaText, SectionHeader } from '@estiva-app/ui'
+import { Avatar, Button, Card, IconButton, MetaText, SectionHeader } from '@estiva-app/ui'
 import type { SuggestedSignal } from '@/api/useSuggestedSignals'
-import { fileUrlOf } from '@estiva-app/interop'
 import { JournalWordChip } from '@/components/JournalWordChip'
-import { heldLinkWords } from '@/api/fileLinks'
-import { isInside } from '@/lib/insideLinks'
+import { PageLink } from '@/components/PageLink'
 import { ago } from '@/lib/time'
 
 export interface SuggestedProps {
@@ -18,13 +16,6 @@ export interface SuggestedProps {
   onAdd: (signal: SuggestedSignal) => void
   onDecline: (signal: SuggestedSignal) => void
 }
-
-/**
- * The page's link as Copy link hands it out (SPEC §7.7), from the manifests' words: `/o/<naddr>` before they are read,
- * no title inside a private team, and nothing for an id no file can have (review: never build a link by hand).
- */
-export const pageHref = (address: string, title: string) =>
-  fileUrlOf(address, heldLinkWords() ?? { byKind: {} }, window.location.origin, title, { inside: isInside(address) }) ?? undefined
 
 /** Add and ✕ "Not for this project". */
 function Answer({ signal, busy, readOnlyReason, onAdd, onDecline }: SuggestedProps & { signal: SuggestedSignal }) {
@@ -50,8 +41,6 @@ function Answer({ signal, busy, readOnlyReason, onAdd, onDecline }: SuggestedPro
 /** Who marked it, and on which page: the face, then `Leaf · <page>`, the page opening in Leaf. */
 function Source({ signal, nameOf, pictureOf, isBot }: SuggestedProps & { signal: SuggestedSignal }) {
   const name = nameOf(signal.markedBy)
-  const pageTitle = signal.page ? signal.page.title || 'Untitled page' : ''
-  const href = signal.page && pageHref(signal.page.address, signal.page.title)
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <Avatar name={name} size={16} {...(isBot(signal.markedBy) ? { bot: true } : { src: pictureOf(signal.markedBy) })} />
@@ -60,13 +49,7 @@ function Source({ signal, nameOf, pictureOf, isBot }: SuggestedProps & { signal:
         {signal.page ? (
           <>
             {' · Leaf · '}
-            {href ? (
-              <Link href={href} target="_blank" rel="noreferrer">
-                {pageTitle}
-              </Link>
-            ) : (
-              pageTitle
-            )}
+            <PageLink address={signal.page.address} title={signal.page.title} />
           </>
         ) : null}
       </MetaText>
