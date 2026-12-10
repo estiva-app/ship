@@ -53,6 +53,12 @@ describe('the signals a project added', () => {
     expect(got[1]).toMatchObject({ addedBy: MIKY, markedBy: CLAUDE, page: { title: 'Call about navigation, 3 Dec' }, quotes: [{ start: 'we keep notes private', end: 'until access lands' }] })
   })
 
+  it('names no page when two files hold the page id the signal points at', () => {
+    const other = { ...page, address: `30842:${'e'.repeat(64)}:page1`, root: ev({ kind: 30842, pubkey: 'e'.repeat(64), tags: [['d', 'page1'], ['h', 'hq'], ['title', 'Not where it was said']] }) } as unknown as FileFields
+    const [got] = addedSignals({ listed: [listed('s1', MIKY)], signals: [signal('s1', 'concern', 'Export may leak notes')], pages: [page, other] }, { isPerson })
+    expect(got!.page).toBeUndefined()
+  })
+
   it('leaves out one only an agent added, and one deleted since', () => {
     const read = { listed: [listed('s1', CLAUDE), listed('s2', MIKY)], signals: [signal('s1', 'insight', 'By an agent'), signal('s2', 'insight', 'Deleted', { deleted: true })], pages: [] }
     expect(addedSignals(read, { isPerson })).toEqual([])

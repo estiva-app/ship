@@ -47,6 +47,19 @@ export function quotesOf(root: SignedEvent): SignalQuote[] {
   }
 }
 
+/**
+ * The pages by id, only where exactly one file the reader can read holds it: a page named by bare id (§6.1 `o`) that
+ * two files hold is drawn as no page, never as whichever came last (§6.14 "A listed id resolves"; review-security).
+ */
+export function pagesById(pages: readonly FileFields[]): Map<string, FileFields> {
+  const held = new Map<string, FileFields | null>()
+  for (const page of pages) {
+    const d = page.address.split(':')[2]!
+    held.set(d, held.has(d) && held.get(d)?.address !== page.address ? null : page)
+  }
+  return new Map([...held].filter((e): e is [string, FileFields] => e[1] !== null))
+}
+
 /** A blank title reads as its words: the first quote's start (To-do 50a9207f); with no quote, "Untitled signal". */
 export const titleOrWords = (title: string, quotes: readonly SignalQuote[]): string => title.trim() || quotes[0]?.start.trim() || 'Untitled signal'
 
@@ -157,7 +170,7 @@ export function suggestedSignals(
   { isPerson, now }: { isPerson: (key: string) => boolean; now: number },
 ): SuggestedSignal[] {
   const byD = new Map(read.signals.map((f) => [f.address.split(':')[2]!, f]))
-  const pageOf = new Map(read.pages.map((f) => [f.address.split(':')[2]!, f]))
+  const pageOf = pagesById(read.pages)
   const out: SuggestedSignal[] = []
   const seen = new Set<string>()
   for (const event of read.events) {

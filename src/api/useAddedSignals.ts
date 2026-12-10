@@ -3,7 +3,7 @@ import { listFiles, topicList, type FileFields, type ListedFile } from '@estiva-
 import type { SignedEvent } from '@estiva-app/protocol'
 import { loadQuery } from './foreign'
 import { useRefresh } from '../lib/useRefresh'
-import { TAB_OF, quotesOf, titleOrWords, type SignalQuote, type SignalTab, type SuggestedSignal } from './useSuggestedSignals'
+import { TAB_OF, pagesById, quotesOf, titleOrWords, type SignalQuote, type SignalTab, type SuggestedSignal } from './useSuggestedSignals'
 import type { JournalEntry } from './useJournal'
 
 /**
@@ -63,7 +63,7 @@ export async function readAddedSignals(project: { address: string }): Promise<Ad
 /** The project's added signals a reader can open, newest add first; not deleted or archived. */
 export function addedSignals(read: AddedRead, { isPerson }: { isPerson: (key: string) => boolean }): AddedSignal[] {
   const byD = new Map(read.signals.map((f) => [f.address.split(':')[2]!, f]))
-  const pageOf = new Map(read.pages.map((f) => [f.address.split(':')[2]!, f]))
+  const pageOf = pagesById(read.pages)
   const out: AddedSignal[] = []
   for (const listed of read.listed) {
     const entry = listed.entry.event
