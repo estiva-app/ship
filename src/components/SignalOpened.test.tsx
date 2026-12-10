@@ -1,0 +1,123 @@
+/**
+ * HIGH-7: a signal marked in a Leaf page, as a person meets it on a project — under its word on Insights or Risks &
+ * questions, in the Journal with the project's own entries, and opened beside the list with its words and its page.
+ */
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { FileFields, ListedFile } from '@estiva-app/interop'
+import type { SignedEvent } from '@estiva-app/protocol'
+import { addedSignals, entryOfAdded, entryOfSuggested } from '@/api/useAddedSignals'
+import type { SuggestedSignal } from '@/api/useSuggestedSignals'
+import { AddedSignals } from './AddedSignals'
+import { JournalEntryPanel } from './JournalEntryColumn'
+
+const MIKY = 'a'.repeat(64)
+const CLAUDE = 'c'.repeat(64)
+const PROJECT = `30850:${MIKY}:proj`
+const nameOf = (key: string) => (key === MIKY ? 'Miky' : 'Claude')
+const isPerson = (key: string) => key !== CLAUDE
+
+const ev = (over: Partial<SignedEvent> & { tags: string[][] }): SignedEvent => ({ id: Math.random().toString(16).slice(2).padEnd(64, '0'), pubkey: MIKY, kind: 1851, created_at: 1_765_000_000, content: '', sig: '', ...over })
+
+/** A signal Claude marked on a Leaf page, as the list read folds it. */
+function signal(d: string, word: string, title: string, extra: { deleted?: boolean; quote?: string } = {}): FileFields {
+  const sources = JSON.stringify([{ part: ['b1'], pin: 'p', quote: { start: extra.quote ?? 'we keep notes private', end: 'until access lands' } }])
+  const root = ev({ kind: 30852, pubkey: CLAUDE, tags: [['d', d], ['k', 'osnova.highlight'], ['h', 'hq'], ['o', 'page1'], ['set', 'word', word], ['set', 'title', title], ['set', 'sources', sources]] })
+  return {
+    address: `30852:${CLAUDE}:${d}`,
+    root,
+    fields: extra.deleted ? { deleted: { value: 'true', event: root } } : {},
+    events: [root],
+  } as unknown as FileFields
+}
+
+/** The project's newest entry for a signal, signed by `by`. */
+function listed(d: string, by: string, at = 1_765_000_100): ListedFile {
+  const event = ev({ pubkey: by, created_at: at, tags: [['a', PROJECT], ['O', 'proj'], ['field', `lists:${d}`], ['value', 'true'], ['h', 'hq'], ['ts', String(at * 1000)], ['o', d]] })
+  return { file: d, address: `30852:${CLAUDE}:${d}`, folder: 'hq', entry: { list: PROJECT, file: d, folder: 'hq', listed: true, event } } as unknown as ListedFile
+}
+
+const page = { address: `30842:${MIKY}:page1`, root: ev({ kind: 30842, tags: [['d', 'page1'], ['h', 'hq'], ['title', 'Call about navigation, 3 Dec']] }), fields: {}, events: [] } as unknown as FileFields
+
+afterEach(cleanup)
+
+describe('the signals a project added', () => {
+  it('puts each on the tab of its word, with its words and the page it was marked on', () => {
+    const read = { listed: [listed('s1', MIKY), listed('s2', MIKY, 1_765_000_200), listed('s3', MIKY)], signals: [signal('s1', 'concern', 'Export may leak notes'), signal('s2', 'decision', 'Notes stay private'), signal('s3', 'todo', 'Ask Katerina')], pages: [page] }
+    const got = addedSignals(read, { isPerson })
+    expect(got.map((s) => [s.title, s.tab])).toEqual([
+      ['Notes stay private', 'journal'],
+      ['Export may leak notes', 'risks'],
+      ['Ask Katerina', 'issues'],
+    ])
+    expect(got[1]).toMatchObject({ addedBy: MIKY, markedBy: CLAUDE, page: { title: 'Call about navigation, 3 Dec' }, quotes: [{ start: 'we keep notes private', end: 'until access lands' }] })
+  })
+
+  it('leaves out one only an agent added, and one deleted since', () => {
+    const read = { listed: [listed('s1', CLAUDE), listed('s2', MIKY)], signals: [signal('s1', 'insight', 'By an agent'), signal('s2', 'insight', 'Deleted', { deleted: true })], pages: [] }
+    expect(addedSignals(read, { isPerson })).toEqual([])
+  })
+
+  it('reads a blank title as the words it quotes', () => {
+    const read = { listed: [listed('s1', MIKY)], signals: [signal('s1', 'insight', '  ', { quote: 'People open Ship from Peek' })], pages: [] }
+    expect(addedSignals(read, { isPerson })[0]!.title).toBe('People open Ship from Peek')
+  })
+
+  it('reads an added Decision as decided by whoever pressed Add', () => {
+    const [decision] = addedSignals({ listed: [listed('s2', MIKY)], signals: [signal('s2', 'decision', 'Notes stay private')], pages: [page] }, { isPerson })
+    expect(entryOfAdded(decision!, 'proj')).toMatchObject({ status: 'accepted', decider: MIKY, author: CLAUDE, about: 'proj', word: 'decision' })
+  })
+})
+
+describe('Risks & questions', () => {
+  it('groups what was added by word, and a row opens it', () => {
+    const signals = addedSignals({ listed: [listed('s1', MIKY), listed('s2', MIKY)], signals: [signal('s1', 'blocker', 'Sync blocks Friday'), signal('s2', 'concern', 'Export may leak notes')], pages: [page] }, { isPerson })
+    const onOpen = vi.fn()
+    render(<AddedSignals tab="risks" signals={signals} onOpen={onOpen} nameOf={nameOf} pictureOf={() => undefined} isBot={(k) => k === CLAUDE} />)
+    expect(screen.getByRole('region', { name: 'Blockers' }).textContent).toContain('Sync blocks Friday')
+    expect(screen.getByRole('region', { name: 'Concerns' }).textContent).toContain('Export may leak notes')
+    expect(screen.queryByRole('region', { name: 'Open questions' })).toBeNull()
+    fireEvent.click(screen.getByText('Export may leak notes'))
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ d: 's2' }))
+  })
+})
+
+describe('a signal opened beside its tab', () => {
+  const draw = (entry: ReturnType<typeof entryOfAdded>, answer?: { onAdd: () => void; onDecline: () => void }) =>
+    render(
+      <JournalEntryPanel
+        entry={entry}
+        nameOf={nameOf}
+        text={null}
+        {...(answer ? { signalAnswer: { busy: false, ...answer } } : {})}
+        history={{ open: false, onOpenChange: () => undefined, pending: false, entries: [] }}
+        commentCount={0}
+        conversation={({ lead }) => <div>{lead}</div>}
+        onClose={() => undefined}
+      />,
+    )
+
+  it('says who marked it and who added it, its words and its page, and no status to pick', () => {
+    const [concern] = addedSignals({ listed: [listed('s1', MIKY)], signals: [signal('s1', 'concern', 'Export may leak notes')], pages: [page] }, { isPerson })
+    draw(entryOfAdded(concern!, 'proj'))
+    const details = screen.getByRole('region', { name: 'Details' }).textContent ?? ''
+    expect(screen.getByText(/Marked by Claude/)).toBeTruthy()
+    expect(details).toContain('Added by')
+    expect(details).toContain('Miky')
+    expect(details).toContain('“we keep notes private … until access lands”')
+    expect(details).toContain('Call about navigation, 3 Dec')
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  it('answers a waiting one with Add and Not for this project', () => {
+    const waiting = { suggestion: { id: 'sg' }, d: 's1', address: `30852:${CLAUDE}:s1`, team: 'hq', quotes: [{ start: 'we keep notes private' }], word: 'concern', title: 'Export may leak notes', tab: 'risks', markedBy: CLAUDE, markedAt: 1_765_000_000_000, why: 'It is about private notes', by: CLAUDE, at: 1_765_000_050_000 } as unknown as SuggestedSignal
+    const onAdd = vi.fn()
+    const onDecline = vi.fn()
+    draw(entryOfSuggested(waiting, 'proj'), { onAdd, onDecline })
+    expect(screen.getByRole('region', { name: 'Details' }).textContent).toContain('It is about private notes')
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Not for this project' }))
+    expect(onAdd).toHaveBeenCalledOnce()
+    expect(onDecline).toHaveBeenCalledOnce()
+  })
+})

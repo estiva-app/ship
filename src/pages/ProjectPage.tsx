@@ -89,7 +89,13 @@ import { ProjectJournal } from '@/components/JournalList'
 import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
 import { useSuggestionActions } from './suggestionActions'
-import { useSuggestedSignals } from '@/api/useSuggestedSignals'
+import { useSuggestedSignals, type SuggestedSignal } from '@/api/useSuggestedSignals'
+import type { JournalEntry } from '@/api/useJournal'
+import { entryOfAdded, entryOfSuggested, useAddedSignals, type AddedSignal } from '@/api/useAddedSignals'
+import { AddedSignals } from '@/components/AddedSignals'
+
+/** No added signals, one array, so what is built from it keeps its identity. */
+const NO_ADDED: AddedSignal[] = []
 import { NewlySuggested, SuggestedRow } from '@/components/NewlySuggested'
 import type { WaitingRow } from '@/components/JournalList'
 import { JournalEntryColumn, TodoMadeAnIssue, TodoNotPlaced } from '@/components/JournalEntryColumn'
@@ -768,7 +774,20 @@ export function ProjectPage({
     () => (project ? [project.id, ...state.issues.filter((issue) => issue.projectAddr === project.addr).map((issue) => issue.id)] : null),
     [project, state.issues],
   )
-  const journal = useJournal(journalAbouts)
+  const journalRead = useJournal(journalAbouts)
+  // A key with no profile yet is a person here: an agent's profile names its person (NIP-OA), so only a known agent
+  // is not. Otherwise a person without a profile could not say no, and their signal would fade (review, HIGH-6).
+  const notAgent = useCallback((key: string) => directory.personOf(key).bot !== true, [directory])
+  // The signals this project added (HIGH-7): a Decision or an Update in the Journal with the project's own entries,
+  // decided by whoever pressed Add; the others on Insights and Risks & questions.
+  const added = useAddedSignals(project ? { address: project.addr } : undefined, notAgent)
+  const addedSignalsHere = added.state === 'ready' ? added.signals : NO_ADDED
+  const journal = useMemo(() => {
+    const extra = project ? addedSignalsHere.filter((s) => s.tab === 'journal').map((s) => entryOfAdded(s, project.id)) : []
+    if (journalRead.state !== 'ready' || !extra.length) return journalRead
+    const own = new Set(journalRead.entries.map((e) => e.address))
+    return { ...journalRead, entries: [...journalRead.entries, ...extra.filter((e) => !own.has(e.address))].sort((a, b) => b.createdAt - a.createdAt || a.address.localeCompare(b.address)) }
+  }, [journalRead, addedSignalsHere, project])
   const isNewEntry = useJournalNew(project?.id, tab === 'journal' && journal.state === 'ready')
   // The open entry is the URL's (Miky, 29 Nov: an entry's link opens it here), so it can be copied, reloaded and linked.
   const listedEntry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
@@ -792,11 +811,10 @@ export function ProjectPage({
     return held ? (held.milestones ?? []) : undefined
   }, [state.projects])
   const scope = useScope(journal, { project: project?.addr, isPerson, parentGone, milestonesOf, projectsKnown: !partial })
-  // A key with no profile yet is a person here: an agent's profile names its person (NIP-OA), so only a known agent
-  // is not. Otherwise a person without a profile could not say no, and their signal would fade (review, HIGH-6).
-  const notAgent = useCallback((key: string) => directory.personOf(key).bot !== true, [directory])
   const suggested = useSuggestedSignals(project ? { id: project.id, team: project.contentFolder, address: project.addr } : undefined, notAgent)
-  const suggestionActions = useSuggestionActions(project, say, suggested.reread)
+  // An answer re-reads both: an Add moves a signal from the suggestions onto its tab.
+  const rereadSignals = useCallback(async () => void (await Promise.all([suggested.reread(), added.reread()])), [suggested.reread, added.reread])
+  const suggestionActions = useSuggestionActions(project, say, rereadSignals)
   const projectTitle = useCallback((address: string) => state.projects.find((p) => p.addr === address)?.title, [state.projects])
   const foundIn = useCallback(
     (about: string) => {
@@ -814,6 +832,9 @@ export function ProjectPage({
   const scopeLine = scope.state === 'ready' && todo ? [...scope.lists.decide.flatMap((g) => g.lines), ...scope.lists.later, ...scope.lists.not].find((l) => l.todo.d === todo.d) : undefined
   const todoPlace = todo ? (scopeLine?.place ?? scopePlaceOf(todo, isPerson)) : undefined
   const openEntry = (next: string | undefined) => project && go({ name: 'project', d: project.id, slug: project.title, view, tab: 'journal', ...(next ? { entry: next } : {}) })
+  // A signal on Insights or Risks & questions opens beside the list by its link, as a Journal entry does; again closes it.
+  const openSignal = (on: ProjectTab, d: string | undefined) =>
+    project && go({ name: 'project', d: project.id, slug: project.title, view, tab: on, ...(d && d !== entryId ? { entry: d } : {}) })
   // Accept, ✕, a status, a replacement, an entry written by hand (THE-27): each read back by the Journal's next read.
   const journalActions = useJournalActions(say, journal.retry, journal)
   // A person's answer to a To-do (SCO-6), signed as them and read back by the Journal's next read; none on a deleted
@@ -1085,6 +1106,14 @@ export function ProjectPage({
   // Nothing waits on an archived or deleted project: nothing is written to it (Decided 2026-10-17).
   // What waits, less what was answered here and its read has not caught up with yet.
   const waitingSignals = suggested.state === 'ready' ? suggested.signals.filter((s) => !suggestionActions.gone.has(s.suggestion.id)) : []
+  // The signal open beside Insights or Risks & questions: an added one, else one still waiting there.
+  const openedSignal = ((): { entry: JournalEntry; waiting?: SuggestedSignal } | undefined => {
+    if (!entryId || (tab !== 'insights' && tab !== 'risks')) return undefined
+    const addedOne = addedSignalsHere.find((s) => s.d === entryId && s.tab === tab)
+    if (addedOne) return { entry: entryOfAdded(addedOne, project.id) }
+    const waiting = waitingSignals.find((s) => s.d === entryId && s.tab === tab)
+    return waiting ? { entry: entryOfSuggested(waiting, project.id), waiting } : undefined
+  })()
   const waitingRows = (on: 'journal' | 'issues'): WaitingRow[] =>
     !(deleted || archive)
       ? waitingSignals
@@ -1235,10 +1264,19 @@ export function ProjectPage({
                   <SkeletonList rows={2} />
                 ) : suggested.state === 'error' ? (
                   <EmptyState scope="section" message="Couldn’t load the suggestions." action={{ label: 'Try again', onClick: () => void suggested.reread() }} />
-                ) : waitingSignals.some((s) => s.tab === on) ? (
-                  <NewlySuggested signals={waitingSignals.filter((s) => s.tab === on)} {...suggestedProps} />
+                ) : waitingSignals.some((s) => s.tab === on) || addedSignalsHere.some((s) => s.tab === on) ? (
+                  // Waiting first, then what was added, grouped by word (HIGH-7); each opens beside the list.
+                  <>
+                    <NewlySuggested signals={waitingSignals.filter((s) => s.tab === on)} {...suggestedProps} onOpen={(s) => openSignal(on, s.d)} openId={entryId} />
+                    {(on === 'insights' || on === 'risks') && (
+                      <AddedSignals tab={on} signals={addedSignalsHere.filter((s) => s.tab === on)} {...(entryId ? { openId: entryId } : {})} onOpen={(s) => openSignal(on, s.d)} nameOf={suggestedProps.nameOf} pictureOf={suggestedProps.pictureOf} isBot={suggestedProps.isBot} />
+                    )}
+                  </>
+                ) : added.state === 'loading' ? (
+                  <SkeletonList rows={2} />
                 ) : (
-                  <EmptyState scope="section" message={on === 'insights' ? 'No insights waiting.' : 'No risks or questions waiting.'} />
+                  // Both tabs stay on every project, with this line when nothing is there (Miky, 10 Dec, HIGH-7 kickoff).
+                  <EmptyState scope="section" message={on === 'insights' ? 'No insights yet.' : 'No risks or questions yet.'} />
                 ),
             }
           : {})}
@@ -1284,6 +1322,26 @@ export function ProjectPage({
                 {...(lookup.state === 'elsewhere' ? { elsewhere: { ...lookup, ...elsewhereProject(lookup.about) } } : {})}
               />
             ) : undefined
+          ) : (tab === 'insights' || tab === 'risks') && openedSignal ? (
+            // An added or suggested signal beside its tab (HIGH-7): its words, its page, and Add and ✕ while it waits.
+            <JournalEntryColumn
+              entry={openedSignal.entry}
+              state={state}
+              directory={directory}
+              say={say}
+              refresh={refresh}
+              onClose={() => openSignal(tab, undefined)}
+              {...(openedSignal.waiting && !(deleted || archive)
+                ? {
+                    signalAnswer: {
+                      busy: suggestionActions.busy.has(openedSignal.waiting.suggestion.id),
+                      ...(outsideReason ? { readOnlyReason: outsideReason } : {}),
+                      onAdd: () => suggestionActions.add(openedSignal.waiting!),
+                      onDecline: () => suggestionActions.decline(openedSignal.waiting!),
+                    },
+                  }
+                : {})}
+            />
           ) : entry && tab === 'journal' ? (
             <JournalEntryColumn
               entry={entry}

@@ -16,7 +16,7 @@ import { useRefresh } from '../lib/useRefresh'
 
 /** The project tab a signal's word belongs on. */
 export type SignalTab = 'issues' | 'insights' | 'journal' | 'risks'
-const TAB_OF: Record<string, SignalTab> = {
+export const TAB_OF: Record<string, SignalTab> = {
   insight: 'insights',
   question: 'risks',
   concern: 'risks',
@@ -26,8 +26,35 @@ const TAB_OF: Record<string, SignalTab> = {
   todo: 'issues',
 }
 
+/** One passage a signal quotes, as its first record keeps it (§6.1 `sources`). */
+export interface SignalQuote {
+  start: string
+  end?: string
+}
+
+/** The quoted passages of a signal's sources; none when its sources are whole blocks or cannot be read. */
+export function quotesOf(root: SignedEvent): SignalQuote[] {
+  const raw = root.tags.find((t) => t[0] === 'set' && t[1] === 'sources')?.[2]
+  if (!raw) return []
+  try {
+    const sources: unknown = JSON.parse(raw)
+    if (!Array.isArray(sources)) return []
+    return sources.flatMap((s: { quote?: { start?: unknown; end?: unknown } }) =>
+      typeof s?.quote?.start === 'string' ? [{ start: s.quote.start, ...(typeof s.quote.end === 'string' ? { end: s.quote.end } : {}) }] : [],
+    )
+  } catch {
+    return []
+  }
+}
+
+/** A blank title reads as its words: the first quote's start (To-do 50a9207f), else nothing. */
+export const titleOrWords = (title: string, quotes: readonly SignalQuote[]): string => title.trim() || quotes[0]?.start.trim() || ''
+
 /** One suggested signal, as a tab draws it. */
 export interface SuggestedSignal {
+  /** The team it is filed in (its `h`): where its comments are. */
+  team: string
+  quotes: SignalQuote[]
   suggestion: Suggestion
   /** The signal's id (`d`) and address. */
   d: string
@@ -153,12 +180,15 @@ export function suggestedSignals(
     if (signalFades({ markedBy: root.pubkey, markedAt, touches, added: addedSomewhere(d, read.lists ?? [], isPerson), isPerson, now })) continue
     seen.add(d)
     const page = pageOf.get(tagOf(root, 'o') ?? '')
+    const quotes = quotesOf(root)
     out.push({
       suggestion,
       d,
       address: file.address,
+      team: tagOf(root, 'h') ?? '',
+      quotes,
       word,
-      title: fields.title?.value ?? setOnRoot(root, 'title') ?? '',
+      title: titleOrWords(fields.title?.value ?? setOnRoot(root, 'title') ?? '', quotes),
       tab,
       markedBy: root.pubkey,
       markedAt,

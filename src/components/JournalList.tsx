@@ -131,6 +131,12 @@ function JournalEntryRow({ entry, entries, isNew, selected, onOpen, nameOf, pict
         <span className="shrink-0">
           <MetaText tone="muted">· {agoOrDate(entry.createdAt)}</MetaText>
         </span>
+        {/* Marked in a Leaf page and added here (HIGH-7; the story JournalHoldsTheDecision): where it was said. */}
+        {entry.source?.page && (
+          <span className="min-w-0 truncate">
+            <MetaText tone="muted">· Leaf · {entry.source.page.title || 'Untitled page'}</MetaText>
+          </span>
+        )}
         {said && (
           <span className="shrink-0">
             <MetaText tone="muted">
