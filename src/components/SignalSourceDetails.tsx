@@ -1,7 +1,7 @@
 import { IconX } from '@tabler/icons-react'
-import { Button, Card, IconButton, Link, Property, SectionHeader } from '@estiva-app/ui'
+import { Button, Card, IconButton, Property, SectionHeader } from '@estiva-app/ui'
 import type { SignalSource } from '@/api/useJournal'
-import { pageHref } from '@/components/NewlySuggested'
+import { PageLink } from '@/components/PageLink'
 import { ago } from '@/lib/time'
 
 /** Add and ✕ on a suggested signal opened beside its tab: the same answers as its card (HIGH-6). */
@@ -52,8 +52,6 @@ export function SignalAnswerButtons({ answer }: { answer: SignalAnswer }) {
  * Decision names its adder once, in its byline as the one who decided it, so no "Added by" here.
  */
 export function SignalSourceDetails({ source, nameOf, decision }: { source: SignalSource; nameOf: (key: string) => string; decision?: boolean }) {
-  const pageTitle = source.page ? source.page.title || 'Untitled page' : ''
-  const href = source.page && pageHref(source.page.address, source.page.title)
   const added = source.added && !decision ? source.added : undefined
   if (!added && !source.suggested && !source.page) return null
   return (
@@ -80,13 +78,7 @@ export function SignalSourceDetails({ source, nameOf, decision }: { source: Sign
         <Property label="Marked in" className="items-start">
           <span className="min-w-0 text-caption text-text-secondary">
             {'Leaf · '}
-            {href ? (
-              <Link href={href} target="_blank" rel="noreferrer">
-                {pageTitle}
-              </Link>
-            ) : (
-              pageTitle
-            )}
+            <PageLink address={source.page.address} title={source.page.title} />
           </span>
         </Property>
       )}
