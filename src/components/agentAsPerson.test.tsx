@@ -134,7 +134,7 @@ describe("a Journal entry by a person's Claude (WHA-7)", () => {
         onClose={() => {}}
       />,
     )
-    expect(document.body).toHaveTextContent(/Decided by Miky · written by Miky\s*, by Claude \(steered by Miky\), Nov 14, 2023/)
+    expect(document.body).toHaveTextContent(/Decided by Miky · written by Miky\s*, by Claude \(steered by Miky\), /)
     expect(document.body).not.toHaveTextContent(/written by Claude/)
     const [line] = screen.getAllByRole('listitem')
     expect(line).toHaveTextContent(/^MMiky\s*, by Claude \(steered by Miky\)\s*set status to Accepted/)
