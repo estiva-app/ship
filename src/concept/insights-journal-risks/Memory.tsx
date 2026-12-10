@@ -337,7 +337,7 @@ export function Disagrees({ item, settled, onSettle, me = 'Miky' }: { item: Item
       </ul>
       {side(item, true)}
       {side(other, false)}
-      {personAccepted(item) !== personAccepted(other) && <Quiet>A guess never replaces an accepted highlight on its own: a person keeps one.</Quiet>}
+      {personAccepted(item) !== personAccepted(other) && <Quiet>A guess never replaces an accepted signal on its own: a person keeps one.</Quiet>}
       {both ? (
         <Form onSubmit={() => onSettle({ how: 'both' })} layout="free" className="flex flex-col gap-2">
           {[item, other].map((it) => (

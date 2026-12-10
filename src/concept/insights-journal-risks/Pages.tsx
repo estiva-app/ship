@@ -75,7 +75,7 @@ function MarkableBlocks({ children, team, about, marked: m0 = {}, changed = [], 
       {marked[id] && (
         <>
           <MenuSeparator />
-          <MenuItem label="Delete highlight" destructive leading={<IconTrash size={16} stroke={1.5} />} onClick={() => setMarked((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== id)))} />
+          <MenuItem label="Delete signal" destructive leading={<IconTrash size={16} stroke={1.5} />} onClick={() => setMarked((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== id)))} />
         </>
       )}
     </>

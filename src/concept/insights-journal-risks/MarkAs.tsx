@@ -21,22 +21,22 @@ import { Button, Card, EditableText, IconButton, Kbd, Link, MenuItem, MenuSepara
  */
 export type ItemType = 'insight' | 'journal' | 'risk' | 'todo' | 'highlight'
 /** The seven words a person picks, each making one type (Blocker added for Risks, Miky, 16 Nov; To-do, 19 Nov), and Highlight, unsorted. */
-export type MarkWord = 'Insight' | 'Decision' | 'Update' | 'Concern' | 'Question' | 'Blocker' | 'To-do' | 'Highlight'
-export type SortedWord = Exclude<MarkWord, 'Highlight'>
+export type MarkWord = 'Insight' | 'Decision' | 'Update' | 'Concern' | 'Question' | 'Blocker' | 'To-do' | 'Signal'
+export type SortedWord = Exclude<MarkWord, 'Signal'>
 
-export const TYPE_OF: Record<MarkWord, ItemType> = { Insight: 'insight', Decision: 'journal', Update: 'journal', Concern: 'risk', Question: 'risk', Blocker: 'risk', 'To-do': 'todo', Highlight: 'highlight' }
+export const TYPE_OF: Record<MarkWord, ItemType> = { Insight: 'insight', Decision: 'journal', Update: 'journal', Concern: 'risk', Question: 'risk', Blocker: 'risk', 'To-do': 'todo', Signal: 'highlight' }
 /**
  * Mark as…'s order, in the colours' groups (Miky, 18 Nov): what sparks thinking, what to do, what happened, what to
  * handle. Highlight heads the menu, apart from the seven (Miky, 19 Nov: first, as its heading; To-do below Insight and
  * Question, never last).
  */
 export const WORDS: SortedWord[] = ['Insight', 'Question', 'To-do', 'Decision', 'Update', 'Concern', 'Blocker']
-export const isUnsorted = (word: MarkWord) => word === 'Highlight'
+export const isUnsorted = (word: MarkWord) => word === 'Signal'
 /**
  * What a person types alone on a message's or block's first line to mark it as they write (trial, Miky 19 Nov). Each
  * menu shows it beside its word, so the shortcut is learned by using the menu.
  */
-export const SYMBOL: Record<MarkWord, string> = { Highlight: '!', Insight: '*', Question: '?', 'To-do': '[]', Decision: '=', Update: ':', Concern: '~', Blocker: '!!' }
+export const SYMBOL: Record<MarkWord, string> = { Signal: '!', Insight: '*', Question: '?', 'To-do': '[]', Decision: '=', Update: ':', Concern: '~', Blocker: '!!' }
 /** The key that opens Mark as at the caret (a placeholder until the shortcut strategy), as this computer writes it. */
 export const MARK_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ .' : 'Ctrl .'
 /**
@@ -76,7 +76,7 @@ export const TYPE_META: Record<ItemType, { label: string; plural: string; tab: s
   journal: { label: 'Journal entry', plural: 'Journal entries', tab: 'Journal', line: 'border-info-default', text: 'text-info-default', icon: (s = 16, w = 1.5) => <IconNotebook size={s} stroke={w} /> },
   risk: { label: 'Risk', plural: 'Risks', tab: 'Risks & questions', line: 'border-error-default', text: 'text-error-default', icon: (s = 16, w = 1.5) => <IconAlertTriangle size={s} stroke={w} /> },
   todo: { label: 'To-do', plural: 'To-dos', tab: 'To-dos', line: 'border-success-default', text: 'text-success-default', icon: (s = 16, w = 1.5) => <IconSquareCheck size={s} stroke={w} /> },
-  highlight: { label: 'Highlight', plural: 'Highlights', tab: 'Highlights', line: 'border-border-strong', text: 'text-text-secondary', icon: (s = 16, w = 1.5) => <IconHighlight size={s} stroke={w} /> },
+  highlight: { label: 'Signal', plural: 'Signals', tab: 'Signals', line: 'border-border-strong', text: 'text-text-secondary', icon: (s = 16, w = 1.5) => <IconHighlight size={s} stroke={w} /> },
 }
 
 /**
@@ -94,7 +94,7 @@ export const wordColour = (word: MarkWord): string => (word === 'Question' ? QUE
 export const wordTone = (word: MarkWord, prop: 'color' | 'borderColor' | 'backgroundColor' = 'color') => ({ [prop]: wordColour(word) })
 
 /** Each word's type, in the kit Chip's types (Katerina, 29 Nov: Jan's colours). */
-export const CHIP_TYPE: Record<MarkWord, ChipType> = { Highlight: 'neutral', Insight: 'warning', Question: 'warning', 'To-do': 'success', Decision: 'info', Update: 'info', Concern: 'error', Blocker: 'error' }
+export const CHIP_TYPE: Record<MarkWord, ChipType> = { Signal: 'neutral', Insight: 'warning', Question: 'warning', 'To-do': 'success', Decision: 'info', Update: 'info', Concern: 'error', Blocker: 'error' }
 
 /**
  * The small chip's tint per type (Katerina, 29 Nov: custom for now — much smaller than the kit's Chip, no mono, Jan's
@@ -231,7 +231,7 @@ export function MarkAsRows({ mark, onMark, onOpen, refused = false }: { mark?: M
         </span>
       }
     >
-      {label === 'Mark as' && <MenuItem label="Highlight" shortcut={SYMBOL.Highlight} leading={<span style={wordTone('Highlight')}>{wordIcon('Highlight')}</span>} onClick={() => onMark?.('Highlight')} />}
+      {label === 'Mark as' && <MenuItem label="Signal" shortcut={SYMBOL.Signal} leading={<span style={wordTone('Signal')}>{wordIcon('Signal')}</span>} onClick={() => onMark?.('Signal')} />}
       {label === 'Mark as' && <MenuSeparator />}
       {WORDS.map((word) => (
         <MenuItem key={word} label={word} shortcut={SYMBOL[word]} leading={<span style={wordTone(word)}>{wordIcon(word)}</span>} onClick={() => onMark?.(word)} />
@@ -256,7 +256,7 @@ export function MarkAsRows({ mark, onMark, onOpen, refused = false }: { mark?: M
  */
 export function MarkAfterRows({ mark, onUnmark, refused = false }: { mark?: Mark; onUnmark?: () => void; refused?: boolean }) {
   if (refused || !drawsLine(mark)) return null
-  return <MenuItem label="Delete highlight" destructive onClick={onUnmark} />
+  return <MenuItem label="Delete signal" destructive onClick={onUnmark} />
 }
 
 /**
@@ -268,7 +268,7 @@ export function MarkAfterRows({ mark, onUnmark, refused = false }: { mark?: Mark
  */
 export function MarkedNotice({ word, team, about, title, onTitle, onOpen, onClose }: { word: MarkWord; team: string; about?: string; title?: string; onTitle?: (title: string) => void; onOpen?: () => void; onClose?: () => void }) {
   const where = about ?? team
-  if (title === undefined) return <ToastOnce label={isUnsorted(word) ? `Highlighted in ${where}.` : `Marked as ${word} in ${where}.`} type="success" actionLabel="Open" onAction={onOpen} onClose={onClose} />
+  if (title === undefined) return <ToastOnce label={isUnsorted(word) ? `Marked as a signal in${where}.` : `Marked as ${word} in ${where}.`} type="success" actionLabel="Open" onAction={onOpen} onClose={onClose} />
   // Jan's notice that holds the title: where the kit's toasts stand, bottom-left, 16px in (its ToastProvider's place).
   return (
     <div className="fixed bottom-4 left-4 z-[100] w-[28rem]">
@@ -279,7 +279,7 @@ export function MarkedNotice({ word, team, about, title, onTitle, onOpen, onClos
             <span className="flex shrink-0" style={wordTone(word)}>
               {wordIcon(word, 14)}
             </span>
-            <span className="min-w-0 flex-1 truncate text-body-2 text-text-primary">{isUnsorted(word) ? `Highlighted in ${where}` : `Marked as ${word} in ${where}`}</span>
+            <span className="min-w-0 flex-1 truncate text-body-2 text-text-primary">{isUnsorted(word) ? `Marked as a signal in${where}` : `Marked as ${word} in ${where}`}</span>
             <span className="flex shrink-0 items-center gap-1">
               <Button variant="outlined" size="small" onClick={() => (onOpen?.(), onClose?.())}>
                 Open

@@ -156,7 +156,7 @@ export function useTypedMark(
       ariaLabel="Mark as"
       width="w-56"
       maxHeight="max-h-96"
-      sections={[{ items: ['Highlight'] }, { items: WORDS }]}
+      sections={[{ items: ['Signal'] }, { items: WORDS }]}
       itemKey={(w) => w}
       row={(w) => ({ label: w, shortcut: SYMBOL[w], leading: <span style={wordTone(w)}>{wordIcon(w)}</span> })}
       onSelect={(w) => (setPicker(undefined), mark.current(w, picker.el))}
