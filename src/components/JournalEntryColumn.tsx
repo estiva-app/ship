@@ -19,6 +19,7 @@ import { loadQuery } from '@/api/foreign'
 import type { DirectoryView } from '@/api/useDirectory'
 import { HIGHLIGHT_KIND, type JournalEntry } from '@/api/useJournal'
 import { ThreadList } from '@/components/conversations/ThreadList'
+import { SignalAnswerButtons, SignalQuotes, SignalSourceDetails, type SignalAnswer } from '@/components/SignalSourceDetails'
 import { ShipRichText } from '@/components/ui/ShipRichText'
 import { agoOrDate, day } from '@/lib/time'
 import { useMarkRead } from '@/lib/useMarkRead'
@@ -300,6 +301,8 @@ function useEntryText(entry: JournalEntry): { value: string; format: ContentForm
 
 export interface JournalEntryPanelProps {
   entry: JournalEntry
+  /** Add and ✕ on a suggested signal opened beside its tab (HIGH-7). */
+  signalAnswer?: SignalAnswer
   /** Every entry of the Journal it was opened from: what replaced it, what it replaces, what may replace it. */
   entries?: readonly JournalEntry[]
   /** Where another entry of that Journal opens. */
@@ -452,7 +455,7 @@ export function TodoMadeAnIssue({
  * when on one line that wraps, where it stands, its text; then 24px apart its Details (the why), its History and
  * "Comments · n" on the kit's labelled divider, 8px over what each holds; the comments, and the box at the foot.
  */
-export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, journalOf, nameOf, authorOf, text, history, commentCount, conversation, onClose, todo }: JournalEntryPanelProps) {
+export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, journalOf, nameOf, authorOf, text, history, commentCount, conversation, onClose, todo, signalAnswer }: JournalEntryPanelProps) {
   // Facts about the decision sit under Details with its why (Katerina, 1 December): who set its status, when someone
   // other than its writer did ("Accepted · Ravi Mehta · 22h ago"; a replaced or turned-down one says it in its notice),
   // and the decisions it replaces, each a link.
@@ -464,7 +467,10 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
   const shown = authorOf?.(entry.author)
   const agent = shown?.agent
   const writer = (agent && shown.name) || nameOf(entry.author)
-  const decided = entry.word === 'decision' && entry.decider && entry.decider !== entry.author ? `Decided by ${nameOf(entry.decider)} · written by` : 'Written by'
+  // A signal from a Leaf page was marked there, not written here (HIGH-7): its Details say who added or suggested it.
+  const decided = entry.source
+    ? entry.word === 'decision' && entry.decider ? `Decided by ${nameOf(entry.decider)} · marked by` : 'Marked by'
+    : entry.word === 'decision' && entry.decider && entry.decider !== entry.author ? `Decided by ${nameOf(entry.decider)} · written by` : 'Written by'
   // The kit stands a lead on the panels' 16px, and the empty line under it (@estiva-app/ui 0.132.0).
   const lead = (
     // Long words (a link in a why) break where they must, so nothing widens the 384px column.
@@ -499,10 +505,12 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
         ) : text ? (
           <ShipRichText value={text.value} format={text.format} nameOf={nameOf} />
         ) : null}
+        {/* A signal from a Leaf page says its quoted words here, where an entry's text sits (HIGH-7). */}
+        {entry.source && <SignalQuotes source={entry.source} />}
         {/* 16px over its pickers, whatever stands above them (its text, or the byline when it has none): 4px more than
             the 12px between the rest (Katerina, 1 December). */}
         {/* A To-do says where it stands in its notice, not with a status picker (the Scope to decide story). */}
-        {!todo && (
+        {!todo && !entry.source && (
           <div className="pt-1">
             <EntryStanding entry={entry} entries={entries} hrefOf={hrefOf} actions={actions} nameOf={nameOf} {...(people ? { people } : {})} {...(journalOf ? { journalOf } : {})} />
           </div>
@@ -517,7 +525,16 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
           <Divider />
         </section>
       )}
-      {!todo && hasEntryNotice(entry, actions) && (
+      {entry.source && !todo && signalAnswer && (
+        // A suggested signal waits on you: Add and ✕ in the notice, as an entry waiting for your answer has them.
+        <section className="flex flex-col gap-6" aria-label="Notice">
+          <Divider />
+          <JournalNotice icon={<IconHourglass size={16} stroke={1.5} />} title="Waiting for your answer" action={<SignalAnswerButtons answer={signalAnswer} />} />
+          <Divider />
+        </section>
+      )}
+      {entry.source && !todo && <SignalSourceDetails source={entry.source} nameOf={nameOf} decision={entry.word === 'decision'} />}
+      {!todo && !entry.source && hasEntryNotice(entry, actions) && (
         // Its own section, a line above and below, 24px each side of each line, as between every section here.
         <section className="flex flex-col gap-6" aria-label="Notice">
           <Divider />
@@ -525,7 +542,7 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
           <Divider />
         </section>
       )}
-      {((entry.why && !todo) || setBy || replaces.length > 0 || !!todo?.details?.length) && (
+      {!entry.source && ((entry.why && !todo) || setBy || replaces.length > 0 || !!todo?.details?.length) && (
         <section className="flex flex-col gap-2" aria-label="Details">
           {/* The heading's own 8px outdented, so its word stands on the text's edge (the prototype's sections). */}
           <SectionHeader title="Details" hover="none" className="-mx-2" />
@@ -598,9 +615,12 @@ export function JournalEntryColumn({
   people,
   journalOf,
   todo,
+  signalAnswer,
 }: {
   /** A To-do opened from Scope to decide: where it stands (SCO-5). */
   todo?: TodoStanding
+  /** Add and ✕ on a suggested signal opened beside its tab (HIGH-7). */
+  signalAnswer?: SignalAnswer
   entry: JournalEntry
   /** Every entry of the Journal it was opened from: what replaced it, what it replaces, what may replace it. */
   entries?: readonly JournalEntry[]
@@ -639,6 +659,7 @@ export function JournalEntryColumn({
       {...(people ? { people } : {})}
       {...(journalOf ? { journalOf } : {})}
       {...(todo ? { todo } : {})}
+      {...(signalAnswer ? { signalAnswer } : {})}
       nameOf={directory.nameOf}
       authorOf={drawn}
       text={text}

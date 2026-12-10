@@ -24,8 +24,13 @@ export interface JournalEntry {
   author: string
   /** The team it is filed in, and read by (its `h`). */
   team: string
-  /** A Journal's words, or a To-do opened by its link beside its project (ATO-4), which no Journal lists. */
-  word: 'decision' | 'update' | 'todo'
+  /**
+   * A Journal's words, or a To-do opened by its link beside its project (ATO-4), which no Journal lists; or, for a
+   * signal a project added or was suggested (HIGH-7), opened beside Insights or Risks & questions, its own word.
+   */
+  word: 'decision' | 'update' | 'todo' | 'insight' | 'concern' | 'blocker' | 'question'
+  /** A signal marked in a Leaf page (HIGH-7): who added it here or who suggested it, its words and its page. */
+  source?: SignalSource
   title: string
   /** The status by its id: `proposed` when none was set (the record: a highlight with no status yet is proposed). */
   status: string
@@ -50,6 +55,16 @@ export interface JournalEntry {
    */
   heads?: ReadonlyMap<string, string>
   first?: string
+}
+
+/** Where a signal from a Leaf page stands on this project, and what it quotes (HIGH-7). */
+export interface SignalSource {
+  /** Who added it to the project, and when (ms); absent while it is only suggested. */
+  added?: { by: string; at: number }
+  /** A suggestion waiting on it: who suggested it, when (ms) and why. */
+  suggested?: { by: string; at: number; why: string }
+  quotes: readonly { start: string; end?: string }[]
+  page?: { title: string; address: string }
 }
 
 export const HIGHLIGHT_KIND = 30852

@@ -23,7 +23,7 @@ export interface SuggestedProps {
  * The page's link as Copy link hands it out (SPEC §7.7), from the manifests' words: `/o/<naddr>` before they are read,
  * no title inside a private team, and nothing for an id no file can have (review: never build a link by hand).
  */
-const pageHref = (address: string, title: string) =>
+export const pageHref = (address: string, title: string) =>
   fileUrlOf(address, heldLinkWords() ?? { byKind: {} }, window.location.origin, title, { inside: isInside(address) }) ?? undefined
 
 /** Add and ✕ "Not for this project". */
@@ -88,10 +88,11 @@ function Words({ signal }: { signal: SuggestedSignal }) {
  * A suggestion in place in a list (HIGH-6; Miky 10 Dec): a Decision or an Update in the Journal at its date, a To-do in
  * Scope to decide, with Add and ✕ on it.
  */
-export function SuggestedRow(props: SuggestedProps & { signal: SuggestedSignal }) {
+export function SuggestedRow({ onOpen, selected, ...props }: SuggestedProps & { signal: SuggestedSignal; onOpen?: () => void; selected?: boolean }) {
   const { signal } = props
   return (
-    <Card fill="surface" aria-label={`Suggested: ${signal.title}`}>
+    // In the Journal it opens beside the list, as an entry does (HIGH-7).
+    <Card fill="surface" aria-label={`Suggested: ${signal.title}`} {...(onOpen ? { onPress: onOpen, selected: !!selected } : {})}>
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
           <JournalWordChip word={signal.word} />
@@ -110,14 +111,15 @@ export function SuggestedRow(props: SuggestedProps & { signal: SuggestedSignal }
  * tab's list, each with Add and ✕ "Not for this project", as the approved story draws them (concept/highlights-in-leaf,
  * `RisksTabHoldsTheConcern`). Nothing draws when nothing waits.
  */
-export function NewlySuggested({ signals, ...props }: SuggestedProps & { signals: readonly SuggestedSignal[] }) {
+export function NewlySuggested({ signals, onOpen, openId, ...props }: SuggestedProps & { signals: readonly SuggestedSignal[]; onOpen?: (signal: SuggestedSignal) => void; openId?: string | undefined }) {
   if (!signals.length) return null
   return (
     <section className="flex flex-col gap-3" aria-label="Newly suggested">
       <SectionHeader title="Newly suggested" count={signals.length} hover="none" />
       <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
         {signals.map((signal) => (
-          <Card key={signal.suggestion.id} fill="surface">
+          // Clicking it opens it beside the list (decided 10 Dec at HIGH-6's /land, built with HIGH-7).
+          <Card key={signal.suggestion.id} fill="surface" {...(onOpen ? { onPress: () => onOpen(signal), selected: signal.d === openId } : {})}>
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
                 <JournalWordChip word={signal.word} />
