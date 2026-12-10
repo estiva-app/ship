@@ -351,6 +351,13 @@ describe('where a file opens from ⌘K (KIN-6)', () => {
     openFile(ISSUE, 'Board columns lose order', vi.fn())
     expect(window.location.pathname).toContain('11111111-1111-4111-8111-111111111111')
   })
+
+  it('opens a highlight at its own link here, which shows its Journal entry or sends it to Leaf beside its passage (HIGH-4)', () => {
+    const cannot = vi.fn()
+    openFile(`30852:${ME}:22222222-2222-4222-8222-222222222222`, 'The Desk comes first', cannot)
+    expect(window.location.pathname).toMatch(/^\/o\/naddr1/)
+    expect(cannot).not.toHaveBeenCalled()
+  })
 })
 
 describe('what an ask reads (KIN-6)', () => {

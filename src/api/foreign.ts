@@ -628,7 +628,14 @@ export async function searchFiles(text: string): Promise<ReferenceCandidate[]> {
 }
 
 /** The kind each type the relay may search is written as (TYPES.md). */
-const KIND_OF_TYPE: Readonly<Record<string, number>> = { [PROJECT_TYPE]: KIND.PROJECT, [ISSUE_TYPE]: KIND.ISSUE, [TOPIC_TYPE]: 30840, [DOCUMENT_TYPE]: 30842 }
+// Every highlight (a Decision, a To-do, a passage marked in a page) is found by its title (HIGH-4, Miky 2026-12-10).
+const KIND_OF_TYPE: Readonly<Record<string, number>> = {
+  [PROJECT_TYPE]: KIND.PROJECT,
+  [ISSUE_TYPE]: KIND.ISSUE,
+  [TOPIC_TYPE]: 30840,
+  [DOCUMENT_TYPE]: 30842,
+  'osnova.highlight': 30852,
+}
 
 /** A topic as the Topics line draws it and a list entry names it (TOP-5). */
 export interface TopicOfFile {
