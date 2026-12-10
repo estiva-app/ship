@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { BlockAnchor, Embed, Imeta, PartPointer, Quote, SignedEvent } from '@estiva-app/protocol'
 import type { RootState } from '@estiva-app/conversation'
+import type { AgentOf } from '@estiva-app/ui'
 import { referencesIn, toRenderTree } from '@estiva-app/protocol'
 import type { ForeignObject as ForeignObjectData } from '@/api/foreign'
 import { byReference, useForeignObjects } from '@/api/useForeignObjects'
@@ -58,7 +59,8 @@ export interface MessageData {
    */
   anchor?: BlockAnchor
   /** `bot` is the author's profile flag, undefined when none was read — what §6.5's controls rule reads. */
-  author: { name?: string; picture?: string; bot?: boolean }
+  /** `agent` set: a person's agent wrote it, and `name` and `picture` are the person's (WHA-6). */
+  author: { name?: string; picture?: string; bot?: boolean; agent?: AgentOf }
   /** Seconds. */
   at: number
   /**

@@ -5,6 +5,7 @@ import { ISSUE_STATUSES, conversationsAbout, createIssue, me, setIssueDeleted, t
 import { useDeletedIssues } from '@/api/useDeletedIssues'
 import { act } from './act'
 import { day } from '@/lib/time'
+import { authorOf } from '@/lib/authorShown'
 import type { IssueRowData } from '@/components/IssueRow'
 import { NewIssueDialog } from '@/components/NewIssueDialog'
 import { IssuesView, type IssuesScope } from '@/views/IssuesView'
@@ -40,7 +41,7 @@ export function rowFor(issue: FolderState['issues'][number], state: FolderState,
     // or one whose project is not in this read, shows none.
     project: parent ? { title: parent.title, href: href({ name: 'project', d: parent.id, slug: parent.title, view: 'table' }) } : undefined,
     assignee: issue.assignee ? directory.personOf(issue.assignee) : undefined,
-    openedBy: directory.personOf(issue.author),
+    openedBy: authorOf(directory, issue.author),
     at: issue.createdAt,
     conversations: counted ? conversationsAbout(state.conversations, issue.addr).length : undefined,
   }

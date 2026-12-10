@@ -145,7 +145,7 @@ function cardProps(props: ShipMessageProps, writes: ReturnType<typeof useMessage
   const ownFile = message.event ? ownFileOf(message.event) : []
   return {
     ...SHIP_WORDS,
-    author: { name: message.author.name ?? '—', picture: message.author.picture, bot: message.author.bot },
+    author: { name: message.author.name ?? '—', picture: message.author.picture, bot: message.author.bot, ...(message.author.agent ? { agent: message.author.agent } : {}) },
     time: ago(message.at),
     at: message.at * 1000,
     edited: message.editedAt !== undefined ? `Edited ${ago(message.editedAt)}` : undefined,
