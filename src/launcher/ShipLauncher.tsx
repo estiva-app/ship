@@ -13,7 +13,7 @@ import {
   type LauncherPerson,
   type LauncherWords,
 } from '@estiva-app/launcher'
-import { encodeNpub, KIND as WIRE } from '@estiva-app/protocol'
+import { addrToNaddr, encodeNpub, KIND as WIRE } from '@estiva-app/protocol'
 import { LinkCard, thingKindOf } from '@estiva-app/ui'
 import { KIND } from '@/nostr/kinds'
 import { applyCreation, creatableUnder, resolveForeign, shipMaySign } from '@/api/foreign'
@@ -95,6 +95,8 @@ export function openFile(
   if (kind === KIND.ISSUE) return go({ name: 'issue', d: dOf(address), slug: title })
   if (kind === KIND.PROJECT) return go({ name: 'project', d: dOf(address), slug: title, view: 'table' })
   if (isTopicAddress(address)) return navigateTo(topicHref(address, title))
+  // A highlight at its own link, which opens its Journal entry, or Leaf beside the passage it marks (HIGH-4).
+  if (kind === 30852) return go({ name: 'inbound', naddr: addrToNaddr(address) })
   void resolveForeign(address)
     .catch(() => null)
     .then((file) => {
