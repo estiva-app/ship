@@ -110,6 +110,13 @@ describe('an issue’s own entries', () => {
     expect(container.textContent).toBe('')
   })
 
+  it('draw two or more entries with their line, without drawing again for ever', () => {
+    render(<IssueJournal read={{ state: 'ready', entries: [UPDATE, OWN_CALL] }} isNew={() => false} onOpen={vi.fn()} {...people} />)
+    const region = within(screen.getByRole('region', { name: 'About this issue' }))
+    expect(region.getByText('The Journal tab is built')).toBeTruthy()
+    expect(region.getByText('Keep 5 min in OPT-3')).toBeTruthy()
+  })
+
   it('list its entries under About this issue', () => {
     render(<IssueJournal read={{ state: 'ready', entries: [OWN_CALL] }} isNew={() => false} onOpen={vi.fn()} {...people} />)
     expect(within(screen.getByRole('region', { name: 'About this issue' })).getByText('Keep 5 min in OPT-3')).toBeTruthy()

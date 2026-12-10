@@ -192,7 +192,7 @@ describe('the Overview panel (ONE-6, step 4d)', () => {
     expect(screen.queryByRole('tab', { name: 'Activity' })).toBeNull()
     unmount()
     render(projectView('overview'))
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Issues', 'Journal'])
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Issues', 'Insights', 'Journal', 'Risks & questions'])
   })
 
   it('the header’s side-panel button shows it, pressed while it is shown', async () => {

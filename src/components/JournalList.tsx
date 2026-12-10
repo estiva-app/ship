@@ -182,14 +182,26 @@ export interface JournalTimelineProps extends JournalPeople, JournalAnswer {
   isNew: (entry: JournalEntry) => boolean
   openAddress?: string
   onOpen: (entry: JournalEntry) => void
+  /** Suggested entries waiting for Add or ✕, in place at their date (HIGH-6; Miky 10 Dec: the Journal stays a log). */
+  waiting?: readonly WaitingRow[]
+}
+
+/** One empty list for every timeline with nothing waiting: a fresh `[]` each render would re-run the line's measure for ever. */
+const NONE_WAITING: readonly WaitingRow[] = []
+
+/** A suggestion drawn in place in a list: when it was suggested (seconds), and its row. */
+export interface WaitingRow {
+  key: string
+  at: number
+  row: ReactNode
 }
 
 /**
  * The entries as one timeline, newest first, under day headings: one line from the first entry's dot to the last
  * one's (one element, measured as entries come and change; none for a single entry), the entries 8px apart so a
- * hovered one's fill never touches the next.
+ * hovered one's fill never touches the next. A suggestion waiting on the project sits at its date, its dot hollow.
  */
-export function JournalTimeline({ entries, label, isNew, openAddress, onOpen, ...people }: JournalTimelineProps) {
+export function JournalTimeline({ entries, label, isNew, openAddress, onOpen, waiting = NONE_WAITING, ...people }: JournalTimelineProps) {
   const list = useRef<HTMLOListElement>(null)
   const [line, setLine] = useState<{ top: number; height: number }>()
   useLayoutEffect(() => {
@@ -204,7 +216,8 @@ export function JournalTimeline({ entries, label, isNew, openAddress, onOpen, ..
         return r.top + r.height / 2 - base
       }
       const top = centre(dots[0]!)
-      setLine({ top, height: centre(dots[dots.length - 1]!) - top })
+      const height = centre(dots[dots.length - 1]!) - top
+      setLine((was) => (was && was.top === top && was.height === height ? was : { top, height }))
     }
     measure()
     // Every browser has it; a test's document has none, and there the first measure stands.
@@ -212,14 +225,26 @@ export function JournalTimeline({ entries, label, isNew, openAddress, onOpen, ..
     const sizes = new ResizeObserver(measure)
     sizes.observe(ol)
     return () => sizes.disconnect()
-  }, [entries])
+  }, [entries, waiting])
   let heading = ''
+  const items = [...entries.map((entry) => ({ at: entry.createdAt, entry })), ...waiting.map((w) => ({ at: w.at, w }))].sort((a, b) => b.at - a.at)
   return (
     <ol ref={list} className="relative flex flex-col gap-2 pl-7" aria-label={label}>
       {line && <span aria-hidden className="absolute left-2 w-0.5 -translate-x-1/2 rounded-full bg-border-default" style={{ top: line.top, height: line.height }} />}
-      {entries.map((entry) => {
-        const at = dayHeading(entry.createdAt)
+      {items.map((item) => {
+        const at = dayHeading(item.at)
         const shown = at !== heading ? (heading = at) : undefined
+        if ('w' in item)
+          return (
+            <li key={item.w.key} className="flex flex-col gap-1">
+              {shown && <SectionHeader title={shown} hover="none" look="quiet" className="mt-2 ml-px pl-3" />}
+              <div className="relative">
+                <span aria-hidden data-dot className="absolute -left-6 top-5 mt-px size-2 rounded-full border border-border-strong bg-bg-base ring-4 ring-bg-base" />
+                {item.w.row}
+              </div>
+            </li>
+          )
+        const { entry } = item
         return (
           <li key={entry.address} className="flex flex-col gap-1">
             {/* On the entries' text edge: past the card's 1px edge and its 12px. */}
@@ -280,7 +305,7 @@ export function ProjectJournal({ read, onRetry, box, ...timeline }: ProjectJourn
       </div>
     )
   const { entries } = read
-  if (!entries.length)
+  if (!entries.length && !timeline.waiting?.length)
     return (
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
         {box}
@@ -294,9 +319,12 @@ export function ProjectJournal({ read, onRetry, box, ...timeline }: ProjectJourn
   const tabs = (['all', 'decided', 'updates', 'to-decide'] as const).map((id) => ({
     id,
     label: { all: 'All', decided: 'Decided', updates: 'Updates', 'to-decide': 'To decide' }[id],
-    count: filterJournal(entries, id).length,
+    // A suggestion waiting for an answer is counted where it shows: under All and To decide.
+    count: filterJournal(entries, id).length + (id === 'all' || id === 'to-decide' ? (timeline.waiting?.length ?? 0) : 0),
   }))
   const shown = filterJournal(entries, filter)
+  // A suggestion waits for a person's answer: it shows under All and To decide, never under Decided or Updates.
+  const waiting = filter === 'all' || filter === 'to-decide' ? (timeline.waiting ?? NONE_WAITING) : NONE_WAITING
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       {box}
@@ -309,8 +337,8 @@ export function ProjectJournal({ read, onRetry, box, ...timeline }: ProjectJourn
         }}
         size="small"
       />
-      {shown.length ? (
-        <JournalTimeline entries={shown} label="Journal" {...timeline} />
+      {shown.length || waiting.length ? (
+        <JournalTimeline entries={shown} label="Journal" {...timeline} waiting={waiting} />
       ) : (
         <EmptyState scope="section" message="Nothing here." />
       )}

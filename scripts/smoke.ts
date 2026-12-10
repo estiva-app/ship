@@ -436,8 +436,9 @@ async function main() {
   await page.waitForSelector('[data-surface="project"][data-tab="overview"]')
   check('the project opens on its Overview tab', page.url().includes('/project/'))
   check(
-    '  …with Overview, Issues and Journal as tabs on one page',
-    (await page.getByRole('tab').count()) === 3 && (await page.getByRole('tab', { name: /^(Overview|Issues|Journal)$/ }).count()) === 3,
+    '  …with Overview, Issues, Insights, Journal and Risks & questions as tabs on one page',
+    (await page.getByRole('tab').count()) === 5 &&
+      (await page.getByRole('tab', { name: /^(Overview|Issues|Insights|Journal|Risks & questions)$/ }).count()) === 5,
   )
 
   await page.getByRole('button', { name: 'Add issue' }).click()
