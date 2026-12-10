@@ -238,7 +238,7 @@ describe('App — the shell around the route', () => {
         try {
           vi.mocked(resolveInbound).mockResolvedValue({ addr: `30852:x:${D('13')}`, kind: 'elsewhere', url })
           const { unmount } = render(<App />)
-          expect(await screen.findByText('Couldn’t open the page this highlight is on.')).toBeTruthy()
+          expect(await screen.findByText('Couldn’t open the page this signal is on.')).toBeTruthy()
           expect(replace).not.toHaveBeenCalled()
           unmount()
         } finally {
@@ -252,7 +252,7 @@ describe('App — the shell around the route', () => {
       try {
         vi.mocked(resolveInbound).mockResolvedValue({ addr: `30852:x:${D('13')}`, kind: 'elsewhere' })
         render(<App />)
-        expect(await screen.findByText('Couldn’t open the page this highlight is on.')).toBeTruthy()
+        expect(await screen.findByText('Couldn’t open the page this signal is on.')).toBeTruthy()
         expect(screen.queryByText(/you may not have access/)).toBeNull()
         expect(replace).not.toHaveBeenCalled()
       } finally {
