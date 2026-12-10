@@ -575,7 +575,7 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
         // this one, never on this one (a link back here would load forever) — as TopicPage sends a reader to Peek.
         if (found.kind === 'elsewhere') {
           if (found.url && isSiblingHost(found.url, window.location.hostname)) return window.location.replace(found.url)
-          say('Couldn’t open the page this highlight is on.', 'error', 'not-resolved')
+          say('Couldn’t open the page this signal is on.', 'error', 'not-resolved')
           return replace(HOME)
         }
         // The resolved object's `d`, whole: an id a file can have, or no page (LIN-4).
