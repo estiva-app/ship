@@ -18,6 +18,11 @@ import { ThreadListView } from './conversations/ThreadList'
 import { historyFor } from '@/pages/history'
 import { rowFor } from '@/pages/IssuesPage'
 import { threadFor } from '@/pages/ProjectPage'
+import { ProjectJournal } from './JournalList'
+import { JournalEntryPanel } from './JournalEntryColumn'
+import { journalHistory } from './journalHistory'
+import { authorOf } from '@/lib/authorShown'
+import type { JournalEntry } from '@/api/useJournal'
 
 const MIKY = 'a'.repeat(64)
 const CLAUDE = 'b'.repeat(64)
@@ -87,6 +92,52 @@ describe('"Opened by" in the issues list', () => {
     expect(within(byClaude).queryByText(AGENT_NAME)).toBeNull()
     expect(byMiky).toHaveTextContent('Miky')
     expect(byMiky).not.toHaveTextContent(/by Claude/)
+  })
+})
+
+describe("a Journal entry by a person's Claude (WHA-7)", () => {
+  const journalEntry = (d: string, author: string, extra: Partial<JournalEntry> = {}): JournalEntry => ({ address: `30852:${author}:${d}`, d, author, team: 'f1', about: 'p1', status: 'accepted', why: '', createdAt: 1_700_000_000, word: 'update', title: `Entry ${d}`, ...extra })
+  const drawn = (pubkey: string) => authorOf(directory, pubkey)
+  const people = { nameOf: directory.nameOf, pictureOf: (key: string) => directory.personOf(key).picture, isBot: (key: string) => directory.personOf(key).bot === true, authorOf: drawn }
+
+  it("shows Miky with the mark and the sparkles in the Journal list, Miky's own entry plain, and an agent of nobody as the robot", async () => {
+    const user = userEvent.setup()
+    const entries = [journalEntry('a', CLAUDE), journalEntry('b', MIKY), journalEntry('c', RELAY_BOT)]
+    render(<ProjectJournal read={{ state: 'ready', entries }} isNew={() => false} onOpen={() => {}} {...people} />)
+    const rowOf = (title: string) => screen.getByText(title).closest('li')!
+    const [byClaude, byMiky, byRelay] = [rowOf('Entry a'), rowOf('Entry b'), rowOf('Entry c')]
+    // Miky's face (his initial while the picture loads), his name, and the sparkles naming his Claude.
+    expect(byClaude).toHaveTextContent(/MMiky, by Claude \(steered by Miky\)·/)
+    expect(within(byClaude).queryByText(AGENT_NAME)).toBeNull()
+    expect(byMiky).toHaveTextContent(/MMiky·/)
+    expect(byMiky).not.toHaveTextContent(/by Claude/)
+    // The robot's face has no initial.
+    expect(byRelay).toHaveTextContent(/^Relay·/)
+    expect(byRelay).not.toHaveTextContent(/by /)
+
+    await user.hover(within(byClaude).getByText(/, by Claude/).parentElement!)
+    expect(await screen.findByText(AGENT_NAME, { selector: '.text-body-2-strong' })).toBeTruthy()
+  })
+
+  it("says \"Written by Miky\" with the sparkles on the entry's page, keeps a named decider, and its History reads Miky with the mark", () => {
+    const entry = journalEntry('d', CLAUDE, { word: 'decision', decider: MIKY })
+    const history = journalHistory([{ id: 'h1', pubkey: CLAUDE, created_at: 1_700_000_100, kind: 1, content: '', sig: '', tags: [['field', 'status'], ['value', 'accepted']] }], directory.nameOf, drawn)
+    render(
+      <JournalEntryPanel
+        entry={entry}
+        nameOf={directory.nameOf}
+        authorOf={drawn}
+        text={null}
+        history={{ open: true, onOpenChange: () => {}, pending: false, entries: history }}
+        commentCount={0}
+        conversation={({ lead }) => <div>{lead}</div>}
+        onClose={() => {}}
+      />,
+    )
+    expect(document.body).toHaveTextContent(/Decided by Miky · written by Miky\s*, by Claude \(steered by Miky\), Nov 14, 2023/)
+    expect(document.body).not.toHaveTextContent(/written by Claude/)
+    const [line] = screen.getAllByRole('listitem')
+    expect(line).toHaveTextContent(/^MMiky\s*, by Claude \(steered by Miky\)\s*set status to Accepted/)
   })
 })
 

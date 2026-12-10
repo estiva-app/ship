@@ -8,6 +8,7 @@ import { ArchiveDialog, ArchivedNotice, DeletedNotice } from '@estiva-app/ui'
 import type { DocumentAsks } from '@estiva-app/ui/editor'
 import { PageSkeleton } from '@/components/PageSkeleton'
 import { day } from '@/lib/time'
+import { authorOf } from '@/lib/authorShown'
 import { ARCHIVE_WORDS, archivedLine, archivedNoticeOf, lockedReason, ownArchive, type Archives } from '@/lib/archive'
 import { ISSUE_STATUSES, lookupStatus, unlistedFirst, addMentioned, archiveIssue, commentsOn, commentsOnForms, deleteIssue, deleteMessage, editMessage, noteFileText, reply, setIssueDeleted, setIssueField, moveIssue, startConversation, type DirectoryView, type FolderState, type WorkspaceState, threadContext, useMergedReadState, useFeedJudges, unreadByThread } from '@/api'
 import { me, useMentionsElsewhere } from '@/api'
@@ -311,6 +312,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
             nameOf={directory.nameOf}
             pictureOf={(key) => directory.personOf(key)?.picture}
             isBot={(key) => directory.personOf(key)?.bot === true}
+            authorOf={(key) => authorOf(directory, key)}
             {...(deleted || archive || outsideReason ? {} : { onAnswer: journalActions.onAnswer, answering: journalActions.answering })}
           />
         }

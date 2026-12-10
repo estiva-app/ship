@@ -1184,6 +1184,7 @@ export function ProjectPage({
             nameOf={directory.nameOf}
             pictureOf={(key) => directory.personOf(key)?.picture}
             isBot={(key) => directory.personOf(key)?.bot === true}
+            authorOf={(key) => authorOf(directory, key)}
             // Archived or deleted, nothing is written to its Journal, as nothing is commented (Decided 2026-10-17).
             {...(deleted || archive || outsideReason
               ? {}

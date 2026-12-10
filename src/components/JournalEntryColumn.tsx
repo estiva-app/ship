@@ -4,7 +4,8 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { fileContext } from '@estiva-app/conversation'
 import { openFile } from '@estiva-app/interop'
 import { CONTENT_FORMAT_TAG, contentFormatOf, type ContentFormat, type SignedEvent } from '@estiva-app/protocol'
-import { Button, Card, CollapsibleSection, Divider, IconButton, Link, LinkPickers, Property, SectionHeader, SkeletonBar, WithTooltip, type PickerOption } from '@estiva-app/ui'
+import { AgentStar, Button, Card, CollapsibleSection, Divider, IconButton, Link, LinkPickers, Property, SectionHeader, SkeletonBar, WithTooltip, type PickerOption } from '@estiva-app/ui'
+import { authorOf, type AuthorShown } from '@/lib/authorShown'
 import { History, type HistoryEntry } from '@/components/History'
 import { journalHistory } from '@/components/journalHistory'
 import type { WorkspacePerson } from '@/components/PageFields'
@@ -310,6 +311,8 @@ export interface JournalEntryPanelProps {
   /** Whose Journal `entries` is: its project's (default) or one issue's. */
   journalOf?: JournalOf
   nameOf: (pubkey: string) => string
+  /** Who its writer is drawn as: a person's agent as its person, with the sparkles naming the agent (WHA-7). */
+  authorOf?: (pubkey: string) => AuthorShown
   /** Its text: `undefined` while it reads, `null` when it has none. */
   text: { value: string; format: ContentFormat } | null | undefined
   /** Its History, folded, read only while open. */
@@ -449,7 +452,7 @@ export function TodoMadeAnIssue({
  * when on one line that wraps, where it stands, its text; then 24px apart its Details (the why), its History and
  * "Comments · n" on the kit's labelled divider, 8px over what each holds; the comments, and the box at the foot.
  */
-export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, journalOf, nameOf, text, history, commentCount, conversation, onClose, todo }: JournalEntryPanelProps) {
+export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, journalOf, nameOf, authorOf, text, history, commentCount, conversation, onClose, todo }: JournalEntryPanelProps) {
   // Facts about the decision sit under Details with its why (Katerina, 1 December): who set its status, when someone
   // other than its writer did ("Accepted · Ravi Mehta · 22h ago"; a replaced or turned-down one says it in its notice),
   // and the decisions it replaces, each a link.
@@ -457,8 +460,11 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
   // A To-do's notice says who kept it, marked it Done or put it back (SCO-6): no second line under Details.
   const setBy = todo || entry.status === 'superseded' || entry.status === 'rejected' ? undefined : statusLine(entry, nameOf)?.match(/^(.+?) by (.+)$/)
   // Who wrote it, and who decided where that is someone else: one person is named once (the prototype's byline).
-  const writer = nameOf(entry.author)
-  const by = entry.word === 'decision' && entry.decider && entry.decider !== entry.author ? `Decided by ${nameOf(entry.decider)} · written by ${writer}` : `Written by ${writer}`
+  // A person's agent wrote it: their name with the sparkles, naming the agent (WHA-7); the decider stays as named.
+  const shown = authorOf?.(entry.author)
+  const agent = shown?.agent
+  const writer = (agent && shown.name) || nameOf(entry.author)
+  const decided = entry.word === 'decision' && entry.decider && entry.decider !== entry.author ? `Decided by ${nameOf(entry.decider)} · written by` : 'Written by'
   // The kit stands a lead on the panels' 16px, and the empty line under it (@estiva-app/ui 0.132.0).
   const lead = (
     // Long words (a link in a why) break where they must, so nothing widens the 384px column.
@@ -469,7 +475,14 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
           <span className="text-h4 text-text-primary">{entry.title || 'Untitled entry'}</span>
           {/* A sentence, not a figure beside a name: small and quiet as the prototype's, and it wraps (MetaText keeps one line). */}
           <span className="text-caption text-text-muted">
-            {by},{' '}
+            {decided} {writer}
+            {agent && (
+              <>
+                {' '}
+                <AgentStar agent={agent} />
+              </>
+            )}
+            ,{' '}
             <WithTooltip label={day(entry.createdAt)} inline placement="bottom">
               <span>{agoOrDate(entry.createdAt)}</span>
             </WithTooltip>
@@ -608,7 +621,8 @@ export function JournalEntryColumn({
   const text = useEntryText(entry)
   // Its History, folded and read only while open, as an issue's (THE-26: a corrected decider shows who corrected it).
   const historyFold = useHistoryFold(entry.address)
-  const history = historyFold.changes ? journalHistory(historyFold.changes, directory.nameOf, directory.personOf, entry.word) : []
+  const drawn = (pubkey: string) => authorOf(directory, pubkey)
+  const history = historyFold.changes ? journalHistory(historyFold.changes, directory.nameOf, drawn, entry.word) : []
   // A change read back (yours or anyone's) re-reads an open History, so the line it adds shows without folding it.
   const { again } = historyFold
   const standing = `${entry.status}|${entry.decider ?? ''}|${entry.word ?? ''}|${entry.title}`
@@ -626,6 +640,7 @@ export function JournalEntryColumn({
       {...(journalOf ? { journalOf } : {})}
       {...(todo ? { todo } : {})}
       nameOf={directory.nameOf}
+      authorOf={drawn}
       text={text}
       history={{ open: historyFold.open, onOpenChange: historyFold.setOpen, pending: historyFold.open && historyFold.changes === undefined, entries: history }}
       commentCount={conversation.list.threads.length}
