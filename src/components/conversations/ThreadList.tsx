@@ -101,7 +101,7 @@ const goneOf = (thread: ThreadData, goneBy?: Record<string, Exclude<RootState, '
 
 /** Who replied, once each, for the replies row's faces. */
 const facesOf = (replies: readonly MessageData[]) =>
-  [...new Map(replies.map((reply) => [reply.by ?? reply.id, reply.author])).values()].map((author) => ({ name: author.name ?? '—', picture: author.picture, bot: author.bot }))
+  [...new Map(replies.map((reply) => [reply.by ?? reply.id, reply.author])).values()].map((author) => ({ name: author.name ?? '—', picture: author.picture, bot: author.bot, ...(author.agent ? { agent: author.agent } : {}) }))
 
 /** A message's own writes, offered only where Ship offers them: a writable page, and your own or your agent's (SHI-29). */
 function toolsFor(message: MessageData, { disabledReason, viewer, reactionsBy, onReact, onDeleteMessage, onEditMessage }: ShipThreadProps) {

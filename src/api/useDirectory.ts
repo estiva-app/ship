@@ -73,10 +73,14 @@ export function useDirectory(pubkeys: string[], navKey: string): DirectoryView {
       .then((learnt) => {
         answered = true
         if (cancelled || !mounted.current) return
-        const next = new Map(known.current)
-        for (const [pubkey, profile] of learnt) next.set(pubkey, profile)
-        known.current = next
-        setDirectory(next)
+        learn(learnt)
+        // A person's agent is drawn with its person's face (WHA-6): read the owners nobody on screen brought in — again on a
+        // navigation, as everyone on screen is, so a rename of the person shows on their agent's rows too.
+        const owners = [...new Set([...learnt.values()].map((profile) => profile.owner).filter((owner): owner is string => !!owner && !ask.includes(owner) && (refresh || !known.current.has(owner))))]
+        if (!owners.length) return
+        return profiles(owners).then((people) => {
+          if (!cancelled && mounted.current) learn(people)
+        })
       })
       .catch(() => {
         // Names are a nicety; the record is what matters and it already loaded.

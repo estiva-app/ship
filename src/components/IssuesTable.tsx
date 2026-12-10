@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Card, Link } from '@estiva-app/ui'
+import { Card, Link, type AgentOf } from '@estiva-app/ui'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
 import { statusLabel, type StatusEntry } from '@/lib/issues'
@@ -27,7 +27,8 @@ import { linkTo } from '@/router'
  * the title opened anything.
  */
 export interface IssuesTableRow extends IssueRowData {
-  openedBy: { name?: string; picture?: string; bot?: boolean }
+  /** `agent` set: a person's agent opened it, and `name` and `picture` are the person's. */
+  openedBy: { name?: string; picture?: string; bot?: boolean; agent?: AgentOf }
 }
 
 export interface IssuesTableProps {
@@ -131,7 +132,7 @@ export function IssuesTableIssue({ issue, statuses, hrefFor }: { issue: IssuesTa
                 {issue.assignee ? <Person name={issue.assignee.name} picture={issue.assignee.picture} bot={issue.assignee.bot} size={16} /> : <span className="text-text-muted">—</span>}
               </td>
               <td className={cn(TD, 'text-text-secondary')}>
-                <Person name={issue.openedBy.name} picture={issue.openedBy.picture} bot={issue.openedBy.bot} size={16} />
+                <Person name={issue.openedBy.name} picture={issue.openedBy.picture} bot={issue.openedBy.bot} agent={issue.openedBy.agent} size={16} />
               </td>
               <td className={cn(TD, 'whitespace-nowrap tabular-nums text-text-muted')}>{ago(issue.at)}</td>
             </tr>

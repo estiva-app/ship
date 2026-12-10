@@ -59,4 +59,13 @@ describe('useDirectory — names and faces on the old app\'s two-speed rule', ()
     renderHook(() => useDirectory([], 'issues'))
     expect(profiles).not.toHaveBeenCalled()
   })
+
+  // WHA-6: a person's agent is drawn with its person's face, so the person is read even when only their agent is on screen.
+  it("reads an agent's person too, once, when nobody on screen brought them in", async () => {
+    vi.mocked(profiles).mockImplementation(async (pubkeys) => new Map(pubkeys.map((pubkey) => [pubkey, { pubkey, name: `Name ${pubkey[0]}`, createdAt: 1, ...(pubkey === A ? { bot: true, owner: C } : {}) }])))
+    const { result } = renderHook(() => useDirectory([A, B], 'issues'))
+    await waitFor(() => expect(result.current.nameOf(C)).toBe('Name c'))
+    expect(profiles).toHaveBeenCalledTimes(2)
+    expect(profiles).toHaveBeenLastCalledWith([C])
+  })
 })

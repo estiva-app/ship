@@ -1,4 +1,5 @@
 import { newestDrawn, useMarkRead, useShownThreads } from '@/lib/useMarkRead'
+import { authorOf } from '@/lib/authorShown'
 import { useNewSince } from '@/lib/useNewSince'
 import { ownConversations, recordChannel } from '@/lib/ownConversation'
 import { resolveBlockAnchor, toRenderTree, type ContentFormat, type Embed, type LinkResolver, type PartPointer, type SignedEvent } from '@estiva-app/protocol'
@@ -152,7 +153,7 @@ export function threadFor(
       event: eventOf(m),
       // A NIP-22 comment, or a reply to one, carries an `A`; chat does not (conversations.ts).
       kind: m.anchor ? 1111 : 9,
-      author: directory.personOf(m.author),
+      author: authorOf(directory, m.author),
       at: m.createdAt,
       // The edited text, if there is one — an edit changes the body and its
       // attachments (RFC 0.4 §7.2.1, amended 2026-09-23). As written: the line linking the comment's own file is the shared line rule's to leave out (ONE-11, `MessageText`).
@@ -679,7 +680,7 @@ export function ProjectPage({
       listed.map((issue) => {
         // Who follows an issue is not an update to it (SHI-31): a Join or an Add does not move it up the table.
         const touched = state.activity.filter((change) => change.target === issue.addr && !change.field.startsWith(MEMBER_FIELD_PREFIX)).at(-1)
-        return { ...rowFor(issue, state, directory), openedBy: directory.personOf(issue.author), at: Math.max(touched?.createdAt ?? issue.createdAt, changedAt[issue.addr] ?? 0) }
+        return { ...rowFor(issue, state, directory), openedBy: authorOf(directory, issue.author), at: Math.max(touched?.createdAt ?? issue.createdAt, changedAt[issue.addr] ?? 0) }
       }),
     [listed, state, directory, changedAt],
   )

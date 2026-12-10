@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { BlockAnchor, Embed, Imeta, PartPointer, Quote, SignedEvent } from '@estiva-app/protocol'
 import type { RootState } from '@estiva-app/conversation'
+import type { AgentOf } from '@estiva-app/ui'
 import { referencesIn, toRenderTree } from '@estiva-app/protocol'
 import type { ForeignObject as ForeignObjectData } from '@/api/foreign'
 import { byReference, useForeignObjects } from '@/api/useForeignObjects'
@@ -57,8 +58,12 @@ export interface MessageData {
    * only the page holds the description; see `threadFor`.
    */
   anchor?: BlockAnchor
-  /** `bot` is the author's profile flag, undefined when none was read — what §6.5's controls rule reads. */
-  author: { name?: string; picture?: string; bot?: boolean }
+  /**
+   * Who the message is drawn as. `bot` is the profile flag, undefined when none was read; `agent` set means a person's
+   * agent wrote it, and `name` and `picture` are the person's, with `bot` false (WHA-6). For drawing only: Edit and
+   * Delete read `by` (§6.5).
+   */
+  author: { name?: string; picture?: string; bot?: boolean; agent?: AgentOf }
   /** Seconds. */
   at: number
   /**

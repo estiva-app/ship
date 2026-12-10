@@ -3,6 +3,7 @@ import { MEMBER_FIELD_PREFIX, memberOfField } from '@estiva-app/conversation'
 import type { HistoryEntry } from '@/components/History'
 import { ISSUE_STATUSES, lookupStatus, type VocabEntry } from '@/nostr/kinds'
 import { ago } from '@/lib/time'
+import { authorOf } from '@/lib/authorShown'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { historyOfFile, recordOf, type Issue, type Project } from '@/nostr/files'
 import { PLACEHOLDER_NOTE } from '@/lib/archive'
@@ -84,7 +85,8 @@ export function historyFor(addr: string, state: FolderState, directory: Director
       // A project's milestones (ISSU-4): one line per change, not one per field it sets, or none.
       const text = MILESTONE_FIELD.test(change.field) ? milestones(change, previous) : changeInWords(change.field, change.value, previous, state, directory, change.author, statuses)
       if (text === undefined) return []
-      return [{ id: change.id, by, at: change.createdAt, text, ...(note ? { note } : {}) }]
+      // Drawn as its person when a person's agent made it (WHA-6); `by.bot` above is the agent's own flag, as the note rule reads it.
+      return [{ id: change.id, by: authorOf(directory, change.author), at: change.createdAt, text, ...(note ? { note } : {}) }]
     })
     .reverse()
 }
