@@ -1,4 +1,5 @@
 import type { SignedEvent } from '@estiva-app/protocol'
+import type { AgentOf } from '@estiva-app/ui'
 import type { HistoryEntry } from '@/components/History'
 import type { Person } from '@/api/useDirectory'
 
@@ -40,7 +41,8 @@ function sentenceOf(field: string, value: string, nameOf: (pubkey: string) => st
 export function journalHistory(
   changes: readonly SignedEvent[],
   nameOf: (pubkey: string) => string,
-  personOf: (pubkey: string) => Person,
+  /** Who a change is drawn as: `personOf`, or `authorOf` so a person's agent reads as its person with the mark (WHA-7). */
+  byOf: (pubkey: string) => Person & { agent?: AgentOf },
   /** The entry's word now: a To-do's status reads as the move (SCO-6). */
   word?: string,
 ): HistoryEntry[] {
@@ -50,8 +52,9 @@ export function journalHistory(
       .map((s) => sentenceOf(s.field, s.value, nameOf, word))
       .filter((w): w is string => !!w)
     if (!words.length) continue
-    const person = personOf(change.pubkey)
-    out.push({ id: change.id, by: { name: person.name ?? nameOf(change.pubkey), ...(person.picture ? { picture: person.picture } : {}), ...(person.bot ? { bot: true } : {}) }, at: change.created_at, text: words.join(' and ') })
+    const person = byOf(change.pubkey)
+    const by = { name: person.name ?? nameOf(change.pubkey), ...(person.picture ? { picture: person.picture } : {}), ...(person.bot ? { bot: true } : {}), ...(person.agent ? { agent: person.agent } : {}) }
+    out.push({ id: change.id, by, at: change.created_at, text: words.join(' and ') })
   }
   return out
 }
