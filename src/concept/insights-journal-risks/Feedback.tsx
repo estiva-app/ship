@@ -37,6 +37,33 @@ export function KeptBy({ item, me = 'miky' }: { item: Item; me?: string }) {
   )
 }
 
+const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`)
+
+/**
+ * What helped, said where it shows (Miky, 10 Dec: "see which criteria help", option C with A as its reason): the app
+ * acts on it, reading it first, as usual or last, and the row says why. No score, no ranking page.
+ */
+export function ForAgents({ item }: { item: Item }) {
+  const h = item.helps
+  const keeper = keeperOf(item)
+  if (!h || !keeper) return null
+  const wrong = h.wrong === 0 ? 'never found wrong' : `found wrong ${times(h.wrong)}`
+  const [how, why] =
+    h.wrong >= 3 || h.wrong > h.helped
+      ? [`Read last until ${keeper.name} checks it`, `found wrong ${times(h.wrong)}, helped ${times(h.helped)}`]
+      : h.helped >= 10 && h.wrong === 0
+        ? ['Read first', `helped ${times(h.helped)}, ${wrong}`]
+        : ['Read as usual', `helped ${times(h.helped)}, ${wrong}`]
+  return (
+    <Property label="For agents" className="items-start">
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-caption text-text-primary">{how}</span>
+        <Quiet>{`It ${why}`}</Quiet>
+      </span>
+    </Property>
+  )
+}
+
 /**
  * Right or wrong, on the byline's row. Down asks what is wrong, in a word or not at all, and says who hears: the keeper,
  * and the tool that wrote it. Both can be taken back.

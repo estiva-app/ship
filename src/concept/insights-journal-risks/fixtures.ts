@@ -94,6 +94,8 @@ export interface Item {
   keptBy?: { person: Person; why: string }
   /** Thumbs on what an AI wrote, once it is in (Miky, 8 Dec): who found it right, who found it wrong and why. */
   thumbs?: { up?: Person[]; down?: { by: Person; what?: string; ago: string }[] }
+  /** What helped (Miky, 10 Dec): AI answers that used it and stood, and times it was found wrong. Imagined counts. */
+  helps?: { helped: number; wrong: number }
   /** Why the AI marked it (Miky, 19 Nov: people see why things happen): the words that read as its type. */
   why?: string
   /** A loop's change to it, told to whoever added it, who can review and undo it (Miky, 19 Nov). */
@@ -235,6 +237,7 @@ export const ITEMS: Item[] = [
     title: 'A Leaf page opens in 2.5 seconds',
     summary: 'Opening a Leaf page in Miky’s workspace took 38 seconds on 26 Oct; after the speed work, 2.5.',
     markedBy: POSTHOG,
+    helps: { helped: 12, wrong: 0 },
     visual: { kind: 'number', range: 'Today', value: '2.5 s', change: 'Was 38 s on 26 Oct', up: false, good: true },
     source: { app: 'PostHog', what: 'chart', place: 'Speed dashboard', author: POSTHOG, quote: 'Time to open a Leaf page, Miky’s workspace: 2.5 s (26 Oct: 38 s).' },
   },
@@ -244,6 +247,7 @@ export const ITEMS: Item[] = [
     summary: 'An agent reading a Peek topic waited 79 seconds on 26 Oct; now 1.7.',
     markedBy: POSTHOG,
     // Imagined, for the thumbs (8 Dec): Katerina finds it wrong, and Miky, who added it, is the one who hears.
+    helps: { helped: 5, wrong: 3 },
     thumbs: { down: [{ by: KATERINA, what: 'Only on a warm read. The first read after a deploy still takes about 12 seconds.', ago: '2h' }] },
     visual: { kind: 'bars', range: '26 Oct – 16 Nov', points: [79, 1.7], labels: ['26 Oct', '16 Nov'], unit: ' s', marker: { at: 1, label: 'Speed work' } },
     source: { app: 'PostHog', what: 'chart', place: 'Speed dashboard', author: POSTHOG, quote: 'Time for an agent to read a Peek topic: 79 s on 26 Oct, 1.7 s on 16 Nov.' },
@@ -255,6 +259,7 @@ export const ITEMS: Item[] = [
     summary: 'Of the people who turned on both, most opened the Friday digest and muted the live alerts within a week.',
     markedBy: POSTHOG,
     keptBy: { person: MIKY, why: 'Petra left the team, and your AI session used it last' },
+    helps: { helped: 4, wrong: 0 },
     history: [{ by: 'Ship', what: 'handed it to Miky', why: 'Petra left the team; Miky’s AI session used it last', ago: '3d' }],
     source: { app: 'PostHog', what: 'chart', place: 'Notifications dashboard', author: POSTHOG, quote: 'Digest opened by 71% of people with both on; live alerts muted by 64% within 7 days.', when: '2 Oct' },
   },

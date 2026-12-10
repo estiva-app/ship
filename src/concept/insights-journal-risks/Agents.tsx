@@ -7,7 +7,7 @@
 import { useState } from 'react'
 import { IconCircleCheck, IconGitPullRequest, IconHelpCircle, IconNotebook, IconSparkles, IconTerminal2 } from '@tabler/icons-react'
 import { Button, Card, Link, MetaText, PageHeader, Select } from '@estiva-app/ui'
-import { EdgeHeader } from './PanelParts'
+import { EdgeHeader, HighlightNotice } from './PanelParts'
 import { Breadcrumb } from '@/components/ui/Breadcrumb'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import { Centred } from '@/components/layout/ReadingColumn'
@@ -119,6 +119,37 @@ function RunRow({ run }: { run: Run }) {
   )
 }
 
+/** Imagined, last 30 days (10 Dec): what the loop proposed and what became of it. */
+const DOING = { proposed: 24, added: 18, turnedDown: 4, foundWrong: 2 }
+
+/**
+ * What helped, for a loop (Miky, 10 Dec: "see which criteria help"): what it proposed and what people did with it, in
+ * one line; and when most of it is added, Ship offers the next level, which only a person grants.
+ */
+function LoopDoing({ level, onRaise }: { level: string; onRaise: () => void }) {
+  const [later, setLater] = useState(false)
+  const d = DOING
+  return (
+    <section className="flex flex-col gap-2" aria-label="How it is doing">
+      <EdgeHeader title="Last 30 days" />
+      <MetaText tone="secondary">{`Proposed ${d.proposed} changes · ${d.added} added · ${d.turnedDown} turned down · ${d.foundWrong} found wrong later`}</MetaText>
+      {level === 'proposes' && !later && (
+        <HighlightNotice icon={<IconSparkles size={16} stroke={1.5} />} title="Most of what it proposes is added">
+          <span className="text-caption text-text-muted">{`${d.added} of ${d.proposed}, and ${d.foundWrong} found wrong since. It could make its changes itself and tell you, with Undo.`}</span>
+          <span className="flex items-center gap-2 pt-2">
+            <Button variant="outlined" size="small" onClick={onRaise}>
+              Let it act, with Undo
+            </Button>
+            <Button variant="muted" size="small" onClick={() => setLater(true)}>
+              Not now
+            </Button>
+          </span>
+        </HighlightNotice>
+      )}
+    </section>
+  )
+}
+
 /**
  * A loop's own page, shaped like an item's: its name and what it is for, then what it reads and the level a person
  * allows; its instructions are its description, a page with versions anyone can read; then its checks and runs.
@@ -167,6 +198,7 @@ export function LoopPage() {
             format="marker"
             onDescribe={() => true}
           />
+          <LoopDoing level={level} onRaise={() => setLevel('undo')} />
           <section className="flex flex-col gap-2" aria-label="Checks">
             <EdgeHeader title="Checks" count={CHECKS.length} />
             <Card fill="none" clip>

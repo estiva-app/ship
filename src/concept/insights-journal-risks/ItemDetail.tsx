@@ -19,7 +19,7 @@ import { AcceptReject, JournalExtras, acceptedStatus } from './ItemParts'
 import { Brief, DecideDialog, InsightVisual, QuestionOptions, needs, waited } from './ItemKinds'
 import { Disagrees, FADE_DAYS, History, NeedsYou, Readers, Replaced, Uses, bylineOf, comesUp, fadesIn, settledHistory, type Settled } from './Memory'
 import { HighlightNotice, PanelSection, Quiet } from './PanelParts'
-import { FoundWrong, KeptBy, Thumbs } from './Feedback'
+import { FoundWrong, ForAgents, KeptBy, Thumbs } from './Feedback'
 import { CATEGORIES, SEVERITIES, PEOPLE, type Item } from './fixtures'
 
 /** An Insight sent by another tool on the protocol: its chart or quote is the source, live. */
@@ -137,6 +137,7 @@ function Details({ item }: { item: Item }) {
             <Readers item={item} />
           </Property>
           <KeptBy item={item} />
+          <ForAgents item={item} />
           {when && (
             <Property label="Comes up" className="items-start">
               <span className="min-w-0 text-caption text-text-primary">{when}</span>
