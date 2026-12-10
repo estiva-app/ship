@@ -1,49 +1,103 @@
 import { IconX } from '@tabler/icons-react'
-import { Button, Card, Chip, IconButton, MetaText, SectionHeader } from '@estiva-app/ui'
+import { Avatar, Button, Card, IconButton, Link, MetaText, SectionHeader } from '@estiva-app/ui'
 import type { SuggestedSignal } from '@/api/useSuggestedSignals'
+import { JournalWordChip } from '@/components/JournalWordChip'
 import { ago } from '@/lib/time'
 
-/** A signal's word as a person reads it on its chip. */
-const WORD_LABEL: Record<string, string> = {
-  insight: 'Insight',
-  question: 'Question',
-  concern: 'Concern',
-  blocker: 'Blocker',
-  decision: 'Decision',
-  update: 'Update',
-  todo: 'To-do',
+export interface SuggestedProps {
+  /** Who marked a signal, as a person reads it, and their picture. */
+  nameOf: (pubkey: string) => string
+  pictureOf: (pubkey: string) => string | undefined
+  isBot: (pubkey: string) => boolean
+  busy: ReadonlySet<string>
+  /** Why this person cannot answer here (they may not write to the project); Add and ✕ say it and do nothing. */
+  readOnlyReason?: string
+  onAdd: (signal: SuggestedSignal) => void
+  onDecline: (signal: SuggestedSignal) => void
 }
 
-/** The words that ask for more thinking or record what happened, and those that are a risk to handle now. */
-const WORD_TONE: Record<string, 'warning' | 'info' | 'error' | 'success'> = {
-  insight: 'warning',
-  question: 'warning',
-  concern: 'error',
-  blocker: 'error',
-  decision: 'info',
-  update: 'info',
-  todo: 'success',
+/** A Leaf page's link, by its address (SPEC §7.7: an app's link names the file by its id). */
+const leafHref = (address: string) => `https://leaf.estiva.app/document/${address.split(':')[2]}`
+
+/** Add and ✕ "Not for this project". */
+function Answer({ signal, busy, readOnlyReason, onAdd, onDecline }: SuggestedProps & { signal: SuggestedSignal }) {
+  const held = busy.has(signal.suggestion.id)
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-1">
+      <Button size="small" variant="primary" disabled={held || !!readOnlyReason} {...(readOnlyReason ? { disabledReason: readOnlyReason } : {})} onClick={() => onAdd(signal)}>
+        Add
+      </Button>
+      <IconButton
+        variant="muted"
+        tooltip={readOnlyReason ?? 'Not for this project'}
+        aria-label="Not for this project"
+        disabled={held || !!readOnlyReason}
+        onClick={() => onDecline(signal)}
+      >
+        <IconX size={16} stroke={1.5} />
+      </IconButton>
+    </span>
+  )
+}
+
+/** Who marked it, and on which page: the face, then `Leaf · <page>`, the page opening in Leaf. */
+function Source({ signal, nameOf, pictureOf, isBot }: SuggestedProps & { signal: SuggestedSignal }) {
+  const name = nameOf(signal.markedBy)
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <Avatar name={name} size={16} {...(isBot(signal.markedBy) ? { bot: true } : { src: pictureOf(signal.markedBy) })} />
+      <MetaText tone="secondary">
+        {name}
+        {signal.page ? (
+          <>
+            {' · Leaf · '}
+            <Link href={leafHref(signal.page.address)} target="_blank" rel="noreferrer">
+              {signal.page.title || 'Untitled page'}
+            </Link>
+          </>
+        ) : null}
+      </MetaText>
+    </span>
+  )
+}
+
+/** One suggestion's words: its title, and why it bears on this project in the finder's words. */
+function Words({ signal }: { signal: SuggestedSignal }) {
+  return (
+    <>
+      <span className="text-text-primary">{signal.title}</span>
+      {signal.why && <MetaText tone="muted">{signal.why}</MetaText>}
+    </>
+  )
 }
 
 /**
- * Newly suggested (HIGH-6): the signals Claude suggested to this project, on the tab of their word, each with Add and
- * ✕ "Not for this project", as the approved story draws them (concept/highlights-in-leaf, `RisksTabHoldsTheConcern`).
- * Nothing draws when nothing waits.
+ * A suggestion in place in a list (HIGH-6; Miky 10 Dec): a Decision or an Update in the Journal at its date, a To-do in
+ * Scope to decide, with Add and ✕ on it.
  */
-export function NewlySuggested({
-  signals,
-  nameOf,
-  busy,
-  onAdd,
-  onDecline,
-}: {
-  signals: readonly SuggestedSignal[]
-  /** Who marked a signal, as a person reads it. */
-  nameOf: (pubkey: string) => string
-  busy: ReadonlySet<string>
-  onAdd: (signal: SuggestedSignal) => void
-  onDecline: (signal: SuggestedSignal) => void
-}) {
+export function SuggestedRow(props: SuggestedProps & { signal: SuggestedSignal }) {
+  const { signal } = props
+  return (
+    <Card fill="surface" hover="hairline" aria-label={`Suggested: ${signal.title}`}>
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <JournalWordChip word={signal.word} />
+          <MetaText tone="muted">{`Suggested ${ago(signal.at / 1000)}`}</MetaText>
+          <Answer {...props} />
+        </div>
+        <Words signal={signal} />
+        <Source {...props} />
+      </div>
+    </Card>
+  )
+}
+
+/**
+ * Newly suggested (HIGH-6): the insights, questions, concerns and blockers Claude suggested to this project, above their
+ * tab's list, each with Add and ✕ "Not for this project", as the approved story draws them (concept/highlights-in-leaf,
+ * `RisksTabHoldsTheConcern`). Nothing draws when nothing waits.
+ */
+export function NewlySuggested({ signals, ...props }: SuggestedProps & { signals: readonly SuggestedSignal[] }) {
   if (!signals.length) return null
   return (
     <section className="flex flex-col gap-3" aria-label="Newly suggested">
@@ -53,25 +107,12 @@ export function NewlySuggested({
           <Card key={signal.suggestion.id} fill="surface" hover="hairline">
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
-                <Chip type={WORD_TONE[signal.word] ?? 'info'} size="small" label={WORD_LABEL[signal.word] ?? signal.word} className="shrink-0" />
+                <JournalWordChip word={signal.word} />
                 <MetaText tone="muted">{ago(signal.at / 1000)}</MetaText>
-                <span className="ml-auto flex items-center gap-1">
-                  <Button size="small" variant="primary" disabled={busy.has(signal.suggestion.id)} onClick={() => onAdd(signal)}>
-                    Add
-                  </Button>
-                  <IconButton
-                    variant="muted"
-                    tooltip="Not for this project"
-                    aria-label="Not for this project"
-                    disabled={busy.has(signal.suggestion.id)}
-                    onClick={() => onDecline(signal)}
-                  >
-                    <IconX size={16} stroke={1.5} />
-                  </IconButton>
-                </span>
+                <Answer {...props} signal={signal} />
               </div>
-              <span className="text-text-primary">{signal.title}</span>
-              <MetaText tone="secondary">{`Marked by ${nameOf(signal.markedBy)} · suggested by ${nameOf(signal.by)}`}</MetaText>
+              <Words signal={signal} />
+              <Source {...props} signal={signal} />
             </div>
           </Card>
         ))}

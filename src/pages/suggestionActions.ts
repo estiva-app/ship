@@ -14,11 +14,12 @@ const ADDED_TO: Record<SuggestedSignal['tab'], string> = {
 }
 
 /**
- * Add and ✕ on Newly suggested (HIGH-6), each with Undo in its toast as the approved story has it: ✕'s Undo deletes the
- * person's own no, so the suggestion waits again. Add's Undo is not offered: taking a signal off a project's list is
- * HIGH-7's tab.
+ * Add and ✕ on a suggested signal (HIGH-6), each with Undo in its toast as the approved story has it. ✕'s Undo deletes
+ * the person's own no; Add's Undo writes a second change naming the add (Miky, 10 Dec: the history keeps both). Either
+ * way the suggestion waits again. A suggestion stays busy until the read after its write has landed, so a second press
+ * cannot answer it twice.
  */
-export function useSuggestionActions(project: Project | undefined, say: Say, reread: () => void) {
+export function useSuggestionActions(project: Project | undefined, say: Say, reread: () => Promise<void>) {
   const { showToast } = useToast()
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
   const hold = (id: string, on: boolean) =>
@@ -29,42 +30,62 @@ export function useSuggestionActions(project: Project | undefined, say: Say, rer
       return next
     })
 
+  const undo = useCallback(
+    async (id: string, write: () => Promise<{ ok: boolean }>) => {
+      hold(id, true)
+      const undone = await write()
+      if (!undone.ok) say('Couldn’t undo. Try again.', 'error')
+      await reread()
+      hold(id, false)
+    },
+    [say, reread],
+  )
+
   const add = useCallback(
     async (signal: SuggestedSignal) => {
-      if (!project) return
-      hold(signal.suggestion.id, true)
+      const id = signal.suggestion.id
+      if (!project || busy.has(id)) return
+      hold(id, true)
       const written = await signalSuggestionWrites.add(project, signal)
-      hold(signal.suggestion.id, false)
-      if (!written.ok) return say(`Not added: ${written.reason}`, 'error')
-      showToast({ label: `Added to ${ADDED_TO[signal.tab]}`, type: 'success' })
-      reread()
+      if (!written.ok) {
+        console.warn('[suggested] add refused', written.reason)
+        hold(id, false)
+        return say('Couldn’t add it. Try again.', 'error')
+      }
+      const added = 'added' in written ? written.added : undefined
+      await reread()
+      hold(id, false)
+      showToast({
+        label: `Added to ${ADDED_TO[signal.tab]}`,
+        type: 'success',
+        ...(added ? { actionLabel: 'Undo', onAction: () => void undo(id, () => signalSuggestionWrites.undoAdd(added)) } : {}),
+      })
     },
-     
-    [project, say, reread, showToast],
+    [project, busy, say, reread, showToast, undo],
   )
 
   const decline = useCallback(
     async (signal: SuggestedSignal) => {
-      if (!project) return
-      hold(signal.suggestion.id, true)
+      const id = signal.suggestion.id
+      if (!project || busy.has(id)) return
+      hold(id, true)
       const written = await signalSuggestionWrites.decline(signal)
-      hold(signal.suggestion.id, false)
-      if (!written.ok || !written.id) return say(`Not saved: ${written.ok ? 'try again' : written.reason}`, 'error')
+      if (!written.ok || !('id' in written) || !written.id) {
+        if (!written.ok) console.warn('[suggested] no refused', written.reason)
+        hold(id, false)
+        return say('Couldn’t save that. Try again.', 'error')
+      }
       const no = written.id
-      reread()
+      await reread()
+      hold(id, false)
       showToast({
-        label: 'Not for this project',
+        label: 'Not for this project. It stays in Leaf.',
         type: 'neutral',
         actionLabel: 'Undo',
-        onAction: () =>
-          void signalSuggestionWrites.undoDecline(no, signal.suggestion.file.team).then((undone) => {
-            if (!undone.ok) say(`Not undone: ${undone.reason}`, 'error')
-            reread()
-          }),
+        onAction: () => void undo(id, () => signalSuggestionWrites.undoDecline(no, signal.suggestion.file.team)),
       })
     },
-     
-    [project, say, reread, showToast],
+    [project, busy, say, reread, showToast, undo],
   )
 
   return { busy, add: (s: SuggestedSignal) => void add(s), decline: (s: SuggestedSignal) => void decline(s) }

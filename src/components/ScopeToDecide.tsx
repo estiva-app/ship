@@ -25,6 +25,9 @@ export type FoundIn = { ref: string; title: string; href?: string } | undefined
 
 export interface ScopeToDecideProps {
   read: ScopeRead & { retry: () => void }
+  /** To-dos suggested from a page (HIGH-6), waiting first with Add and ✕, and how many. */
+  suggested?: ReactNode
+  suggestedCount?: number
   /** The To-do opened beside the list, by its id: a folded list holding it opens. */
   openId?: string
   /** Where a line opens: this project's Issues tab with the To-do beside it. */
@@ -258,7 +261,7 @@ function Section({ children }: { children: ReactNode }) {
 const offered = (group: ScopeGroup) => group.key.to !== 'none' && group.key.to !== 'removed'
 
 /** A project's To-dos under its issues: Scope to decide grouped by Claude's suggestion, then Later and Not doing folded. */
-export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle, milestoneLabel, answers }: ScopeToDecideProps) {
+export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle, milestoneLabel, answers, suggested, suggestedCount = 0 }: ScopeToDecideProps) {
   if (read.state === 'idle') return null
   if (read.state === 'loading')
     return (
@@ -280,14 +283,16 @@ export function ScopeToDecide({ read, openId, hrefOf, foundIn, projectTitle, mil
     )
   const { decide, later, not } = read.lists
   const waiting = decide.reduce((n, group) => n + group.lines.length, 0)
-  if (!waiting && !later.length && !not.length) return null
+  if (!waiting && !suggestedCount && !later.length && !not.length) return null
   const holds = (lines: ScopeLine[]) => (openId && lines.some((l) => l.todo.d === openId) ? { openFor: openId } : {})
   return (
     <div className="flex flex-col gap-6 pt-4" data-scope>
-      <ListSection title="Scope to decide" count={waiting}>
-        {waiting ? (
+      <ListSection title="Scope to decide" count={waiting + suggestedCount}>
+        {waiting || suggestedCount ? (
           // Grouped by Claude's suggestion (Miky, 4 Dec: "B, grouped list"); a line nobody suggested a place for sits last.
+          // A To-do suggested from a page waits first, in place (HIGH-6; Miky 10 Dec).
           <div className="flex flex-col gap-4">
+            {suggested}
             {decide.map((group, i) => (
               <div key={group.id} className="flex flex-col gap-1" data-group={group.id}>
                 <SectionHeader

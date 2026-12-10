@@ -5,7 +5,7 @@
  * project lists already.
  */
 import { describe, expect, it } from 'vitest'
-import { buildDecline, buildSuggestion, buildUndoDecline, listAnswer, suggestionOf, type FileFields } from '@estiva-app/interop'
+import { answering, buildDecline, buildSuggestion, buildUndoAdd, buildUndoDecline, listAnswer, listHeads, suggestionOf, type FileFields } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { suggestedSignals, type SuggestedRead } from './useSuggestedSignals'
 
@@ -27,7 +27,7 @@ const signal = (d: string, word: string, by = CLAUDE, at = NOW - DAY): FileField
   const root = signed({ pubkey: by, kind: 30852, created_at: at / 1000, content: '', tags: [['d', d], ['k', 'osnova.highlight'], ['h', TEAM], ['set', 'title', `Signal ${d}`], ['set', 'word', word]] })
   return { address: `30852:${by}:${d}`, root, fields: {} } as unknown as FileFields
 }
-const read = (events: SignedEvent[], signals: FileFields[], extra: Partial<SuggestedRead> = {}): SuggestedRead => ({ events, signals, touches: [], heads: {}, ...extra })
+const read = (events: SignedEvent[], signals: FileFields[], extra: Partial<SuggestedRead> = {}): SuggestedRead => ({ events, signals, touches: [], heads: {}, pages: [], ...extra })
 const shown = (r: SuggestedRead) => suggestedSignals(r, project, { isPerson, now: NOW }).map((s) => `${s.d}:${s.tab}`)
 
 describe('Newly suggested on a project', () => {
@@ -54,5 +54,33 @@ describe('Newly suggested on a project', () => {
 
   it('leaves out a signal the project already lists', () => {
     expect(shown(read([offer('s1')], [signal('s1', 'concern')], { heads: { 'lists:s1': 'e'.repeat(64) } }))).toEqual([])
+  })
+
+  it('leaves out one a person added, and shows it again once they undo the add with a change naming it', () => {
+    const s = offer('s1')
+    const add = signed(
+      answering(
+        { pubkey: MIKY, created_at: NOW / 1000 - 5, kind: 1851, content: '', tags: [['a', file.address], ['O', P], ['h', TEAM], ['ts', String(NOW - 5000)], ['field', 'lists:s1'], ['value', 'true'], ['o', 's1']] },
+        s.id,
+        'accepts',
+      ) as object,
+    )
+    const heads = (events: SignedEvent[]) => Object.fromEntries(listHeads(events))
+    expect(shown(read([s, add], [signal('s1', 'concern')], { heads: heads([add]) }))).toEqual([])
+    const undo = signed(buildUndoAdd({ pubkey: MIKY, add, createdAtMs: NOW }) as object)
+    expect(shown(read([s, add, undo], [signal('s1', 'concern')], { heads: heads([add, undo]) }))).toEqual(['s1:risks'])
+  })
+
+  it('leaves out a signal archived or deleted since it was suggested', () => {
+    const gone = (d: string, field: 'archived' | 'deleted') => ({ ...signal(d, 'concern'), fields: { [field]: { value: 'true' } } }) as unknown as FileFields
+    expect(shown(read([offer('s1'), offer('s2'), offer('s3')], [gone('s1', 'archived'), gone('s2', 'deleted'), signal('s3', 'concern')]))).toEqual(['s3:risks'])
+  })
+
+  it("carries the finder's why and the page the signal was marked on", () => {
+    const page = { address: `30842:${MIKY}:doc1`, root: signed({ pubkey: MIKY, kind: 30842, created_at: 1, content: '', tags: [['d', 'doc1'], ['set', 'title', 'Pricing notes']] }), fields: {} } as unknown as FileFields
+    const marked = signal('s1', 'concern')
+    marked.root.tags.push(['o', 'doc1'])
+    const [s] = suggestedSignals(read([offer('s1')], [marked], { pages: [page] }), project, { isPerson, now: NOW })
+    expect(s).toMatchObject({ why: 'A concern', page: { title: 'Pricing notes', address: page.address } })
   })
 })

@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { KIND_SUGGESTION, listFiles, listedBy, signalFades, suggestionOf, suggestionState, type FileFields, type Suggestion } from '@estiva-app/interop'
+import { KIND_SUGGESTION, listFiles, listHeads, listedBy, signalFades, suggestionOf, suggestionState, type FileFields, type Suggestion } from '@estiva-app/interop'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { relay } from './store'
 import { loadQuery } from './foreign'
 import { useRefresh } from '../lib/useRefresh'
 
 /**
- * Newly suggested (HIGH-6): the signals Claude's finder suggested to a project and nobody answered yet, each on the tab
- * of its word. Add lists it on the project; ✕ says "not for this project", and Undo takes that back.
+ * Newly suggested (HIGH-6): the signals Claude's finder suggested to a project and nobody answered yet. An insight, a
+ * question, a concern or a blocker waits above its tab's list; a Decision or an Update waits in place in the Journal,
+ * and a To-do in Scope to decide (Miky, 10 Dec). Add lists it on the project, and Undo deletes that add; ✕ says "not
+ * for this project", and Undo deletes that no.
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-that-uses-a-signal-lists-it-on-its-own-file-and-the-add-counts-for-that-files-readers.md
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-suggestion-is-a-signed-statement-beside-the-item-and-an-accept-is-one-change-that-names-it.md
  */
@@ -35,6 +37,10 @@ export interface SuggestedSignal {
   tab: SignalTab
   markedBy: string
   markedAt: number
+  /** Why the finder thinks it bears on this project, in its own words (§6.16). */
+  why: string
+  /** The Leaf page it was marked on, when this reader can open it. */
+  page?: { title: string; address: string }
   /** Who suggested it (Claude's key), and when, in ms. */
   by: string
   at: number
@@ -45,14 +51,17 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export const SUGGESTION_SHOWN_MS = 30 * DAY_MS
 const MAX_SUGGESTIONS = 200
 const HIGHLIGHT_KIND = 30852
+const DOCUMENT_KIND = 30842
 
 const tagOf = (event: { tags: string[][] }, name: string): string | undefined => event.tags.find((t) => t[0] === name)?.[1]
 const setOnRoot = (root: SignedEvent, field: string): string | undefined => root.tags.find((t) => t[0] === 'set' && t[1] === field)?.[2]
 
-/** Everything the list is folded from, read in four steps: the suggestions, their answers, undone nos, the signals. */
+/** Everything the list is folded from: the suggestions, their answers, the undone ones, the signals and their pages. */
 export interface SuggestedRead {
   events: SignedEvent[]
   signals: FileFields[]
+  /** The pages the signals were marked on. */
+  pages: FileFields[]
   /** The signals' own changes and comments, for whether Claude's has faded. */
   touches: SignedEvent[]
   /** The project's current list entry for each suggested signal (`lists:<d>` → its change id). */
@@ -66,33 +75,31 @@ export async function readSuggestedSignals(project: { id: string; address: strin
     const listed = suggestion && listedBy(suggestion)
     return listed ? [{ event: e, listed }] : []
   })
-  if (!offered.length) return { events: [], signals: [], touches: [], heads: {} }
+  if (!offered.length) return { events: [], signals: [], pages: [], touches: [], heads: {} }
   const ds = [...new Set(offered.map((o) => o.listed))]
   const [answers, found, entries] = await Promise.all([
     relay.queryAll([{ kinds: [1851, 9101], '#e': offered.map((o) => o.event.id) }]),
     listFiles(loadQuery(), { kinds: [HIGHLIGHT_KIND], '#d': ds }),
     relay.queryAll([{ kinds: [1851], '#a': [project.address], '#o': ds }]),
   ])
-  const heads: Record<string, string> = {}
-  const at: Record<string, number> = {}
-  for (const e of entries) {
-    const field = tagOf(e, 'field')
-    if (!field?.startsWith('lists:') || (at[field] ?? -1) > e.created_at) continue
-    at[field] = e.created_at
-    heads[field] = e.id
-  }
   const signals = found.filter((f) => f.address.startsWith(`${HIGHLIGHT_KIND}:`))
   const addresses = signals.map((f) => f.address)
-  // A person's change or comment on a signal keeps Claude's from fading (§6.1).
-  const touches = addresses.length ? await relay.queryAll([{ kinds: [1851], '#a': addresses }, { kinds: [1111], '#A': addresses }]) : []
+  const pageDs = [...new Set(signals.map((f) => tagOf(f.root, 'o')).filter((d): d is string => !!d))]
+  // An undone no is its signer's kind:5; an undone add is the change naming it, among the entries (§6.16). A person's
+  // change or comment on a signal keeps Claude's from fading (§6.1).
   const declines = answers.filter((e) => e.kind === 9101)
-  const undone = declines.length ? await relay.queryAll([{ kinds: [5], '#e': declines.map((e) => e.id) }]) : []
-  return { events: [...offered.map((o) => o.event), ...answers, ...undone], signals, touches, heads }
+  const [touches, undone, pages] = await Promise.all([
+    addresses.length ? relay.queryAll([{ kinds: [1851], '#a': addresses }, { kinds: [1111], '#A': addresses }]) : [],
+    declines.length ? relay.queryAll([{ kinds: [5], '#e': declines.map((e) => e.id) }]) : [],
+    pageDs.length ? listFiles(loadQuery(), { kinds: [DOCUMENT_KIND], '#d': pageDs }) : [],
+  ])
+  const events = [...new Map([...offered.map((o) => o.event), ...answers, ...entries, ...undone].map((e) => [e.id, e])).values()]
+  return { events, signals, pages, touches, heads: Object.fromEntries(listHeads(entries)) }
 }
 
 /**
  * What waits on the project: a suggestion no person answered, newer than 30 days, of a signal this reader can open, not
- * deleted, and not faded (Claude's, untouched by a person for 30 days, §6.1). The newest first.
+ * deleted or archived, and not faded (Claude's, untouched by a person for 30 days, §6.1). The newest first.
  */
 export function suggestedSignals(
   read: SuggestedRead,
@@ -100,6 +107,7 @@ export function suggestedSignals(
   { isPerson, now }: { isPerson: (key: string) => boolean; now: number },
 ): SuggestedSignal[] {
   const byD = new Map(read.signals.map((f) => [f.address.split(':')[2]!, f]))
+  const pageOf = new Map(read.pages.map((f) => [f.address.split(':')[2]!, f]))
   const out: SuggestedSignal[] = []
   const seen = new Set<string>()
   for (const event of read.events) {
@@ -121,6 +129,7 @@ export function suggestedSignals(
     const touches = read.touches.filter((e) => tagOf(e, 'a') === file.address || tagOf(e, 'A') === file.address)
     if (signalFades({ markedBy: root.pubkey, markedAt, touches, added: false, isPerson, now })) continue
     seen.add(d)
+    const page = pageOf.get(tagOf(root, 'o') ?? '')
     out.push({
       suggestion,
       d,
@@ -130,6 +139,8 @@ export function suggestedSignals(
       tab,
       markedBy: root.pubkey,
       markedAt,
+      why: suggestion.reason,
+      ...(page ? { page: { title: page.fields.title?.value ?? setOnRoot(page.root, 'title') ?? '', address: page.address } } : {}),
       by: event.pubkey,
       at: suggestion.at,
     })
@@ -139,27 +150,28 @@ export function suggestedSignals(
 
 export type SuggestedState = { state: 'loading' } | { state: 'error' } | { state: 'ready'; signals: SuggestedSignal[] }
 
-/** A project's Newly suggested, read when the page opens and again on each refresh. */
+/** A project's Newly suggested, read when the page opens and again on each refresh. `reread` settles once it has landed. */
 export function useSuggestedSignals(
   project: { id: string; team: string; address: string } | undefined,
   isPerson: (key: string) => boolean,
-): SuggestedState & { reread: () => void } {
+): SuggestedState & { reread: () => Promise<void> } {
   const [read, setRead] = useState<{ key: string; read: SuggestedRead | 'error' }>()
   const latest = useRef(0)
   const key = project ? `${project.id}:${project.team}` : ''
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
     if (!project) return
     const n = ++latest.current
-    readSuggestedSignals(project)
-      .then((r) => n === latest.current && setRead({ key, read: r }))
-      .catch((error: unknown) => {
-        console.warn('[suggested] could not read the suggestions', error)
-        if (n === latest.current) setRead((held) => (held?.key === key && held.read !== 'error' ? held : { key, read: 'error' }))
-      })
+    try {
+      const r = await readSuggestedSignals(project)
+      if (n === latest.current) setRead({ key, read: r })
+    } catch (error: unknown) {
+      console.warn('[suggested] could not read the suggestions', error)
+      if (n === latest.current) setRead((held) => (held?.key === key && held.read !== 'error' ? held : { key, read: 'error' }))
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the project
   }, [key])
-  useEffect(() => load(), [load])
-  useRefresh(() => load())
+  useEffect(() => void load(), [load])
+  useRefresh(() => void load())
   if (!project || read?.key !== key) return { state: 'loading', reread: load }
   if (read.read === 'error') return { state: 'error', reread: load }
   return { state: 'ready', signals: suggestedSignals(read.read, project, { isPerson, now: Date.now() }), reread: load }

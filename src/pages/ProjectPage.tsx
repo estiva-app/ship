@@ -77,6 +77,8 @@ import { placedIn } from '@/lib/placement'
 import { outsideOf, privateRoomOf, readsLabel } from '@/lib/privateTeams'
 import { BoxReadersContext, useBoxReaders } from '@/components/conversations/readers'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { SkeletonList } from '@/components/ui/Skeleton'
 import { ProjectView } from '@/views/ProjectView'
 import { go, href, type ProjectTab, type ProjectView as ProjectViewName } from '../router'
 import { act, actInField, answerOf, deleteAnswer, sayOnceLeft, type Say } from './act'
@@ -88,7 +90,8 @@ import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
 import { useSuggestionActions } from './suggestionActions'
 import { useSuggestedSignals } from '@/api/useSuggestedSignals'
-import { NewlySuggested } from '@/components/NewlySuggested'
+import { NewlySuggested, SuggestedRow } from '@/components/NewlySuggested'
+import type { WaitingRow } from '@/components/JournalList'
 import { JournalEntryColumn, TodoMadeAnIssue, TodoNotPlaced } from '@/components/JournalEntryColumn'
 import { issueAnswerOf, moveOf, ScopeToDecide, todoStanding, type TodoAnswers } from '@/components/ScopeToDecide'
 import { cannotTakeIn, placeOf as scopePlaceOf, useScope, type ScopeLine } from '@/api/useScope'
@@ -789,7 +792,10 @@ export function ProjectPage({
     return held ? (held.milestones ?? []) : undefined
   }, [state.projects])
   const scope = useScope(journal, { project: project?.addr, isPerson, parentGone, milestonesOf, projectsKnown: !partial })
-  const suggested = useSuggestedSignals(project ? { id: project.id, team: project.contentFolder, address: project.addr } : undefined, isPerson)
+  // A key with no profile yet is a person here: an agent's profile names its person (NIP-OA), so only a known agent
+  // is not. Otherwise a person without a profile could not say no, and their signal would fade (review, HIGH-6).
+  const notAgent = useCallback((key: string) => directory.personOf(key).bot !== true, [directory])
+  const suggested = useSuggestedSignals(project ? { id: project.id, team: project.contentFolder, address: project.addr } : undefined, notAgent)
   const suggestionActions = useSuggestionActions(project, say, suggested.reread)
   const projectTitle = useCallback((address: string) => state.projects.find((p) => p.addr === address)?.title, [state.projects])
   const foundIn = useCallback(
@@ -1066,6 +1072,22 @@ export function ProjectPage({
   const room = privateRoomOf(teams, project.contentFolder)
   const outsideTeam = outsideOf(teams, yours, project.contentFolder)
   const outsideReason = outsideTeam && `Only ${outsideTeam.name ?? 'its team'} changes this project`
+  const suggestedProps = {
+    nameOf: directory.nameOf,
+    pictureOf: (key: string) => directory.personOf(key)?.picture,
+    isBot: (key: string) => directory.personOf(key)?.bot === true,
+    busy: suggestionActions.busy,
+    onAdd: suggestionActions.add,
+    onDecline: suggestionActions.decline,
+    ...(outsideReason ? { readOnlyReason: outsideReason } : {}),
+  }
+  // A suggested Decision or Update waits in place in the Journal, a To-do in Scope to decide (Miky, 10 Dec).
+  const waitingRows = (on: 'journal' | 'issues'): WaitingRow[] =>
+    suggested.state === 'ready'
+      ? suggested.signals
+          .filter((s) => s.tab === on)
+          .map((s) => ({ key: s.suggestion.id, at: Math.floor(s.at / 1000), row: <SuggestedRow signal={s} {...suggestedProps} /> }))
+      : []
 
   const progress = progressOf(issues)
   const set = (field: 'title' | 'description' | 'status' | 'lead', value: string, note: string, contentFormat?: string) => act(note, () => setProjectField(project, field, value, note, contentFormat), say, refresh)
@@ -1190,6 +1212,7 @@ export function ProjectPage({
             pictureOf={(key) => directory.personOf(key)?.picture}
             isBot={(key) => directory.personOf(key)?.bot === true}
             authorOf={(key) => authorOf(directory, key)}
+            waiting={waitingRows('journal')}
             // Archived or deleted, nothing is written to its Journal, as nothing is commented (Decided 2026-10-17).
             {...(deleted || archive || outsideReason
               ? {}
@@ -1201,23 +1224,28 @@ export function ProjectPage({
           />
         }
         journalNew={tab !== 'journal' && journal.state === 'ready' && journal.entries.some(isNewEntry)}
-        {...(suggested.state === 'ready' && !(deleted || archive || outsideReason)
+        {...(!(deleted || archive || outsideReason)
           ? {
-              suggestedOn: (on: ProjectTab) => suggested.signals.some((s) => s.tab === on),
-              suggested: (on: ProjectTab) => (
-                <NewlySuggested
-                  signals={suggested.signals.filter((s) => s.tab === on)}
-                  nameOf={directory.nameOf}
-                  busy={suggestionActions.busy}
-                  onAdd={suggestionActions.add}
-                  onDecline={suggestionActions.decline}
-                />
-              ),
+              suggestedOn: (on: ProjectTab) => suggested.state === 'ready' && suggested.signals.some((s) => s.tab === on),
+              suggested: (on: ProjectTab) =>
+                suggested.state === 'loading' ? (
+                  <SkeletonList rows={2} />
+                ) : suggested.state === 'error' ? (
+                  <EmptyState scope="section" message="Couldn’t load the suggestions." action={{ label: 'Try again', onClick: () => void suggested.reread() }} />
+                ) : suggested.signals.some((s) => s.tab === on) ? (
+                  <NewlySuggested signals={suggested.signals.filter((s) => s.tab === on)} {...suggestedProps} />
+                ) : (
+                  <EmptyState scope="section" message={on === 'insights' ? 'No insights waiting.' : 'No risks or questions waiting.'} />
+                ),
             }
           : {})}
         scope={
           <ScopeToDecide
             read={scope}
+            suggestedCount={waitingRows('issues').length}
+            suggested={waitingRows('issues').map((w) => (
+              <div key={w.key}>{w.row}</div>
+            ))}
             {...(entryId ? { openId: entryId } : {})}
             hrefOf={(d) => href({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues', entry: d })}
             foundIn={foundIn}

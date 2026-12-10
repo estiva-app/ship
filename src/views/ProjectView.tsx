@@ -155,9 +155,12 @@ export interface ProjectViewProps {
   entryColumn?: ReactNode
   /** Scope to decide, Later and Not doing, under the issues on the Issues tab, in both views (SCO-5). */
   scope?: ReactNode
-  /** Newly suggested (HIGH-6): the signals suggested to this project whose word belongs on a tab, at its top. */
+  /**
+   * Newly suggested (HIGH-6): on Insights and Risks & questions, the suggestions waiting above the list — or the read's
+   * loading or failed state in their place. Decisions, Updates and To-dos wait in place in the Journal and Scope.
+   */
   suggested?: (tab: ProjectTab) => ReactNode
-  /** Whether anything waits under Newly suggested on a tab: an empty Insights or Risks tab says so instead. */
+  /** Whether a suggestion waits on a tab: the tab's dot, and no empty line under Newly suggested. */
   suggestedOn?: (tab: ProjectTab) => boolean
 }
 
@@ -165,13 +168,17 @@ export interface ProjectViewProps {
  * Overview, Issues, Insights, the Journal (THE-28; its dot while an entry in it is new to you) and Risks & questions
  * (HIGH-6), in the approved story's order.
  */
-export const tabsOf = (journalNew: boolean): { id: ProjectTab; label: string; unread?: boolean }[] => [
+export const tabsOf = (journalNew: boolean, waitsOn: (tab: ProjectTab) => boolean = () => false): { id: ProjectTab; label: string; unread?: boolean }[] => withWaiting(waitsOn, [
   { id: 'overview', label: 'Overview' },
   { id: 'issues', label: 'Issues' },
   { id: 'insights', label: 'Insights' },
   { id: 'journal', label: 'Journal', unread: journalNew },
   { id: 'risks', label: 'Risks & questions' },
-]
+])
+
+/** A tab holding a suggestion that waits for an answer wears the dot, as one holding something new (HIGH-6). */
+const withWaiting = (waitsOn: (tab: ProjectTab) => boolean, tabs: { id: ProjectTab; label: string; unread?: boolean }[]) =>
+  tabs.map((t) => (waitsOn(t.id) ? { ...t, unread: true } : t))
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
 export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, readers, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, suggested, suggestedOn }: ProjectViewProps) {
@@ -224,7 +231,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
           under it, the view switch and Add issue at its end. It stays while the page scrolls, as it did. */}
       <TabRow<ProjectTab>
         aria-label="Project"
-        tabs={tabsOf(journalNew ?? false)}
+        tabs={tabsOf(journalNew ?? false, (id) => id !== tab && !!suggestedOn?.(id))}
         active={tab}
         onChange={onTab}
         end={
@@ -261,9 +268,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
         )}
 
         {tab === 'issues' && archivedNotice}
-        {tab !== 'overview' && suggested?.(tab)}
-        {tab === 'insights' && !suggestedOn?.('insights') && <EmptyState scope="section" message="No insights yet." />}
-        {tab === 'risks' && !suggestedOn?.('risks') && <EmptyState scope="section" message="No risks or questions yet." />}
+        {(tab === 'insights' || tab === 'risks') && suggested?.(tab)}
         {tab === 'issues' &&
           (plan && view === 'table' ? (
             // Its milestones draw even before an issue is in one: each says it has none yet.
