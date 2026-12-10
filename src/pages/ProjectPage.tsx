@@ -793,7 +793,8 @@ export function ProjectPage({
   const listedEntry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
   // A To-do opens beside the Issues tab, where Scope to decide lists it (SCO-5); by its link, beside its project (ATO-4).
   const listedTodo = journal.state === 'ready' && entryId ? journal.todos?.find((e) => e.d === entryId) : undefined
-  const lookup = useTodo(journal.state === 'ready' && entryId && !listedEntry && !listedTodo ? entryId : undefined, journalAbouts, journal.state === 'ready' ? journal.todos?.map((t) => t.address).join() : undefined)
+  // Only where a To-do opens: a signal opened beside Insights or Risks & questions is no To-do to look up (HIGH-7).
+  const lookup = useTodo(journal.state === 'ready' && entryId && (tab === 'journal' || tab === 'issues') && !listedEntry && !listedTodo ? entryId : undefined, journalAbouts, journal.state === 'ready' ? journal.todos?.map((t) => t.address).join() : undefined)
   const todo = listedTodo ?? (lookup?.state === 'found' ? lookup.entry : undefined)
   const entry = listedEntry ?? (journal.state === 'ready' ? todo : undefined)
   // Scope to decide (SCO-5): the To-dos the Journal's read holds, and the suggestions waiting on them. A person is a key
@@ -993,7 +994,12 @@ export function ProjectPage({
         })
       : undefined
   // An entry opened beside the Journal takes the comments' place: while it is open they are not on screen, so not seen.
-  const commentsShown = side.comments.shown && !(entry && tab === 'journal') && !(entryId && tab === 'issues' && (todo || lookup?.state === 'elsewhere' || lookup?.state === 'unreadable' || lookup?.state === 'converted'))
+  // So does a signal opened beside its tab, added or waiting (HIGH-7).
+  const signalOpen =
+    !!entryId &&
+    (tab === 'insights' || tab === 'risks' || (tab === 'journal' && !entry)) &&
+    (addedSignalsHere.some((s) => s.d === entryId && s.tab === tab) || (suggested.state === 'ready' && suggested.signals.some((s) => s.d === entryId && s.tab === tab)))
+  const commentsShown = side.comments.shown && !signalOpen && !(entry && tab === 'journal') && !(entryId && tab === 'issues' && (todo || lookup?.state === 'elsewhere' || lookup?.state === 'unreadable' || lookup?.state === 'converted'))
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
   // Only while the column is shown, where the feed is drawn: hidden, nothing is read (66b31c4b, Miky 2026-10-06).

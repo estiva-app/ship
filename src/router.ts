@@ -141,6 +141,8 @@ export type ProjectView = 'table' | 'board'
  */
 export type ProjectTab = 'overview' | 'issues' | 'insights' | 'journal' | 'risks'
 const PROJECT_TABS: ProjectTab[] = ['overview', 'issues', 'insights', 'journal', 'risks']
+/** The tabs where an item opens beside the list by its link: an entry, a To-do, a signal. */
+const ENTRY_TABS: ReadonlySet<ProjectTab> = new Set(['issues', 'insights', 'journal', 'risks'])
 
 /** The Projects page's tabs, by what each status means (SHIPS-7); Active is the one a bare link opens. */
 export type ProjectsTab = 'all' | 'planned' | 'active' | 'completed' | 'archived'
@@ -181,7 +183,8 @@ export function href(route: Route): string {
       if (route.view !== DEFAULT_PROJECT_VIEW) query.set('view', route.view)
       // A Journal entry opened beside the list (THE-28; Miky, 29 Nov: an entry's link opens there).
       // A To-do opens beside the Issues tab, under whose issues Scope to decide lists it (SCO-5).
-      if ((route.tab === 'journal' || route.tab === 'issues') && route.entry) query.set('entry', route.entry)
+      // A signal opens beside Insights or Risks & questions (HIGH-7).
+      if (route.tab && ENTRY_TABS.has(route.tab) && route.entry) query.set('entry', route.entry)
       const q = query.toString()
       return q ? `${base}?${q}` : base
     }
@@ -258,7 +261,7 @@ export function parse(location: string): Route {
       // The first tab is no tab at all, so a plain link reads back as it was written.
       if (tab === 'overview') return { name: 'project', d, view }
       const entry = params.get('entry')
-      return (tab === 'journal' || tab === 'issues') && entry && isFileId(entry) ? { name: 'project', d, view, tab, entry } : { name: 'project', d, view, tab }
+      return ENTRY_TABS.has(tab) && entry && isFileId(entry) ? { name: 'project', d, view, tab, entry } : { name: 'project', d, view, tab }
     }
   }
   if (parts[0] === 'topics') return { name: 'topics' }

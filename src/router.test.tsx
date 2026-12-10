@@ -173,6 +173,14 @@ describe('the §7.2 grammar', () => {
     expect(href(route)).toContain(`tab=issues&entry=${OTHER}`)
   })
 
+  it('a signal opened beside Insights or Risks & questions keeps its link, and reads back as written (HIGH-7)', () => {
+    for (const tab of ['insights', 'risks'] as const) {
+      const route = parse(`/project/the-journal-${UUID}?tab=${tab}&entry=${OTHER}`)
+      expect(route).toEqual({ name: 'project', d: UUID, view: 'table', tab, entry: OTHER })
+      expect(href({ name: 'project', d: UUID, view: 'table', tab, entry: OTHER })).toContain(`tab=${tab}&entry=${OTHER}`)
+    }
+  })
+
   it('rewrites an old hash link to the path form, once', () => {
     expect(hashRedirect(`https://ship.estiva.app/#/issue/30851:pk:${UUID}`)).toBe(`/issue/${UUID}`)
   })
