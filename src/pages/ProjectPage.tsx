@@ -994,7 +994,12 @@ export function ProjectPage({
         })
       : undefined
   // An entry opened beside the Journal takes the comments' place: while it is open they are not on screen, so not seen.
-  const commentsShown = side.comments.shown && !(entry && tab === 'journal') && !(entryId && tab === 'issues' && (todo || lookup?.state === 'elsewhere' || lookup?.state === 'unreadable' || lookup?.state === 'converted'))
+  // So does a signal opened beside its tab, added or waiting (HIGH-7).
+  const signalOpen =
+    !!entryId &&
+    (tab === 'insights' || tab === 'risks' || (tab === 'journal' && !entry)) &&
+    (addedSignalsHere.some((s) => s.d === entryId && s.tab === tab) || (suggested.state === 'ready' && suggested.signals.some((s) => s.d === entryId && s.tab === tab)))
+  const commentsShown = side.comments.shown && !signalOpen && !(entry && tab === 'journal') && !(entryId && tab === 'issues' && (todo || lookup?.state === 'elsewhere' || lookup?.state === 'unreadable' || lookup?.state === 'converted'))
   const [shownThreads, onThreadShown] = useShownThreads()
   const drawn = useMemo(() => newestDrawn(conversations, shownThreads), [conversations, shownThreads])
   // Only while the column is shown, where the feed is drawn: hidden, nothing is read (66b31c4b, Miky 2026-10-06).
