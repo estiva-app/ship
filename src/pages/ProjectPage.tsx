@@ -793,7 +793,8 @@ export function ProjectPage({
   const listedEntry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
   // A To-do opens beside the Issues tab, where Scope to decide lists it (SCO-5); by its link, beside its project (ATO-4).
   const listedTodo = journal.state === 'ready' && entryId ? journal.todos?.find((e) => e.d === entryId) : undefined
-  const lookup = useTodo(journal.state === 'ready' && entryId && !listedEntry && !listedTodo ? entryId : undefined, journalAbouts, journal.state === 'ready' ? journal.todos?.map((t) => t.address).join() : undefined)
+  // Only where a To-do opens: a signal opened beside Insights or Risks & questions is no To-do to look up (HIGH-7).
+  const lookup = useTodo(journal.state === 'ready' && entryId && (tab === 'journal' || tab === 'issues') && !listedEntry && !listedTodo ? entryId : undefined, journalAbouts, journal.state === 'ready' ? journal.todos?.map((t) => t.address).join() : undefined)
   const todo = listedTodo ?? (lookup?.state === 'found' ? lookup.entry : undefined)
   const entry = listedEntry ?? (journal.state === 'ready' ? todo : undefined)
   // Scope to decide (SCO-5): the To-dos the Journal's read holds, and the suggestions waiting on them. A person is a key
