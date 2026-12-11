@@ -106,7 +106,7 @@ describe('a topic an agent made lists the agent’s owner (THEJ-2)', () => {
       expect(people.map((p) => p.pubkey)).toContain(owner)
       expect(people.map((p) => p.pubkey)).not.toContain(agent)
 
-      // The same topic, its agent's profile carrying no owner: only the agent is listed.
+      // The same topic, its agent's profile carrying no owner: nobody is listed in its place.
       stored.splice(stored.indexOf(withOwner), 1, event({ kind: 0, pubkey: agent, tags: [], content: JSON.stringify({ name: 'Claude', bot: true }) }))
       resetProfileKeysForTests()
       const { listed: alone } = await readTopicPlace({ address: made, folder: TEAM })
