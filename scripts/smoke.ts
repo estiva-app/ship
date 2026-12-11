@@ -374,6 +374,9 @@ async function main() {
   // ── Lands straight on Topics (SHIPS-5); there is no workspace to choose ───
   await page.waitForSelector('[data-surface="topics"]')
   check('the app opens on Topics with no setup step', page.url().includes('/topics'))
+  // Until the read of which teams you are in answers, the sidebar lists every team as yours: wait for the Smoke team,
+  // which you are not in, to fold under Other teams, or the links below are read mid-load (NOA-4: failed 5 of 11 runs).
+  await sidebar().getByRole('button', { name: /Other teams/ }).waitFor()
   const sidebarLinks = (await sidebar().getByRole('link').allInnerTexts()).map((text) => text.replace(/\s*\d+$/, '')).join()
   check(
     // A new person is in no initiative: no initiative rows, then Explore initiatives where the top Topics was (TOPI-9),

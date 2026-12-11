@@ -99,11 +99,14 @@ describe('a topic an agent made lists the agent’s owner (THEJ-2)', () => {
     stored.push(agentRoot, withOwner, ownerProfile)
     try {
       const members = await readTopicMembers([{ address: made, folder: TEAM } as typeof topic])
-      expect(members.get(made)).toEqual(expect.arrayContaining([agent, owner]))
+      // The agent itself is never listed: its person stands for it (NOA-4).
+      expect(members.get(made)).toContain(owner)
+      expect(members.get(made)).not.toContain(agent)
       const { listed: people } = await readTopicPlace({ address: made, folder: TEAM })
       expect(people.map((p) => p.pubkey)).toContain(owner)
+      expect(people.map((p) => p.pubkey)).not.toContain(agent)
 
-      // The same topic, its agent's profile carrying no owner: only the agent is listed.
+      // The same topic, its agent's profile carrying no owner: nobody is listed in its place.
       stored.splice(stored.indexOf(withOwner), 1, event({ kind: 0, pubkey: agent, tags: [], content: JSON.stringify({ name: 'Claude', bot: true }) }))
       resetProfileKeysForTests()
       const { listed: alone } = await readTopicPlace({ address: made, folder: TEAM })

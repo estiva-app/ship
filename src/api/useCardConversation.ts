@@ -106,7 +106,7 @@ export function useCardConversation(address: string | undefined): { count: numbe
     const floor = Math.floor(Date.now() / 1000) - HORIZON_SECONDS
     // The root is not in hand, so a creator's `since` is 0: the horizon bounds what counts for them.
     const since = Math.max(facts.membership.since ?? 0, floor)
-    const unread = unreadIn(judged, merged, { stream: address, me: signer.pubkey, mine, member: facts.membership.member, since, muted: facts.muted, floor }).length > 0
+    const unread = unreadIn(judged, merged, { stream: address, me: signer.pubkey, mine, member: facts.membership.member, since, until: facts.membership.until, muted: facts.muted, floor }).length > 0
     return { count, unread }
   }, [address, facts, merged, mine])
 }

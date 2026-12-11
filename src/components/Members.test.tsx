@@ -57,6 +57,15 @@ describe('Members', () => {
     expect(within(await open(user)).getByText('Assignee · not following')).toBeTruthy()
   })
 
+  it('draws no row for an agent that holds a part: its person stands for it (NOA-4)', async () => {
+    const user = userEvent.setup()
+    const CLAUDE = 'd'.repeat(64)
+    render(fixture({ roles: [{ pubkey: CLAUDE, role: 'Assignee' }], personOf: (k) => (k === CLAUDE ? { bot: true } : {}), nameOf: (k) => (k === CLAUDE ? 'Claude (steered by Miky)' : k.slice(0, 8)) }))
+    const dialog = await open(user)
+    expect(dialog.textContent).not.toContain('Claude')
+    expect(dialog.textContent).not.toContain('not following')
+  })
+
   it('offers somebody with a part who left under Add members, to be added back', async () => {
     const user = userEvent.setup()
     const onAdd = vi.fn(async () => true)

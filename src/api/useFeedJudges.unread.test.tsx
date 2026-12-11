@@ -146,6 +146,16 @@ describe('a comment by the reader’s own agent (PEE-79)', () => {
     expect(Object.values(dots).flat()).toEqual([agents.id])
   })
 
+  it('shows its owner a reply on a project only the agent commented on for 30 days after the agent’s last comment (NOA-4)', async () => {
+    const RELEASE = Date.UTC(2026, 11, 12) / 1000
+    const DAY = 86400
+    const agents = comment(AGENT, RELEASE + 100, 'Recorded the decision on the Journal.')
+    const soon = comment(ELSE, RELEASE + 100 + 29 * DAY, 'Thanks, shipping Friday.')
+    const late = comment(ELSE, RELEASE + 100 + 31 * DAY, 'Moved to Monday.')
+    const dots = await dotsFor([agentProfile(ME, ME_SECRET), agents, soon, late])
+    expect(Object.values(dots).flat()).toEqual([soon.id])
+  })
+
   it('still shows one when the owner tag on the agent’s profile was not signed by the reader', async () => {
     const joined = comment(ME, 1500, 'Count me in.')
     const agents = comment(AGENT, 1800, 'Recorded the decision on the Journal.')
@@ -201,10 +211,10 @@ describe('a file the reader’s agent wrote is the reader’s too (THEJ-2)', () 
     expect(dots).toEqual({})
   })
 
-  it('the entry’s Members lists the owner for whoever opens it, a colleague’s agent included', async () => {
+  it('the entry’s Members lists the owner and never the agent, for whoever opens it, a colleague’s agent included', async () => {
     const colleagueSecret = hexToBytes('0e'.repeat(32))
     const colleague = bytesToHex(schnorr.getPublicKey(colleagueSecret))
     const { members } = await read([agentProfile({ pubkey: colleague, secret: colleagueSecret })])
-    expect(members).toEqual([AGENT, colleague].sort())
+    expect(members).toEqual([colleague])
   })
 })
