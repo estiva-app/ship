@@ -134,8 +134,8 @@ export interface ProjectViewProps {
   /** Why this project's own title, description, fields and Add issue are shut while it can still be discussed, archived or deleted — an archived project (SHI-36). */
   lockedReason?: string
   /**
-   * In a private team, who sees it, "Everyone" or "Leadership only" (PRI-7): said in the team chip's place, as PRI-1's
-   * stories draw it; the lock stays on the team.
+   * In a private team, who sees it, "Everyone" or "Leadership only" (PRI-7): said on the team chip in its name's place,
+   * as PRI-1's stories draw it; the chip still opens the team (PRI-17, Miky 11 Dec), and the lock stays on the team.
    */
   readers?: string
   /** The line in the comment box's place when this file takes no comment or reaction — archived (Decided 2026-10-17). */
@@ -225,7 +225,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
       {/* The kit's PageHeader (ONE-6, steps 4a and 4b) — see IssueView. The box before the name says it is a project — the sidebar's icon for one (Katerina, 2026-09-09). */}
       <PageHeader
         title={<Breadcrumb items={[{ label: 'Projects', ...linkTo(crumbs.projectsHref) }, { label: crumbs.title, icon: <IconBox size={16} stroke={1.5} /> }]} />}
-        after={readers ? <Chip type="neutral" label={readers} /> : team && <TeamChip name={team.name} {...linkTo(href({ name: 'folder', id: team.id }))} />}
+        after={team ? <TeamChip name={readers ?? team.name} {...linkTo(href({ name: 'folder', id: team.id }))} /> : readers && <Chip type="neutral" label={readers} />}
         {...(edited ? { time: edited } : {})}
         members={members}
         actions={<PageActions what="project" comments={{ ...comments, unread: Object.values(stillUnread ?? {}).some((ids) => ids.length > 0) }} overview={overview} {...menu} readOnlyReason={readOnlyReason} lockedReason={lockedReason} />}

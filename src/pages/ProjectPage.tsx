@@ -1269,7 +1269,8 @@ export function ProjectPage({
         }
         crumbs={{ projectsHref: href({ name: 'projects' }), title: project.title }}
         // Its team, the one chip after the trail (Katerina, 18 November, D7), named as the sidebar names it.
-        {...(team ? { team: { id: team.id, name: team.name ?? team.id } } : {})}
+        // In a private team, the team whose room holds it, front or inside: its chip says who reads it and opens the team (PRI-17).
+        {...(room ? { team: { id: room.team.id, name: room.team.name ?? room.team.id } } : team ? { team: { id: team.id, name: team.name ?? team.id } } : {})}
         header={{
           title: project.title,
           description: project.description,

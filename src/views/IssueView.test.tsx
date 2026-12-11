@@ -498,3 +498,21 @@ describe('ProjectView, Add issue by tab', () => {
     expect(screen.queryByRole('button', { name: 'Add issue' })).toBeNull()
   })
 })
+
+describe("ProjectView, a private team's project header (PRI-17)", () => {
+  const team = { id: 'e71604c9-2d4c-4a23-a651-10ee6468d05f', name: 'Leadership' }
+
+  it.each([
+    ['its Everyone project', 'Everyone'],
+    ['its inside project', 'Leadership only'],
+  ])('on %s, the chip says who reads it and opens the team', (_, readers) => {
+    render(projectView('overview', { team, readers }))
+    expect(screen.getByRole('link', { name: readers }).getAttribute('href')).toContain(team.id)
+    expect(screen.queryByText('Leadership', { exact: true })).toBeNull()
+  })
+
+  it("on an open team's project, the chip names the team and opens it", () => {
+    render(projectView('overview', { team }))
+    expect(screen.getByRole('link', { name: 'Leadership' }).getAttribute('href')).toContain(team.id)
+  })
+})
