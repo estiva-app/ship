@@ -30,6 +30,8 @@ export const TAB_OF: Record<string, SignalTab> = {
 export interface SignalQuote {
   start: string
   end?: string
+  prefix?: string
+  suffix?: string
   /** The page's blocks the passage was marked on: where its words are looked for now (HIGH-8). */
   blocks?: readonly string[]
 }
@@ -42,10 +44,15 @@ export function quotesOf(root: SignedEvent): SignalQuote[] {
     const sources: unknown = JSON.parse(raw)
     if (!Array.isArray(sources)) return []
     // A passage names its blocks as `part` on the wire (`sourcesValue`, §6.1).
-    return sources.flatMap((s: { quote?: { start?: unknown; end?: unknown }; part?: unknown }) => {
+    return sources.flatMap((s: { quote?: { start?: unknown; end?: unknown; prefix?: unknown; suffix?: unknown }; part?: unknown }) => {
       if (typeof s?.quote?.start !== 'string') return []
       const blocks = Array.isArray(s.part) && s.part.every((b) => typeof b === 'string') ? (s.part as string[]) : undefined
-      return [{ start: s.quote.start, ...(typeof s.quote.end === 'string' ? { end: s.quote.end } : {}), ...(blocks?.length ? { blocks } : {}) }]
+      // The words around it, kept when the same words repeat in their block, say which of them it is (§13).
+      const around = {
+        ...(typeof s.quote.prefix === 'string' ? { prefix: s.quote.prefix } : {}),
+        ...(typeof s.quote.suffix === 'string' ? { suffix: s.quote.suffix } : {}),
+      }
+      return [{ start: s.quote.start, ...(typeof s.quote.end === 'string' ? { end: s.quote.end } : {}), ...around, ...(blocks?.length ? { blocks } : {}) }]
     })
   } catch {
     return []

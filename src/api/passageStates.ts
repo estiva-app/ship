@@ -8,7 +8,7 @@ import { blockRunTag, quoteTag, resolveCommentAnchor, type ContentFormat } from 
 export type PassageState = 'here' | 'reworded' | 'gone'
 
 /** The passages to judge: their quoted words and the blocks they were marked on. */
-type Passage = { start: string; end?: string; blocks?: readonly string[] }
+export type Passage = { start: string; end?: string; prefix?: string; suffix?: string; blocks?: readonly string[] }
 
 /**
  * Each passage's state against a page's text (`body`, in `format`). A passage with no blocks, or a page whose text is not
@@ -17,7 +17,7 @@ type Passage = { start: string; end?: string; blocks?: readonly string[] }
 export function passageStates(passages: readonly Passage[], body: string, format: ContentFormat | undefined): PassageState[] {
   return passages.map((passage) => {
     if (!passage.blocks?.length || format !== 'blocks') return 'here'
-    const anchor = resolveCommentAnchor({ tags: [blockRunTag([...passage.blocks]), quoteTag({ start: passage.start, ...(passage.end ? { end: passage.end } : {}) })] }, body, format)
+    const anchor = resolveCommentAnchor({ tags: [blockRunTag([...passage.blocks]), quoteTag({ start: passage.start, ...(passage.end ? { end: passage.end } : {}), ...(passage.prefix ? { prefix: passage.prefix } : {}), ...(passage.suffix ? { suffix: passage.suffix } : {}) })] }, body, format)
     return anchor.state === 'detached' ? 'gone' : anchor.state === 'reworded' ? 'reworded' : 'here'
   })
 }

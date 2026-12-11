@@ -2,11 +2,13 @@
  * HIGH-7: a signal marked in a Leaf page, as a person meets it on a project — under its word on Insights or Risks &
  * questions, in the Journal with the project's own entries, and opened beside the list with its words and its page.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FileFields, ListedFile } from '@estiva-app/interop'
 import { serializeBlockDocument, type BlockDocument, type SignedEvent } from '@estiva-app/protocol'
 import { resolveForeign } from '@/api/foreign'
+import { usePassageStates } from '@/api/usePassageStates'
+import type { Passage } from '@/api/passageStates'
 import { addedSignals, addedTodos, entryOfAdded, entryOfSuggested } from '@/api/useAddedSignals'
 import type { SuggestedSignal } from '@/api/useSuggestedSignals'
 import { AddedSignals } from './AddedSignals'
@@ -44,7 +46,11 @@ function listed(d: string, by: string, at = 1_765_000_100): ListedFile {
 
 const page = { address: `30842:${MIKY}:page1`, root: ev({ kind: 30842, tags: [['d', 'page1'], ['h', 'hq'], ['title', 'Call about navigation, 3 Dec']] }), fields: {}, events: [] } as unknown as FileFields
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  // Each test that reads a page's text sets its own; the rest get the page's link only.
+  vi.mocked(resolveForeign).mockResolvedValue({ openUrl: LEAF_URL } as never)
+})
 
 describe('the signals a project added', () => {
   it('puts each on the tab of its word, with its words and the page it was marked on', () => {
@@ -145,17 +151,30 @@ describe('a signal opened beside its tab', () => {
     cleanup()
     vi.mocked(resolveForeign).mockResolvedValue(now(para('b1', 'So we keep notes private until access lands.')) as never)
     draw(entryOfAdded(concern!, 'proj'))
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'Call about navigation, 3 Dec' })).toBeTruthy())
+    // Once the page's text was read, the quote is drawn in the page's highlight, with no caption.
+    await waitFor(() => expect(vi.mocked(resolveForeign).mock.calls.some(([, options]) => (options as { full?: boolean } | undefined)?.full)).toBe(true))
+    await act(async () => {})
     expect(screen.queryByText('Edited since marked.')).toBeNull()
     expect(screen.queryByText('This passage is no longer on the page.')).toBeNull()
-    vi.mocked(resolveForeign).mockResolvedValue({ openUrl: LEAF_URL } as never)
+  })
+
+  it('never shows one signal’s passage state under another from the same page (HIGH-8)', async () => {
+    const para = (id: string, text: string) => ({ type: 'paragraph', id, content: [{ type: 'text', text }] })
+    vi.mocked(resolveForeign).mockResolvedValue({ openUrl: LEAF_URL, slots: { body: { value: serializeBlockDocument({ type: 'doc', content: [para('b1', 'we keep notes shared until access lands'), para('b2', 'export is off for now')] } as BlockDocument), format: 'blocks' } } } as never)
+    const edited: Passage[] = [{ start: 'we keep notes private', end: 'until access lands', blocks: ['b1'] }]
+    const asMarked = [{ start: 'export is off for now', blocks: ['b2'] }]
+    const { result, rerender } = renderHook(({ passages }) => usePassageStates(page.address, passages), { initialProps: { passages: edited } })
+    await waitFor(() => expect(result.current).toEqual(['reworded']))
+    rerender({ passages: asMarked })
+    expect(result.current).not.toEqual(['reworded'])
+    await waitFor(() => expect(result.current).toEqual(['here']))
   })
 
   it('names a page the reader cannot read as not available, with no link (HIGH-8)', () => {
     const [concern] = addedSignals({ listed: [listed('s1', MIKY)], signals: [signal('s1', 'concern', 'Export may leak notes')], pages: [] }, { isPerson })
     draw(entryOfAdded(concern!, 'proj'))
     const details = screen.getByRole('region', { name: 'Details' }).textContent ?? ''
-    expect(details).toContain('Leaf · a page not available to you')
+    expect(details).toContain('Leaf · Page not available')
     expect(screen.queryByRole('link')).toBeNull()
   })
 

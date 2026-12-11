@@ -1,5 +1,5 @@
 import { IconX } from '@tabler/icons-react'
-import { Button, Card, IconButton, Property, SectionHeader } from '@estiva-app/ui'
+import { Button, Card, IconButton, Property, QuotedLine, SectionHeader } from '@estiva-app/ui'
 import type { SignalSource } from '@/api/useJournal'
 import { usePassageStates } from '@/api/usePassageStates'
 import { PageLink } from '@/components/PageLink'
@@ -27,8 +27,10 @@ export function SignalQuotes({ source }: { source: Pick<SignalSource, 'quotes' |
   return (
     <Card fill="inset" className="flex flex-col gap-2 p-3" aria-label="Words">
       {source.quotes.map((q, i) => (
+        // As Leaf's panel draws a passage: in the page's highlight while it is as marked; once edited or cut, on the
+        // grey with the words as marked, and a caption saying which.
         <span key={i} className="flex flex-col gap-1">
-          <span className="text-body-2 text-text-secondary">{quoted(q)}</span>
+          {states?.[i] === 'reworded' || states?.[i] === 'gone' ? <QuotedLine label={quoted(q)} /> : <QuotedLine words={quoted(q)} />}
           {states?.[i] === 'reworded' && <span className="text-caption text-text-muted">Edited since marked.</span>}
           {states?.[i] === 'gone' && <span className="text-caption text-text-muted">This passage is no longer on the page.</span>}
         </span>
@@ -89,7 +91,7 @@ export function SignalSourceDetails({ source, nameOf, decision }: { source: Sign
       )}
       {!source.page && source.pageHidden && (
         <Property label="Marked in" className="items-start">
-          <span className="min-w-0 text-caption text-text-secondary">Leaf · a page not available to you</span>
+          <span className="min-w-0 text-caption text-text-secondary">Leaf · Page not available</span>
         </Property>
       )}
     </section>
