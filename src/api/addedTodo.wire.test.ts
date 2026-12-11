@@ -115,6 +115,15 @@ describe('a To-do the project added, made an issue', () => {
     expect(sent.some((e) => tagOf(e, 'a')?.startsWith('30852:'))).toBe(false)
   })
 
+  it('its entry tells whoever marked the To-do, and only them (HIGH-8)', async () => {
+    const MARKER = 'c'.repeat(64)
+    expect((await addedTodoWrites.makeIssue(project, visible, { d: TODO, title: 'Hire a designer for Explore', author: MARKER })).ok).toBe(true)
+    const entry = sent.find((e) => e.kind === 1851 && tagOf(e, 'field') === `lists:${TODO}`)!
+    expect(entry.tags.filter((t) => t[0] === 'p' || t[0] === 't')).toEqual([['p', MARKER], ['t', 'told']])
+    // The issue's other changes tell nobody.
+    expect(sent.filter((e) => e !== entry && e.tags.some((t) => t[0] === 'p'))).toEqual([])
+  })
+
   it('refused the entry, deletes the issue it began and never writes the To-do’s words', async () => {
     refuseEntry = 'restricted: some readers of this team cannot read that file'
     const made = await addedTodoWrites.makeIssue(project, visible, { d: TODO, title: 'Hire a designer for Explore' })
