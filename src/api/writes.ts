@@ -115,6 +115,65 @@ export const signalSuggestionWrites = {
   undoDecline: (declineId: string, team: string) => publish(() => store.undoDecline(declineId, team)),
 }
 
+/** The status and stage of each answer to a To-do a project added (TYPES `osnova.highlight`; SPEC §6.14). */
+const ADDED_ANSWER: Record<string, { status: string; stage: string }> = {
+  open: { status: 'open', stage: 'accepted' },
+  rejected: { status: 'rejected', stage: 'dropped' },
+  resolved: { status: 'resolved', stage: 'done' },
+  proposed: { status: 'proposed', stage: 'proposed' },
+}
+
+/**
+ * A To-do the project added from a page (HIGH-7): Later, Not doing, Done and Put back are the project's own answer,
+ * kept beside its add; Make it an issue makes a new issue that lists it. The To-do itself is never changed.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-made-from-a-signal-lists-it-and-the-using-file-keeps-its-answer-beside-its-add.md
+ */
+export const addedTodoWrites = {
+  answer(project: Project, todo: string, status: string): Promise<WriteResult> {
+    const answer = ADDED_ANSWER[status]
+    if (!answer) return Promise.resolve({ ok: false, reason: 'That answer is not one a To-do takes.' })
+    return publish(() => store.answerAddedSignal({ project: { address: project.addr, folder: project.contentFolder }, signal: todo, ...answer }))
+  },
+  /**
+   * A new issue in `project` listing the To-do: its first record with no title, then the entry, which the relay
+   * checks for readers, then the To-do's title (§6.14). Refused, the issue it began is deleted and nothing else is
+   * written, so the To-do's words never reach a team the relay would refuse them in.
+   */
+  async makeIssue(project: Project, visible: Visible, todo: { d: string; title: string }, milestone?: string): Promise<WriteResult & { addr?: string }> {
+    const clock = await clockProblem()
+    if (clock) return { ok: false, reason: clock }
+    try {
+      const into = milestone && project.milestones?.some((m) => m.id === milestone) ? milestone : undefined
+      const folder = workFolder(project)
+      const numbering = await withDeleted(visible)
+      const key = await keyFor(project, numbering)
+      const created = await store.createIssueInOrder({ folder, title: '', description: '', projectAddr: project.addr, ref: nextRef(key, refsOf(numbering)), ...(into ? { milestone: into } : {}) })
+      if (!created.ok) {
+        if (!created.created) return { ok: false, reason: created.refused }
+        // Begun but not finished: delete it, so trying again leaves no untitled issue behind.
+        const removed = await store.writeField({ folder, target: created.address, field: 'deleted', value: 'true', note: 'Delete', prev: created.root.id }).catch(() => undefined)
+        return removed?.ok
+          ? { ok: false, reason: 'The issue couldn’t be made just now. Try again.' }
+          : { ok: false, addr: created.address, reason: 'The issue was begun but not finished, and its untitled issue wasn’t deleted. Delete it from its page.' }
+      }
+      claimedHere.add(created.address)
+      const after = (field: string) => created.heads[field] ?? created.root.id
+      const listed = await store.setListedInTopic({ topic: { address: created.address, folder }, file: todo.d, listed: true })
+      if (!listed.ok) {
+        const removed = await store.writeField({ folder, target: created.address, field: 'deleted', value: 'true', note: 'Delete', prev: after('deleted') }).catch(() => undefined)
+        // A begun issue left behind is said, so the person can delete it: it holds none of the To-do's words.
+        if (!removed?.ok) return { ok: false, addr: created.address, reason: `The issue couldn’t list this To-do, and the untitled issue it began wasn’t deleted. Delete it from its page. ${listed.reason ?? ''}`.trim() }
+        return { ok: false, reason: `The issue couldn’t list this To-do, so it was not made. ${listed.reason ?? ''}`.trim() }
+      }
+      const titled = await store.writeField({ folder, target: created.address, field: 'title', value: todo.title, note: 'Rename', prev: after('title') })
+      if (!titled.ok) return { ok: false, addr: created.address, reason: 'The issue was made and lists the To-do, but its title wasn’t saved. Rename it on its page.' }
+      return { ok: true, addr: created.address }
+    } catch (error) {
+      return { ok: false, reason: failureReason(error) }
+    }
+  },
+}
+
 /**
  * Join or leave an issue or a project yourself, or add somebody to it (SHI-31,
  * SPEC §11.8). It is a change to the object's record, so it goes to the
