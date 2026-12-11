@@ -95,7 +95,7 @@ export const signalSuggestionWrites = {
   async add(project: Project, signal: SuggestedSignal): Promise<WriteResult & { added?: SignedEvent }> {
     let added: SignedEvent | undefined
     const written = await publish(async () => {
-      const result = await store.addSuggestedSignal({ project: { address: project.addr, folder: project.contentFolder }, signal: signal.d, suggestion: signal.suggestion.id })
+      const result = await store.addSuggestedSignal({ project: { address: project.addr, folder: project.contentFolder }, signal: signal.d, suggestion: signal.suggestion.id, marker: signal.markedBy })
       added = result.added
       return result
     })
@@ -139,7 +139,7 @@ export const addedTodoWrites = {
    * checks for readers, then the To-do's title (§6.14). Refused, the issue it began is deleted and nothing else is
    * written, so the To-do's words never reach a team the relay would refuse them in.
    */
-  async makeIssue(project: Project, visible: Visible, todo: { d: string; title: string }, milestone?: string): Promise<WriteResult & { addr?: string }> {
+  async makeIssue(project: Project, visible: Visible, todo: { d: string; title: string; author?: string }, milestone?: string): Promise<WriteResult & { addr?: string }> {
     const clock = await clockProblem()
     if (clock) return { ok: false, reason: clock }
     try {
@@ -158,7 +158,7 @@ export const addedTodoWrites = {
       }
       claimedHere.add(created.address)
       const after = (field: string) => created.heads[field] ?? created.root.id
-      const listed = await store.setListedInTopic({ topic: { address: created.address, folder }, file: todo.d, listed: true })
+      const listed = await store.setListedInTopic({ topic: { address: created.address, folder }, file: todo.d, listed: true, ...(todo.author ? { marker: todo.author } : {}) })
       if (!listed.ok) {
         const removed = await store.writeField({ folder, target: created.address, field: 'deleted', value: 'true', note: 'Delete', prev: after('deleted') }).catch(() => undefined)
         // A begun issue left behind is said, so the person can delete it: it holds none of the To-do's words.

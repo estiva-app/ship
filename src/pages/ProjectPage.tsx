@@ -881,7 +881,7 @@ export function ProjectPage({
       // A To-do added from a page is never converted: a new issue lists it, and the To-do stays as it was (HIGH-7).
       const fromPage = !!line.todo.source?.added
       const made = fromPage
-        ? await addedTodoWrites.makeIssue(target, state, { d: line.todo.d, title: line.todo.title }, milestone)
+        ? await addedTodoWrites.makeIssue(target, state, { d: line.todo.d, title: line.todo.title, author: line.todo.author }, milestone)
         : await makeTodoAnIssue(line.todo, target, state, issueAnswerOf(line, target, milestone), milestone)
       if (!made.ok) {
         say(made.reason, 'error')

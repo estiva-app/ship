@@ -32,7 +32,7 @@ import { DELETED_FIELD, FORM_FIELD, ISSUE_MILESTONE_FIELD, createFile, finishCre
 import { createLoadQuery, withTimes, type TimesFn, planArchiveFolder, planCreateFolder, planDeleteFolder, planListInTopic, planMoveFromFolders, planPlaceFile, planRemoveFromTopic, planRenameFolder, readMentionedIn, readMoveRefusal, type ListHolder, type FolderRef, type MovableFile, type MoveRefusal } from '@estiva-app/interop'
 import { readState, type FolderState } from './read'
 import { type Issue } from './files'
-import { buildMembershipChange, buildMutedEvent, buildPlaceAdd, switchWrites, type Following, type Place, decorationsOf, foldAttachments, foldEdits, foldEmbeds, URGENT_TAG, type Decorations, type EditFold, type QueryFn } from '@estiva-app/conversation'
+import { buildMembershipChange, buildMutedEvent, buildPlaceAdd, personOfFrom, switchWrites, type Following, type Place, decorationsOf, foldAttachments, foldEdits, foldEmbeds, URGENT_TAG, type Decorations, type EditFold, type QueryFn } from '@estiva-app/conversation'
 import { anchorIndex, type AnchorIndex } from './references'
 import { directoryFrom, type Directory } from './profiles'
 import { KIND } from './kinds'
@@ -1639,8 +1639,10 @@ export class Store {
    * `file` is the listed file's id. The file is not touched: listing grants
    * nothing, so its own editors are not asked.
    */
-  async setListedInTopic(args: { topic: ListHolder; file: string; listed: boolean }): Promise<PublishResult> {
+  async setListedInTopic(args: { topic: ListHolder; file: string; listed: boolean; marker?: string }): Promise<PublishResult> {
     const plan = args.listed ? planListInTopic : planRemoveFromTopic
+    // A signal listed on an issue made from it tells its marker (HIGH-8); a `false` entry names nobody (§6.14).
+    const told = args.listed && args.marker ? await this.toldTags(args.marker) : []
     /*
       Where topics are kept in order (SPEC §6.14, ALL-6): the entry follows the file's current entry on this topic, or
       the topic's first record for a file never listed, read now, as Peek's. Each file is its own field, so two people
@@ -1660,7 +1662,10 @@ export class Store {
         field,
         value: args.listed ? 'true' : 'false',
         prev,
-        build: (input) => plan(this.signer.pubkey, input.createdAtMs, { topic: args.topic, file: args.file, prev: input.prev })[0]!,
+        build: (input) => {
+          const entry = plan(this.signer.pubkey, input.createdAtMs, { topic: args.topic, file: args.file, prev: input.prev })[0]!
+          return told.length ? { ...entry, tags: [...entry.tags, ...told] } : entry
+        },
         sign: (event) => this.signer.sign(event),
         publish: async (event) => {
           const result = await this.relay.publish(event)
@@ -1675,12 +1680,35 @@ export class Store {
   }
 
   /**
+   * The tags an entry listing someone else's signal carries to tell them (SPEC §6.14, HIGH-8): `["p", P]` and
+   * `["t", "told"]`, `P` the signal's marker or, for one an agent marked, the owner its profile names. None when the
+   * signer is `P` or `P`'s agent, when the marker is an agent nobody owns, or when the profiles cannot be read: then
+   * nobody is told rather than the wrong key. The relay refuses an add on a project or an issue whose signal not every
+   * reader can read, so an add that lands may always name `P`.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-change-that-tells-someone-carries-the-word-told.md
+   */
+  private async toldTags(marker: string): Promise<string[][]> {
+    try {
+      const personOf = personOfFrom((await this.profiles([marker, this.signer.pubkey])).values())
+      const person = personOf(marker)
+      if (!person || person === personOf(this.signer.pubkey)) return []
+      return [
+        ['p', person],
+        ['t', 'told'],
+      ]
+    } catch {
+      return []
+    }
+  }
+
+  /**
    * Add a suggested signal to a project (HIGH-6): the project lists it, a `lists:<d>` = `true` change on the project
    * (SPEC §6.14) marked as accepting Claude's suggestion (§6.16), signed by the person who pressed Add. The signal
    * itself is not changed; the add keeps it for the project's readers.
    * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-that-uses-a-signal-lists-it-on-its-own-file-and-the-add-counts-for-that-files-readers.md
    */
-  async addSuggestedSignal(args: { project: ListHolder; signal: string; suggestion: string }): Promise<PublishResult & { added?: SignedEvent }> {
+  async addSuggestedSignal(args: { project: ListHolder; signal: string; suggestion: string; marker?: string }): Promise<PublishResult & { added?: SignedEvent }> {
+    const told = args.marker ? await this.toldTags(args.marker) : []
     const [kind, pubkey, ...d] = args.project.address.split(':')
     const pointer = { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }
     const query = this.read
@@ -1693,8 +1721,10 @@ export class Store {
       field,
       value: 'true',
       prev,
-      build: (input) =>
-        answering(planListInTopic(this.signer.pubkey, input.createdAtMs, { topic: args.project, file: args.signal, prev: input.prev })[0]!, args.suggestion, 'accepts'),
+      build: (input) => {
+        const entry = answering(planListInTopic(this.signer.pubkey, input.createdAtMs, { topic: args.project, file: args.signal, prev: input.prev })[0]!, args.suggestion, 'accepts')
+        return told.length ? { ...entry, tags: [...entry.tags, ...told] } : entry
+      },
       sign: (event) => this.signer.sign(event),
       publish: async (event) => {
         const result = await this.relay.publish(event)

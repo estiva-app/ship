@@ -9,6 +9,9 @@
  * project's first record (planted bug, /land of ship#564).
  */
 import type { PublishResult, Relay, SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
+import { schnorr } from '@noble/curves/secp256k1'
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils'
 import { Store } from '../src/nostr/store'
 import type { Signer } from '../src/nostr/signer'
 
@@ -88,6 +91,43 @@ const undo = sent.at(-1)!
 sent = []
 result = await store.addSuggestedSignal({ project: { address: PROJECT, folder: TEAM }, signal: 's1', suggestion: SUGGESTION })
 check('Add again after Undo follows the Undo, not the project’s first record', result.ok && tag(sent[0]!, 'prev')?.[1] === undo.id, `${tag(sent[0]!, 'prev')?.[1]?.slice(0, 8)} vs undo ${undo.id.slice(0, 8)}`)
+
+// 3. HIGH-8 (SPEC §6.14): an add of someone else's signal tells whoever marked it — for one an agent marked, the
+// owner its profile names — and an add by the marker, or by the marker's agent, tells nobody.
+const markerSecret = new Uint8Array(32).fill(7)
+const MARKER = bytesToHex(schnorr.getPublicKey(markerSecret))
+const AGENT = 'cd'.repeat(32)
+const LONE_BOT = 'ef'.repeat(32)
+const agentAuth = bytesToHex(schnorr.sign(sha256(utf8ToBytes(`nostr:agent-auth:${AGENT}:`)), markerSecret))
+const profile = (pubkey: string, tags: string[][]): SignedEvent => ({ id: pubkey.slice(0, 63) + '0', kind: 0, pubkey, created_at: 1_700_000_000, tags, content: JSON.stringify({ name: 'Claude', bot: true }), sig: '' })
+held.push(profile(AGENT, [['auth', MARKER, '', agentAuth]]), profile(LONE_BOT, []))
+const toldOf = (e: SignedEvent) => JSON.stringify(e.tags.filter((t) => t[0] === 'p' || (t[0] === 't' && t[1] === 'told')))
+const addFor = async (who: Store, signal: string, marker: string) => {
+  sent = []
+  const r = await who.addSuggestedSignal({ project: { address: PROJECT, folder: TEAM }, signal, suggestion: SUGGESTION, marker })
+  return { ok: r.ok, entry: sent.at(-1)! }
+}
+let told = await addFor(store, 's2', MARKER)
+check('Add of someone else’s signal names its marker and says told, after the entry’s tags', told.ok && toldOf(told.entry) === JSON.stringify([['p', MARKER], ['t', 'told']]) && told.entry.tags.slice(-2)[0]![0] === 'p', JSON.stringify(told.entry.tags))
+told = await addFor(store, 's3', AGENT)
+check('Add of a signal someone’s agent marked names the agent’s owner, never the agent', told.ok && toldOf(told.entry) === JSON.stringify([['p', MARKER], ['t', 'told']]), toldOf(told.entry))
+told = await addFor(store, 's4', ME)
+check('Add of your own signal tells nobody', told.ok && toldOf(told.entry) === '[]', toldOf(told.entry))
+told = await addFor(store, 's5', LONE_BOT)
+check('Add of a signal an agent nobody owns marked tells nobody', told.ok && toldOf(told.entry) === '[]', toldOf(told.entry))
+const asAgent = new Store(relay, { pubkey: AGENT, sign: signer.sign } as unknown as Signer)
+told = await addFor(asAgent, 's6', MARKER)
+check('Add by the marker’s own agent tells nobody', told.ok && told.entry.pubkey === AGENT && toldOf(told.entry) === '[]', toldOf(told.entry))
+
+// 4. An issue made from a To-do lists it, telling its marker; taking it off names nobody.
+const ISSUE = `30851:${OWNER}:${'9'.repeat(8)}-0000-4000-8000-000000000000`
+held.push({ id: '2'.repeat(64), pubkey: OWNER, kind: 30851, created_at: 1_790_000_000, content: '', sig: 's', tags: [['d', ISSUE.split(':')[2]!], ['h', TEAM]] })
+sent = []
+await store.setListedInTopic({ topic: { address: ISSUE, folder: TEAM }, file: 's7', listed: true, marker: MARKER })
+check('An issue listing someone else’s To-do names its marker and says told', toldOf(sent.at(-1)!) === JSON.stringify([['p', MARKER], ['t', 'told']]), toldOf(sent.at(-1)!))
+sent = []
+await store.setListedInTopic({ topic: { address: ISSUE, folder: TEAM }, file: 's7', listed: false, marker: MARKER })
+check('Taking it off names nobody', tag(sent.at(-1)!, 'value')?.[1] === 'false' && toldOf(sent.at(-1)!) === '[]', toldOf(sent.at(-1)!))
 
 Date.now = realNow
 if (failures) {
