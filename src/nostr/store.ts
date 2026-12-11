@@ -1708,6 +1708,42 @@ export class Store {
     return { ok: false, reason: 'refused' in written ? written.refused : 'The project changed at the same time. Try again.' }
   }
 
+  /**
+   * The project's own answer about a signal it added (HIGH-7): a `status:<d>` change on the project, beside its add,
+   * in the signal type's statuses with their stage (SPEC §6.14). Later is `open`, Not doing `rejected`, Done `resolved`,
+   * Put back `proposed`. The signal itself is never changed.
+   * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-file-made-from-a-signal-lists-it-and-the-using-file-keeps-its-answer-beside-its-add.md
+   */
+  async answerAddedSignal(args: { project: ListHolder; signal: string; status: string; stage: string }): Promise<PublishResult> {
+    const [kind, pubkey, ...d] = args.project.address.split(':')
+    const pointer = { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }
+    const query = this.read
+    const field = `status:${args.signal}`
+    const opened = await openFile(query, pointer, { text: false }).catch(() => undefined)
+    const prev = opened ? (opened.fields[field]?.id ?? opened.root.id) : undefined
+    if (!prev) return { ok: false, reason: 'The project could not be read just now, so nothing was changed. Try again.' }
+    const written = await writeChange({
+      field,
+      value: args.status,
+      prev,
+      build: (input) => {
+        // An entry's tags (§6.14), its field the answer's and its stage after them.
+        const entry = planListInTopic(this.signer.pubkey, input.createdAtMs, { topic: args.project, file: args.signal, prev: input.prev })[0]!
+        const tags = entry.tags.map((t) => (t[0] === 'field' ? ['field', field] : t[0] === 'value' ? ['value', args.status] : t))
+        return { ...entry, tags: [...tags, ['stage', field, args.stage]] }
+      },
+      sign: (event) => this.signer.sign(event),
+      publish: async (event) => {
+        const result = await this.relay.publish(event)
+        return { ok: result.ok, reason: result.reason, eventId: event.id }
+      },
+      query,
+      current: async (asked) => (await openFile(query, pointer, { text: false }))?.fields[asked]?.event,
+    }).catch((error: unknown) => ({ ok: false as const, refused: failureReason(error) }))
+    if (written.ok) return { ok: true }
+    return { ok: false, reason: 'refused' in written ? written.refused : 'The project changed at the same time. Try again.' }
+  }
+
   /** "Not for this project" on a suggested signal (HIGH-6): a `kind:9101` declining it (§6.16). Answers its id, for Undo. */
   async declineSuggestion(suggestion: Suggestion): Promise<PublishResult & { id?: string }> {
     const event = await this.signer.sign(buildDecline({ pubkey: this.signer.pubkey, suggestion, createdAtMs: Date.now() }))

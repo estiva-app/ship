@@ -91,7 +91,7 @@ import { useJournalActions } from './journalActions'
 import { useSuggestionActions } from './suggestionActions'
 import { useSuggestedSignals, type SuggestedSignal } from '@/api/useSuggestedSignals'
 import type { JournalEntry } from '@/api/useJournal'
-import { entryOfAdded, entryOfSuggested, useAddedSignals, type AddedSignal } from '@/api/useAddedSignals'
+import { addedTodos, entryOfAdded, entryOfSuggested, useAddedSignals, type AddedSignal } from '@/api/useAddedSignals'
 import { AddedSignals } from '@/components/AddedSignals'
 
 /** No added signals, one array, so what is built from it keeps its identity. */
@@ -103,7 +103,7 @@ import { issueAnswerOf, moveOf, ScopeToDecide, todoStanding, type TodoAnswers } 
 import { cannotTakeIn, placeOf as scopePlaceOf, useScope, type ScopeLine } from '@/api/useScope'
 import { makeTodoAnIssue, turnBackIntoTodo } from '@/api/journalWrites'
 import { acceptSuggestions } from '@/api/acceptTodos'
-import { createProject, milestoneWrites } from '@/api/writes'
+import { addedTodoWrites, createProject, milestoneWrites } from '@/api/writes'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { keyProblem, suggestKey, takenKeys } from '@/nostr/keys'
 import type { Project } from '@/nostr/files'
@@ -782,12 +782,20 @@ export function ProjectPage({
   // decided by whoever pressed Add; the others on Insights and Risks & questions.
   const added = useAddedSignals(project ? { address: project.addr } : undefined, notAgent)
   const addedSignalsHere = added.state === 'ready' ? added.signals : NO_ADDED
+  // An added To-do waits in Scope to decide, answered beside its add, and leaves it while an issue lists it (HIGH-7).
   const journal = useMemo(() => {
     const extra = project ? addedSignalsHere.filter((s) => s.tab === 'journal').map((s) => entryOfAdded(s, project.id)) : []
-    if (journalRead.state !== 'ready' || !extra.length) return journalRead
+    const todos = project ? addedTodos(addedSignalsHere, state.issues, project.id) : []
+    if (journalRead.state !== 'ready' || (!extra.length && !todos.length)) return journalRead
     const own = new Set(journalRead.entries.map((e) => e.address))
-    return { ...journalRead, entries: [...journalRead.entries, ...extra.filter((e) => !own.has(e.address))].sort((a, b) => b.createdAt - a.createdAt || a.address.localeCompare(b.address)) }
-  }, [journalRead, addedSignalsHere, project])
+    const ownTodos = new Set((journalRead.todos ?? []).map((e) => e.address))
+    const byNewest = (a: JournalEntry, b: JournalEntry) => b.createdAt - a.createdAt || a.address.localeCompare(b.address)
+    return {
+      ...journalRead,
+      entries: [...journalRead.entries, ...extra.filter((e) => !own.has(e.address))].sort(byNewest),
+      ...(todos.length || journalRead.todos ? { todos: [...(journalRead.todos ?? []), ...todos.filter((e) => !ownTodos.has(e.address))].sort(byNewest) } : {}),
+    }
+  }, [journalRead, addedSignalsHere, project, state.issues])
   const isNewEntry = useJournalNew(project?.id, tab === 'journal' && journal.state === 'ready')
   // The open entry is the URL's (Miky, 29 Nov: an entry's link opens it here), so it can be copied, reloaded and linked.
   const listedEntry = journal.state === 'ready' && entryId ? journal.entries.find((e) => e.d === entryId) : undefined
@@ -855,13 +863,35 @@ export function ProjectPage({
   // The project made for a To-do here, so the panel says it is new ("…, a new project", story 7b).
   const [madeProject, setMadeProject] = useState<string>()
   const unfinishedProject = useUnfinished('Project')
+  // Later, Not doing, Done or Put back on a To-do added from a page: the project's answer beside its add (§6.14).
+  const answerAdded = async (line: ScopeLine, status: string) => {
+    if (!project) return
+    holdConvert(line.todo.address, true)
+    try {
+      const written = await addedTodoWrites.answer(project, line.todo.d, status)
+      if (!written.ok) return say(written.reason, 'error')
+      await added.reread()
+    } finally {
+      holdConvert(line.todo.address, false)
+    }
+  }
   const convert = async (line: ScopeLine, target: Project, milestone = ''): Promise<boolean> => {
     holdConvert(line.todo.address, true)
     try {
-      const made = await makeTodoAnIssue(line.todo, target, state, issueAnswerOf(line, target, milestone), milestone)
+      // A To-do added from a page is never converted: a new issue lists it, and the To-do stays as it was (HIGH-7).
+      const fromPage = !!line.todo.source?.added
+      const made = fromPage
+        ? await addedTodoWrites.makeIssue(target, state, { d: line.todo.d, title: line.todo.title }, milestone)
+        : await makeTodoAnIssue(line.todo, target, state, issueAnswerOf(line, target, milestone), milestone)
       if (!made.ok) {
         say(made.reason, 'error')
         return false
+      }
+      if (fromPage) {
+        say(`Made it an issue in ${target.title}.`)
+        await refresh([target.contentFolder])
+        await added.reread()
+        return true
       }
       // The issue lists under its project at once, and Scope to decide drops it: both reads land before the buttons free.
       await refresh([line.todo.team])
@@ -938,6 +968,8 @@ export function ProjectPage({
       ? {
           answer: (line, move) => {
             const { status, answers } = moveOf(line, move)
+            // A To-do added from a page is answered on this project, beside its add; the To-do is not changed (HIGH-7).
+            if (line.todo.source?.added) return void answerAdded(line, status)
             void journalActions.setStatus(line.todo, status, undefined, answers)
           },
           accept: (lines) => void accept(lines),

@@ -31,6 +31,7 @@ import { editedFor, historyFor, withChangesOf } from './history'
 import { useHistoryFold } from '@/api/useFileChanges'
 import { useSideColumn } from './sideColumn'
 import { FileTopicsOf } from '@/components/FileTopicsOf'
+import { MadeFrom } from '@/components/MadeFrom'
 import { activityFor, cardEditOf, copyFileLink, copyText, folderOfMessage, pickerPeople, reactTo, refreshAfter, resolveAnswer, threadFor, useMentionLinks, withElsewhere } from './ProjectPage'
 import { useReferencePage } from '@/api/references'
 import { createIssue } from '@/api'
@@ -301,6 +302,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
         textPending={fromCopy || (byFields && !state.issueTexts!.includes(issue.addr))}
         comments={side.comments}
         overview={side.overview}
+        madeFrom={<MadeFrom fields={issue.fields} />}
         journal={
           <IssueJournal
             read={journal}

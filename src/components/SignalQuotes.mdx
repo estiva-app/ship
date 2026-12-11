@@ -1,0 +1,31 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Projects/SignalQuotes" />
+
+# SignalQuotes
+
+The words a signal quotes from the page it was marked in, in an inset box.
+
+**Seen in** *Pages*: a signal opened beside its tab, under its title, and an
+issue's "Made from", under the To-do it was made from (HIGH-7).
+
+## When
+
+- **A signal marked in a page**: the passages it quotes, each as its first
+  and last words.
+
+## When not
+
+- **A person's own text** (a description, a comment): **RichText** draws it.
+- **A file as a whole**: **LinkCard** draws it as a card.
+
+## How
+
+```tsx
+<SignalQuotes source={{ quotes: signal.quotes }} />
+```
+
+## What it owns
+
+- One line per passage, its start and its end joined by an ellipsis.
+- Nothing at all when the signal quotes nothing.
