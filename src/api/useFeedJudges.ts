@@ -274,7 +274,7 @@ export function useFeedJudges(file: FeedFile | undefined, channel: string | unde
     if (!facts || facts.addr !== addr) return { members, reload: load }
     const me = signer.pubkey
     return {
-      file: { stream: facts.addr, me, mine: facts.mine, member: facts.membership.member, since: facts.membership.since, muted: facts.muted.has(facts.addr) },
+      file: { stream: facts.addr, me, mine: facts.mine, member: facts.membership.member, since: facts.membership.since, until: facts.membership.until, muted: facts.muted.has(facts.addr) },
       channel: channel
         ? { stream: channel, me, mine: facts.mine, member: false, muted: facts.muted.has(channel), floor: Number.MAX_SAFE_INTEGER }
         : undefined,
