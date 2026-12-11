@@ -153,7 +153,9 @@ export const addedTodoWrites = {
       const after = (field: string) => created.heads[field] ?? created.root.id
       const listed = await store.setListedInTopic({ topic: { address: created.address, folder }, file: todo.d, listed: true })
       if (!listed.ok) {
-        await store.writeField({ folder, target: created.address, field: 'deleted', value: 'true', note: 'Delete', prev: after('deleted') }).catch(() => undefined)
+        const removed = await store.writeField({ folder, target: created.address, field: 'deleted', value: 'true', note: 'Delete', prev: after('deleted') }).catch(() => undefined)
+        // A begun issue left behind is said, so the person can delete it: it holds none of the To-do's words.
+        if (!removed?.ok) return { ok: false, addr: created.address, reason: `The issue couldn’t list this To-do, and the untitled issue it began wasn’t deleted. Delete it from its page. ${listed.reason ?? ''}`.trim() }
         return { ok: false, reason: `The issue couldn’t list this To-do, so it was not made. ${listed.reason ?? ''}`.trim() }
       }
       const titled = await store.writeField({ folder, target: created.address, field: 'title', value: todo.title, note: 'Rename', prev: after('title') })

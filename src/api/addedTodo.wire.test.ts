@@ -18,6 +18,8 @@ const sent: SignedEvent[] = []
 let count = 0
 /** Set, the relay refuses an entry listing a file with these words, as it does one whose readers it would widen. */
 let refuseEntry: string | undefined
+/** Set, the relay also refuses the delete of the issue begun. */
+let refuseDelete = false
 
 const tagOf = (event: SignedEvent, name: string) => event.tags.find((t) => t[0] === name)?.[1]
 const has = (event: SignedEvent, name: string, values: unknown) => (values as string[]).some((v) => event.tags.some((t) => t[0] === name && t[1] === v))
@@ -42,6 +44,7 @@ vi.mock('./store', async () => {
     queryTimes: async () => [],
     publish: async (event: SignedEvent) => {
       if (refuseEntry && event.kind === 1851 && tagOf(event, 'field')?.startsWith('lists:') && tagOf(event, 'value') === 'true') return { ok: false, reason: refuseEntry }
+      if (refuseDelete && tagOf(event, 'field') === 'deleted') return { ok: false, reason: 'blocked: rate limited' }
       sent.push(event)
       held.push(event)
       return { ok: true }
@@ -62,6 +65,7 @@ beforeEach(() => {
   held = [record]
   sent.length = 0
   refuseEntry = undefined
+  refuseDelete = false
 })
 
 describe('a To-do the project added, answered in Scope to decide', () => {
@@ -114,5 +118,15 @@ describe('a To-do the project added, made an issue', () => {
     expect(sent.some((e) => e.tags.some((t) => t.includes('Hire a designer for Explore')))).toBe(false)
     const root = sent.find((e) => e.kind === 30851)!
     expect(sent.some((e) => e.kind === 1851 && tagOf(e, 'a') === addressOf(root) && tagOf(e, 'field') === 'deleted' && tagOf(e, 'value') === 'true')).toBe(true)
+  })
+
+  it('refused the entry and then the delete, says an untitled issue was left, and names it', async () => {
+    refuseEntry = 'restricted: some readers of this team cannot read that file'
+    refuseDelete = true
+    const made = await addedTodoWrites.makeIssue(project, visible, { d: TODO, title: 'Hire a designer for Explore' })
+    const root = sent.find((e) => e.kind === 30851)!
+    expect(made).toMatchObject({ ok: false, addr: addressOf(root) })
+    expect(made.ok ? '' : made.reason).toContain('wasn’t deleted')
+    expect(sent.some((e) => e.tags.some((t) => t.includes('Hire a designer for Explore')))).toBe(false)
   })
 })
