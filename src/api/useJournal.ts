@@ -63,8 +63,12 @@ export interface SignalSource {
   added?: { by: string; at: number }
   /** A suggestion waiting on it: who suggested it, when (ms) and why. */
   suggested?: { by: string; at: number; why: string }
-  quotes: readonly { start: string; end?: string }[]
+  quotes: readonly { start: string; end?: string; blocks?: readonly string[] }[]
   page?: { title: string; address: string }
+  /** Marked on a page this reader cannot read, or that is gone: "a page not available to you", no link (HIGH-8). */
+  pageHidden?: true
+  /** The signal's id: its page opens on it at `#highlight-<id>` (HIGH-8). */
+  signal?: string
 }
 
 export const HIGHLIGHT_KIND = 30852

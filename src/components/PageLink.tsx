@@ -8,18 +8,22 @@ import { safeLink } from '@/lib/handoff'
  * (Leaf's `/document/…`), `https:` only. Ship's own `/o/<naddr>` is no link to a page: Ship reads a page as one of its
  * topics and lands on Topics (HIGH-7 production check). Until the page is read, and when it has no link, its title alone.
  */
-export function PageLink({ address, title }: { address: string; title: string }) {
+export function PageLink({ address, title, hash }: { address: string; title: string; hash?: string }) {
   const [url, setUrl] = useState<string>()
   useEffect(() => {
     let live = true
     setUrl(undefined)
     resolveForeign(address)
-      .then((object) => live && setUrl(safeLink(object?.openUrl)))
+      .then((object) => {
+        const link = safeLink(object?.openUrl)
+        // Lands on a passage when asked (`#highlight-<d>`, HIGH-8): the page's own link, its hash replaced.
+        if (live) setUrl(link && hash ? `${link.split('#')[0]}${hash}` : link)
+      })
       .catch(() => undefined)
     return () => {
       live = false
     }
-  }, [address])
+  }, [address, hash])
   const shown = title || 'Untitled page'
   return url ? (
     <Link href={url} target="_blank" rel="noreferrer">

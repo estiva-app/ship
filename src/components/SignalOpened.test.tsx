@@ -5,7 +5,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FileFields, ListedFile } from '@estiva-app/interop'
-import type { SignedEvent } from '@estiva-app/protocol'
+import { serializeBlockDocument, type BlockDocument, type SignedEvent } from '@estiva-app/protocol'
+import { resolveForeign } from '@/api/foreign'
 import { addedSignals, addedTodos, entryOfAdded, entryOfSuggested } from '@/api/useAddedSignals'
 import type { SuggestedSignal } from '@/api/useSuggestedSignals'
 import { AddedSignals } from './AddedSignals'
@@ -122,11 +123,40 @@ describe('a signal opened beside its tab', () => {
     expect(details).toContain('Miky')
     expect(details).toContain('Call about navigation, 3 Dec')
     // Its page opens in Leaf, at the link Leaf gives it, never at Ship's own /o/ (which lands on Ship's Topics).
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'Call about navigation, 3 Dec' })?.getAttribute('href')).toBe(LEAF_URL))
+    // On its passage: Leaf opens the signal beside the page at `#highlight-<d>` (HIGH-8).
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Call about navigation, 3 Dec' })?.getAttribute('href')).toBe(`${LEAF_URL}#highlight-s1`))
     // Its words are what it says, over its Details, not one of them.
     expect(details).not.toContain('we keep notes private')
     expect(screen.getByText('“we keep notes private … until access lands”')).toBeTruthy()
     expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  it('says its words were edited since they were marked, or are no longer on the page, as the page reads now (HIGH-8)', async () => {
+    const para = (id: string, text: string) => ({ type: 'paragraph', id, content: [{ type: 'text', text }] })
+    const now = (...content: unknown[]) => ({ openUrl: LEAF_URL, slots: { body: { value: serializeBlockDocument({ type: 'doc', content } as BlockDocument), format: 'blocks' } } })
+    const [concern] = addedSignals({ listed: [listed('s1', MIKY)], signals: [signal('s1', 'concern', 'Export may leak notes')], pages: [page] }, { isPerson })
+    vi.mocked(resolveForeign).mockResolvedValue(now(para('b1', 'we keep notes shared until access lands')) as never)
+    draw(entryOfAdded(concern!, 'proj'))
+    expect(await screen.findByText('Edited since marked.')).toBeTruthy()
+    cleanup()
+    vi.mocked(resolveForeign).mockResolvedValue(now(para('b9', 'we keep notes private until access lands')) as never)
+    draw(entryOfAdded(concern!, 'proj'))
+    expect(await screen.findByText('This passage is no longer on the page.')).toBeTruthy()
+    cleanup()
+    vi.mocked(resolveForeign).mockResolvedValue(now(para('b1', 'So we keep notes private until access lands.')) as never)
+    draw(entryOfAdded(concern!, 'proj'))
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Call about navigation, 3 Dec' })).toBeTruthy())
+    expect(screen.queryByText('Edited since marked.')).toBeNull()
+    expect(screen.queryByText('This passage is no longer on the page.')).toBeNull()
+    vi.mocked(resolveForeign).mockResolvedValue({ openUrl: LEAF_URL } as never)
+  })
+
+  it('names a page the reader cannot read as not available, with no link (HIGH-8)', () => {
+    const [concern] = addedSignals({ listed: [listed('s1', MIKY)], signals: [signal('s1', 'concern', 'Export may leak notes')], pages: [] }, { isPerson })
+    draw(entryOfAdded(concern!, 'proj'))
+    const details = screen.getByRole('region', { name: 'Details' }).textContent ?? ''
+    expect(details).toContain('Leaf · a page not available to you')
+    expect(screen.queryByRole('link')).toBeNull()
   })
 
   it('names whoever added a Decision once, as the one who decided it', () => {

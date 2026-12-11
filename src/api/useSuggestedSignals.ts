@@ -30,6 +30,8 @@ export const TAB_OF: Record<string, SignalTab> = {
 export interface SignalQuote {
   start: string
   end?: string
+  /** The page's blocks the passage was marked on: where its words are looked for now (HIGH-8). */
+  blocks?: readonly string[]
 }
 
 /** The quoted passages of a signal's sources; none when its sources are whole blocks or cannot be read. */
@@ -39,9 +41,12 @@ export function quotesOf(root: SignedEvent): SignalQuote[] {
   try {
     const sources: unknown = JSON.parse(raw)
     if (!Array.isArray(sources)) return []
-    return sources.flatMap((s: { quote?: { start?: unknown; end?: unknown } }) =>
-      typeof s?.quote?.start === 'string' ? [{ start: s.quote.start, ...(typeof s.quote.end === 'string' ? { end: s.quote.end } : {}) }] : [],
-    )
+    // A passage names its blocks as `part` on the wire (`sourcesValue`, §6.1).
+    return sources.flatMap((s: { quote?: { start?: unknown; end?: unknown }; part?: unknown }) => {
+      if (typeof s?.quote?.start !== 'string') return []
+      const blocks = Array.isArray(s.part) && s.part.every((b) => typeof b === 'string') ? (s.part as string[]) : undefined
+      return [{ start: s.quote.start, ...(typeof s.quote.end === 'string' ? { end: s.quote.end } : {}), ...(blocks?.length ? { blocks } : {}) }]
+    })
   } catch {
     return []
   }
@@ -81,6 +86,8 @@ export interface SuggestedSignal {
   why: string
   /** The Leaf page it was marked on, when this reader can open it. */
   page?: { title: string; address: string }
+  /** Marked on a page this reader cannot read (or that is gone): named, never linked (HIGH-8). */
+  pageHidden?: true
   /** Who suggested it (Claude's key), and when, in ms. */
   by: string
   at: number
@@ -207,7 +214,11 @@ export function suggestedSignals(
       markedAt,
       why: suggestion.reason,
       // A Leaf page carries its first title as a plain `title` tag on its record (448 of 448 on 10 Dec).
-      ...(page ? { page: { title: page.fields.title?.value ?? setOnRoot(page.root, 'title') ?? page.root.tags.find((t) => t[0] === 'title')?.[1] ?? '', address: page.address } } : {}),
+      ...(page
+        ? { page: { title: page.fields.title?.value ?? setOnRoot(page.root, 'title') ?? page.root.tags.find((t) => t[0] === 'title')?.[1] ?? '', address: page.address } }
+        : tagOf(root, 'o')
+          ? { pageHidden: true as const }
+          : {}),
       by: event.pubkey,
       at: suggestion.at,
     })

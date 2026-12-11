@@ -1,6 +1,7 @@
 import { IconX } from '@tabler/icons-react'
 import { Button, Card, IconButton, Property, SectionHeader } from '@estiva-app/ui'
 import type { SignalSource } from '@/api/useJournal'
+import { usePassageStates } from '@/api/usePassageStates'
 import { PageLink } from '@/components/PageLink'
 import { ago } from '@/lib/time'
 
@@ -19,13 +20,17 @@ const quoted = (q: { start: string; end?: string }) => `“${q.start}${q.end ? `
  * What a signal from a Leaf page says: the words it quotes, under its byline as the item's content (the approved story
  * WaitingConcernOpen; Katerina, 29 Nov: what an item says comes before facts about it).
  */
-export function SignalQuotes({ source }: { source: SignalSource }) {
+export function SignalQuotes({ source }: { source: Pick<SignalSource, 'quotes' | 'page'> }) {
+  // Where each passage stands on its page now, as Leaf says it (HIGH-8): nothing while it is as marked.
+  const states = usePassageStates(source.page?.address, source.quotes)
   if (!source.quotes.length) return null
   return (
     <Card fill="inset" className="flex flex-col gap-2 p-3" aria-label="Words">
       {source.quotes.map((q, i) => (
-        <span key={i} className="text-body-2 text-text-secondary">
-          {quoted(q)}
+        <span key={i} className="flex flex-col gap-1">
+          <span className="text-body-2 text-text-secondary">{quoted(q)}</span>
+          {states?.[i] === 'reworded' && <span className="text-caption text-text-muted">Edited since marked.</span>}
+          {states?.[i] === 'gone' && <span className="text-caption text-text-muted">This passage is no longer on the page.</span>}
         </span>
       ))}
     </Card>
@@ -53,7 +58,7 @@ export function SignalAnswerButtons({ answer }: { answer: SignalAnswer }) {
  */
 export function SignalSourceDetails({ source, nameOf, decision }: { source: SignalSource; nameOf: (key: string) => string; decision?: boolean }) {
   const added = source.added && !decision ? source.added : undefined
-  if (!added && !source.suggested && !source.page) return null
+  if (!added && !source.suggested && !source.page && !source.pageHidden) return null
   return (
     <section className="flex flex-col gap-2" aria-label="Details">
       <SectionHeader title="Details" hover="none" className="-mx-2" />
@@ -78,8 +83,13 @@ export function SignalSourceDetails({ source, nameOf, decision }: { source: Sign
         <Property label="Marked in" className="items-start">
           <span className="min-w-0 text-caption text-text-secondary">
             {'Leaf · '}
-            <PageLink address={source.page.address} title={source.page.title} />
+            <PageLink address={source.page.address} title={source.page.title} {...(source.signal ? { hash: `#highlight-${source.signal}` } : {})} />
           </span>
+        </Property>
+      )}
+      {!source.page && source.pageHidden && (
+        <Property label="Marked in" className="items-start">
+          <span className="min-w-0 text-caption text-text-secondary">Leaf · a page not available to you</span>
         </Property>
       )}
     </section>

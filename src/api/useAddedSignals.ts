@@ -34,6 +34,8 @@ export interface AddedSignal {
   quotes: SignalQuote[]
   /** The Leaf page it was marked on, when this reader can open it. */
   page?: { title: string; address: string }
+  /** Marked on a page this reader cannot read (or that is gone): named, never linked (HIGH-8). */
+  pageHidden?: true
   team: string
   /** The project's own answer about it, kept beside the add (§6.14 `status:<d>`): a To-do's Later, Not doing or Done. */
   answer?: { status: string; by: string; at: number }
@@ -153,7 +155,11 @@ export function addedSignals(read: AddedRead, { isPerson }: { isPerson: (key: st
       add: entry.id,
       quotes,
       // A Leaf page carries its first title as a plain `title` tag on its record (448 of 448 on 10 Dec).
-      ...(page ? { page: { title: page.fields.title?.value ?? setOnRoot(page.root, 'title') ?? tagOf(page.root, 'title') ?? '', address: page.address } } : {}),
+      ...(page
+        ? { page: { title: page.fields.title?.value ?? setOnRoot(page.root, 'title') ?? tagOf(page.root, 'title') ?? '', address: page.address } }
+        : tagOf(root, 'o')
+          ? { pageHidden: true as const }
+          : {}),
       team: tagOf(root, 'h') ?? '',
       ...answerOf(answers.get(listed.file)),
       usedBy: usedBy.get(listed.file) ?? [],
@@ -184,7 +190,7 @@ export function entryOfAdded(signal: AddedSignal, projectId: string): JournalEnt
     about: projectId,
     why: '',
     createdAt: Math.floor(signal.markedAt / 1000),
-    source: { added: { by: signal.addedBy, at: signal.addedAt }, quotes: signal.quotes, ...(signal.page ? { page: signal.page } : {}) },
+    source: { added: { by: signal.addedBy, at: signal.addedAt }, quotes: signal.quotes, signal: signal.d, ...(signal.page ? { page: signal.page } : {}), ...(signal.pageHidden ? { pageHidden: true } : {}) },
   }
 }
 
@@ -211,7 +217,13 @@ export function entryOfSuggested(signal: SuggestedSignal, projectId: string): Jo
     about: projectId,
     why: '',
     createdAt: Math.floor(signal.markedAt / 1000),
-    source: { suggested: { by: signal.by, at: signal.at, why: signal.why }, quotes: signal.quotes, ...(signal.page ? { page: signal.page } : {}) },
+    source: {
+      suggested: { by: signal.by, at: signal.at, why: signal.why },
+      quotes: signal.quotes,
+      signal: signal.d,
+      ...(signal.page ? { page: signal.page } : {}),
+      ...(signal.pageHidden ? { pageHidden: true } : {}),
+    },
   }
 }
 
