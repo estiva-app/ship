@@ -177,6 +177,13 @@ describe('a To-do the project added, in Scope to decide', () => {
     expect(todo).toMatchObject({ status: 'proposed' })
   })
 
+  it('takes no answer from an agent: alone it leaves the To-do waiting, and a newer one keeps a person’s', () => {
+    const [alone] = addedTodos(addedSignals(read([answer('t1', 'resolved', 1_765_000_300, CLAUDE)]), { isPerson }), [], 'proj')
+    expect(alone).toMatchObject({ status: 'proposed' })
+    const [kept] = addedTodos(addedSignals(read([answer('t1', 'open', 1_765_000_300, MIKY), answer('t1', 'rejected', 1_765_000_400, CLAUDE)]), { isPerson }), [], 'proj')
+    expect(kept).toMatchObject({ status: 'open' })
+  })
+
   it('leaves Scope to decide while an issue lists it, and comes back once that issue is deleted', () => {
     const signals = addedSignals(read([issueEntry('t1', 1_765_000_400)]), { isPerson })
     expect(addedTodos(signals, [{ addr: ISSUE, folder: 'hq' }], 'proj')).toEqual([])

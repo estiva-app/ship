@@ -89,9 +89,10 @@ const wordOf = (file: FileFields): string => (file.fields.word?.value ?? setOnRo
 
 /**
  * The project's newest answer about each signal (§6.14 `status:<d>`): an entry's tags on the project, filed in its
- * team, naming the signal in `o`; one older than the newest add is ignored, so a signal added again comes back undecided.
+ * team, naming the signal in `o`, signed by a person (an agent's or a script's answers nothing, and undoes no person's);
+ * one older than the newest add is ignored, so a signal added again comes back undecided.
  */
-export function answersOf(read: AddedRead, team: string): Map<string, SignedEvent> {
+export function answersOf(read: AddedRead, team: string, isPerson: (key: string) => boolean): Map<string, SignedEvent> {
   const newest = new Map<string, SignedEvent>()
   if (!read.project || !read.uses) return newest
   const project = read.project.split(':')[2]
@@ -100,6 +101,7 @@ export function answersOf(read: AddedRead, team: string): Map<string, SignedEven
     if (!field.startsWith('status:')) continue
     const d = field.slice('status:'.length)
     if (tagOf(e, 'a') !== read.project || tagOf(e, 'O') !== project || tagOf(e, 'h') !== team || !e.tags.some((t) => t[0] === 'o' && t[1] === d)) continue
+    if (!isPerson(e.pubkey)) continue
     const seen = newest.get(d)
     if (!seen || byOrder(seen, e) < 0) newest.set(d, e)
   }
@@ -116,7 +118,7 @@ export function addedSignals(read: AddedRead, { isPerson }: { isPerson: (key: st
   const byD = new Map(read.signals.map((f) => [f.address.split(':')[2]!, f]))
   const pageOf = pagesById(read.pages)
   const team = read.listed[0]?.entry.folder ?? ''
-  const answers = answersOf(read, team)
+  const answers = answersOf(read, team, isPerson)
   // The issues in the project's team whose newest entry lists each To-do, an entry filed in any other team dropped before
   // the newest is chosen (§6.2): one written elsewhere neither hides a To-do nor brings it back. Whether the reader holds
   // each issue, not deleted, in that team, is the caller's.
