@@ -78,7 +78,8 @@ export async function readAddedSignals(project: { address: string }): Promise<Ad
   const todos = signals.filter((f) => wordOf(f) === 'todo').map((f) => f.address.split(':')[2]!)
   const [pages, uses] = await Promise.all([
     pageDs.length ? listFiles(query, { kinds: [DOCUMENT_KIND], '#d': pageDs }) : Promise.resolve([]),
-    todos.length ? (query([{ kinds: [KIND_CHANGE], '#o': todos, limit: MAX_USES }] as never) as Promise<SignedEvent[]>) : Promise.resolve([]),
+    // Only the project's team: its answers are filed there, and so is every issue Make it an issue makes (§6.2).
+    todos.length ? (query([{ kinds: [KIND_CHANGE], '#o': todos, '#h': [listed[0]!.entry.folder], limit: MAX_USES }] as never) as Promise<SignedEvent[]>) : Promise.resolve([]),
   ])
   return { listed, signals, pages, uses: uses.filter((e) => e.kind === KIND_CHANGE), project: project.address }
 }
@@ -114,10 +115,13 @@ export function answersOf(read: AddedRead, team: string): Map<string, SignedEven
 export function addedSignals(read: AddedRead, { isPerson }: { isPerson: (key: string) => boolean }): AddedSignal[] {
   const byD = new Map(read.signals.map((f) => [f.address.split(':')[2]!, f]))
   const pageOf = pagesById(read.pages)
-  const answers = answersOf(read, read.listed[0]?.entry.folder ?? '')
-  // The issues whose newest entry lists each To-do; whether the reader holds each, not deleted, is the caller's.
+  const team = read.listed[0]?.entry.folder ?? ''
+  const answers = answersOf(read, team)
+  // The issues in the project's team whose newest entry lists each To-do, an entry filed in any other team dropped before
+  // the newest is chosen (§6.2): one written elsewhere neither hides a To-do nor brings it back. Whether the reader holds
+  // each issue, not deleted, in that team, is the caller's.
   const usedBy = new Map<string, AddedSignal['usedBy']>()
-  for (const use of listEntries(read.uses ?? [])) {
+  for (const use of listEntries(read.uses ?? [], () => team)) {
     if (!use.listed || !use.list.startsWith('30851:')) continue
     usedBy.set(use.file, [...(usedBy.get(use.file) ?? []), { issue: use.list, team: use.folder }])
   }

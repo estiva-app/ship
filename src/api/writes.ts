@@ -148,7 +148,14 @@ export const addedTodoWrites = {
       const numbering = await withDeleted(visible)
       const key = await keyFor(project, numbering)
       const created = await store.createIssueInOrder({ folder, title: '', description: '', projectAddr: project.addr, ref: nextRef(key, refsOf(numbering)), ...(into ? { milestone: into } : {}) })
-      if (!created.ok) return { ok: false, reason: created.created ? 'The issue was begun but not finished. Try again.' : created.refused }
+      if (!created.ok) {
+        if (!created.created) return { ok: false, reason: created.refused }
+        // Begun but not finished: delete it, so trying again leaves no untitled issue behind.
+        const removed = await store.writeField({ folder, target: created.address, field: 'deleted', value: 'true', note: 'Delete', prev: created.root.id }).catch(() => undefined)
+        return removed?.ok
+          ? { ok: false, reason: 'The issue couldn’t be made just now. Try again.' }
+          : { ok: false, addr: created.address, reason: 'The issue was begun but not finished, and its untitled issue wasn’t deleted. Delete it from its page.' }
+      }
       claimedHere.add(created.address)
       const after = (field: string) => created.heads[field] ?? created.root.id
       const listed = await store.setListedInTopic({ topic: { address: created.address, folder }, file: todo.d, listed: true })

@@ -103,7 +103,7 @@ import { issueAnswerOf, moveOf, ScopeToDecide, todoStanding, type TodoAnswers } 
 import { cannotTakeIn, placeOf as scopePlaceOf, useScope, type ScopeLine } from '@/api/useScope'
 import { makeTodoAnIssue, turnBackIntoTodo } from '@/api/journalWrites'
 import { acceptSuggestions } from '@/api/acceptTodos'
-import { addedTodoWrites, createProject, milestoneWrites } from '@/api/writes'
+import { addedTodoWrites, createProject, deleteIssue, milestoneWrites } from '@/api/writes'
 import { NewProjectDialog } from '@/components/NewProjectDialog'
 import { keyProblem, suggestKey, takenKeys } from '@/nostr/keys'
 import type { Project } from '@/nostr/files'
@@ -885,6 +885,8 @@ export function ProjectPage({
         : await makeTodoAnIssue(line.todo, target, state, issueAnswerOf(line, target, milestone), milestone)
       if (!made.ok) {
         say(made.reason, 'error')
+        // An issue was made but not finished: read it now, so the page shows it and Make it an issue is not offered twice.
+        if (fromPage && 'addr' in made && made.addr) await Promise.all([refresh([target.contentFolder]), added.reread()])
         return false
       }
       if (fromPage) {
@@ -1012,6 +1014,36 @@ export function ProjectPage({
           }
         }
       : undefined
+  // An added To-do made an issue (HIGH-7): where it went, as for Ship's own (story 7). Undo deletes the issue that lists
+  // it, which brings the To-do back to Scope to decide; the To-do itself was never changed.
+  const madeFromPage = (() => {
+    if (tab !== 'issues' || !entryId || todo) return undefined
+    const signal = addedSignalsHere.find((s) => s.d === entryId && s.tab === 'issues')
+    const issue = signal && state.issues.find((i) => !i.deleted && signal.usedBy.some((use) => use.issue === i.addr && use.team === i.folder))
+    if (!signal || !issue) return undefined
+    const into = state.projects.find((p) => p.addr === issue.projectAddr)
+    return {
+      issue,
+      made: {
+        title: signal.title,
+        ...(issue.ref ? { ref: issue.ref } : {}),
+        ...(into ? { project: into.title } : {}),
+        issueHref: href({ name: 'issue', d: issue.id, slug: issue.title }),
+      },
+    }
+  })()
+  const undoMadeFromPage = madeFromPage
+    ? async () => {
+        holdConvert(madeFromPage.issue.addr, true)
+        try {
+          const gone = await deleteIssue(madeFromPage.issue)
+          if (!gone.ok) return say(gone.reason, 'error')
+          await Promise.all([refresh([madeFromPage.issue.folder]), added.reread()])
+        } finally {
+          holdConvert(madeFromPage.issue.addr, false)
+        }
+      }
+    : undefined
   // Where the opened To-do stands, with its answers: a person's Done reads Done, with Undo (story 5).
   const todoShown =
     todo && todoPlace
@@ -1357,6 +1389,13 @@ export function ProjectPage({
                 refresh={refresh}
                 onClose={() => go({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues' })}
                 {...(todoShown ? { todo: todoShown } : {})}
+              />
+            ) : madeFromPage ? (
+              <TodoMadeAnIssue
+                made={madeFromPage.made}
+                busy={converting.has(madeFromPage.issue.addr)}
+                onClose={() => go({ name: 'project', d: project.id, slug: project.title, view, tab: 'issues' })}
+                {...(undoMadeFromPage && !(deleted || archive) ? { onUndo: () => void undoMadeFromPage() } : {})}
               />
             ) : madeAnIssue && lookup?.state === 'converted' ? (
               <TodoMadeAnIssue

@@ -154,8 +154,8 @@ describe('a signal opened beside its tab', () => {
 
 describe('a To-do the project added, in Scope to decide', () => {
   /** A change naming the To-do: the project's answer, or an issue's entry listing it. */
-  const answer = (d: string, status: string, at: number, by = MIKY) =>
-    ev({ pubkey: by, created_at: at, tags: [['a', PROJECT], ['O', 'proj'], ['field', `status:${d}`], ['value', status], ['h', 'hq'], ['ts', String(at * 1000)], ['o', d], ['stage', `status:${d}`, 'accepted']] })
+  const answer = (d: string, status: string, at: number, by = MIKY, team = 'hq') =>
+    ev({ pubkey: by, created_at: at, tags: [['a', PROJECT], ['O', 'proj'], ['field', `status:${d}`], ['value', status], ['h', team], ['ts', String(at * 1000)], ['o', d], ['stage', `status:${d}`, 'accepted']] })
   const ISSUE = `30851:${MIKY}:iss1`
   const issueEntry = (d: string, at: number, team = 'hq') =>
     ev({ created_at: at, tags: [['a', ISSUE], ['O', 'iss1'], ['field', `lists:${d}`], ['value', 'true'], ['h', team], ['ts', String(at * 1000)], ['o', d]] })
@@ -172,6 +172,11 @@ describe('a To-do the project added, in Scope to decide', () => {
     expect(todo).toMatchObject({ status: 'proposed' })
   })
 
+  it('waits unanswered when the only answer is filed in another team than the project’s', () => {
+    const [todo] = addedTodos(addedSignals(read([answer('t1', 'resolved', 1_765_000_300, MIKY, 'elsewhere')]), { isPerson }), [], 'proj')
+    expect(todo).toMatchObject({ status: 'proposed' })
+  })
+
   it('leaves Scope to decide while an issue lists it, and comes back once that issue is deleted', () => {
     const signals = addedSignals(read([issueEntry('t1', 1_765_000_400)]), { isPerson })
     expect(addedTodos(signals, [{ addr: ISSUE, folder: 'hq' }], 'proj')).toEqual([])
@@ -179,5 +184,12 @@ describe('a To-do the project added, in Scope to decide', () => {
     // An issue this reader does not hold, or an entry filed outside the issue's team, takes nothing away.
     expect(addedTodos(signals, [], 'proj')).toHaveLength(1)
     expect(addedTodos(addedSignals(read([issueEntry('t1', 1_765_000_400, 'elsewhere')]), { isPerson }), [{ addr: ISSUE, folder: 'hq' }], 'proj')).toHaveLength(1)
+  })
+
+  it('stays when an issue in another team lists it, and a newer entry filed elsewhere does not bring it back', () => {
+    // Someone in another team lists the To-do on an issue of theirs: the project's Scope to decide is not theirs to empty.
+    expect(addedTodos(addedSignals(read([issueEntry('t1', 1_765_000_400, 'elsewhere')]), { isPerson }), [{ addr: ISSUE, folder: 'elsewhere' }], 'proj')).toHaveLength(1)
+    const offElsewhere = ev({ created_at: 1_765_000_500, tags: [['a', ISSUE], ['O', 'iss1'], ['field', 'lists:t1'], ['value', 'false'], ['h', 'elsewhere'], ['ts', '1765000500000'], ['o', 't1']] })
+    expect(addedTodos(addedSignals(read([issueEntry('t1', 1_765_000_400), offElsewhere]), { isPerson }), [{ addr: ISSUE, folder: 'hq' }], 'proj')).toEqual([])
   })
 })

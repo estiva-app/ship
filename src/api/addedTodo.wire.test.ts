@@ -20,6 +20,8 @@ let count = 0
 let refuseEntry: string | undefined
 /** Set, the relay also refuses the delete of the issue begun. */
 let refuseDelete = false
+/** Set, the relay refuses the new issue's first values after its first record: it is begun, not finished. */
+let refuseFinish = false
 
 const tagOf = (event: SignedEvent, name: string) => event.tags.find((t) => t[0] === name)?.[1]
 const has = (event: SignedEvent, name: string, values: unknown) => (values as string[]).some((v) => event.tags.some((t) => t[0] === name && t[1] === v))
@@ -45,6 +47,8 @@ vi.mock('./store', async () => {
     publish: async (event: SignedEvent) => {
       if (refuseEntry && event.kind === 1851 && tagOf(event, 'field')?.startsWith('lists:') && tagOf(event, 'value') === 'true') return { ok: false, reason: refuseEntry }
       if (refuseDelete && tagOf(event, 'field') === 'deleted') return { ok: false, reason: 'blocked: rate limited' }
+      const finishing = event.kind === 1851 && tagOf(event, 'a')?.startsWith('30851:') && !['deleted', 'title'].includes(tagOf(event, 'field') ?? '') && !tagOf(event, 'field')?.startsWith('lists:')
+      if (refuseFinish && finishing) return { ok: false, reason: 'blocked: rate limited' }
       sent.push(event)
       held.push(event)
       return { ok: true }
@@ -66,6 +70,7 @@ beforeEach(() => {
   sent.length = 0
   refuseEntry = undefined
   refuseDelete = false
+  refuseFinish = false
 })
 
 describe('a To-do the project added, answered in Scope to decide', () => {
@@ -118,6 +123,17 @@ describe('a To-do the project added, made an issue', () => {
     expect(sent.some((e) => e.tags.some((t) => t.includes('Hire a designer for Explore')))).toBe(false)
     const root = sent.find((e) => e.kind === 30851)!
     expect(sent.some((e) => e.kind === 1851 && tagOf(e, 'a') === addressOf(root) && tagOf(e, 'field') === 'deleted' && tagOf(e, 'value') === 'true')).toBe(true)
+  })
+
+  it('begun but not finished, deletes the untitled issue so trying again makes only one', async () => {
+    refuseFinish = true
+    // Made into a milestone: the issue's first values follow its first record, and those are refused.
+    const planned = { ...project, milestones: [{ id: 'm1', name: 'Prototype' }] } as unknown as Project
+    const made = await addedTodoWrites.makeIssue(planned, { projects: [planned], issues: [] }, { d: TODO, title: 'Hire a designer for Explore' }, 'm1')
+    expect(made).toEqual({ ok: false, reason: 'The issue couldn’t be made just now. Try again.' })
+    const root = sent.find((e) => e.kind === 30851)!
+    expect(sent.some((e) => tagOf(e, 'a') === addressOf(root) && tagOf(e, 'field') === 'deleted' && tagOf(e, 'value') === 'true')).toBe(true)
+    expect(sent.some((e) => tagOf(e, 'field')?.startsWith('lists:') || e.tags.some((t) => t.includes('Hire a designer for Explore')))).toBe(false)
   })
 
   it('refused the entry and then the delete, says an untitled issue was left, and names it', async () => {
