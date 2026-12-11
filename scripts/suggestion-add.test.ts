@@ -118,6 +118,15 @@ check('Add of a signal an agent nobody owns marked tells nobody', told.ok && tol
 const asAgent = new Store(relay, { pubkey: AGENT, sign: signer.sign } as unknown as Signer)
 told = await addFor(asAgent, 's6', MARKER)
 check('Add by the marker’s own agent tells nobody', told.ok && told.entry.pubkey === AGENT && toldOf(told.entry) === '[]', toldOf(told.entry))
+// Undo of a told add takes it off naming nobody (§6.14: a `false` entry names nobody).
+told = await addFor(store, 's8', MARKER)
+sent = []
+await store.undoAdd(told.entry)
+check('Undo of a told add names nobody', tag(sent.at(-1)!, 'value')?.[1] === 'false' && toldOf(sent.at(-1)!) === '[]', toldOf(sent.at(-1)!))
+// A profiles read that fails still adds, telling nobody.
+const failing = new Store({ ...relay, query: async (filters: Filter[]) => (filters.some((f) => (f.kinds as number[] | undefined)?.includes(0)) ? Promise.reject(new Error('busy')) : answer(filters)) } as unknown as Relay, signer)
+told = await addFor(failing, 's9', MARKER)
+check('Add lands telling nobody when the profiles cannot be read', told.ok && tag(told.entry, 'value')?.[1] === 'true' && toldOf(told.entry) === '[]', toldOf(told.entry))
 
 // 4. An issue made from a To-do lists it, telling its marker; taking it off names nobody.
 const ISSUE = `30851:${OWNER}:${'9'.repeat(8)}-0000-4000-8000-000000000000`
