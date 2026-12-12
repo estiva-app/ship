@@ -471,6 +471,15 @@ describe('createFolder and renameFolder say what the relay did (FOL-8)', () => {
     s.renameFolder.mockResolvedValue({ ok: false, reason: 'restricted' })
     expect(await renameFolder(FOLDER, 'Renamed')).toEqual({ ok: false, reason: 'restricted' })
   })
+
+  it('a create or rename onto a taken team name says so in plain words (BUZ-3)', async () => {
+    const reason = 'invalid: an open channel named "Design" already exists'
+    const said = 'Another team is called Design. Try another name.'
+    s.createFolder.mockResolvedValue({ id: FOLDER.id, refusedAt: 0, result: { ok: false, reason } })
+    expect(await createFolder('Design', 'private')).toEqual({ ok: false, reason: said })
+    s.renameFolder.mockResolvedValue({ ok: false, reason })
+    expect(await renameFolder(FOLDER, 'Design')).toEqual({ ok: false, reason: said })
+  })
 })
 
 describe('Add to topic and Remove go on the wire as an entry on the topic (TOP-5)', () => {
