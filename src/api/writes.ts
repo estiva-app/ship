@@ -71,6 +71,17 @@ export type CreateResult = { ok: true; addr: string } | { ok: false; reason: str
 
 const refused = (reason?: string): WriteResult => ({ ok: false, reason: reason ?? 'no reason given' })
 
+/**
+ * A team's name is unique among teams, private ones included (BUZ-3); the
+ * relay refuses a taken one with `invalid: an open channel named "X" already
+ * exists`. Say that in the words a person sees; any other reason stays as sent.
+ * Peek says the same (`teamNameRefusal` in its `nostr/foreign.ts`).
+ */
+export function teamNameRefusal(reason: string | undefined): string | undefined {
+  const taken = reason?.match(/named "(.+)" already exists/)
+  return taken ? `Another team is called ${taken[1]}. Try another name.` : reason
+}
+
 /** One publish, with the clock checked first and `accepted` read. */
 async function publish(action: () => Promise<PublishResult>): Promise<WriteResult> {
   const clock = await clockProblem()
@@ -589,7 +600,7 @@ export async function createFolder(name: string, visibility?: 'open' | 'private'
   try {
     const { id, refusedAt, result } = await store.createFolder(name, visibility)
     if (refusedAt === undefined) return { ok: true, id }
-    if (refusedAt === 0) return { ok: false, reason: result.reason ?? 'no reason given' }
+    if (refusedAt === 0) return { ok: false, reason: teamNameRefusal(result.reason) ?? 'no reason given' }
     return { ok: true, id, unlisted: result.reason ?? 'no reason given' }
   } catch (error) {
     return { ok: false, reason: failureReason(error) }
@@ -605,7 +616,7 @@ export async function renameFolder(folder: { id: string }, name: string): Promis
   if (clock) return refused(clock)
   try {
     const result = await store.renameFolder({ folder: folder.id, name })
-    return result.ok ? { ok: true } : refused(result.reason)
+    return result.ok ? { ok: true } : refused(teamNameRefusal(result.reason))
   } catch (error) {
     return refused(failureReason(error))
   }
