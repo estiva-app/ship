@@ -1,25 +1,30 @@
 /**
- * NIP-44 self-encryption through Estiva ID (CRO-8).
+ * NIP-44 self-encryption with the person's own key (CRO-8; on the device since PEEKS-7).
  *
- * Ship holds no key, so encryption is a round trip exactly as signing is. The
- * endpoints are scoped to **self-encryption only** (CRO-1): they refuse a peer
- * pubkey with a `400` rather than ignoring one, which is deliberate — ignoring
- * it would hand back a self-encrypted blob to code that believed it was
- * encrypting to somebody else, and the mistake would surface days later as an
- * undecryptable message.
+ * Ship holds no key. It asks the signer on the person's device, and Estiva ID's
+ * `/nip44/*` only where the device cannot answer (`auth/deviceKeys.ts`). Both
+ * are scoped to **self-encryption only** (CRO-1): a peer pubkey is refused
+ * rather than ignored, which is deliberate — ignoring it would hand back a
+ * self-encrypted blob to code that believed it was encrypting to somebody
+ * else, and the mistake would surface days later as an undecryptable message.
  *
- * Read state is the only caller today. It is a general capability, so it lives
- * on its own rather than inside `readStateSync.ts`.
+ * Read state and the sidebar's Topics are the callers. It is a general
+ * capability, so it lives on its own rather than inside `readStateSync.ts`.
  */
+import { Nip44Refused } from '@estiva-app/identity'
 import { ID_CONFIG } from '../config'
 import { currentToken } from '../auth/estivaId'
+import { decryptOnDevice, encryptOnDevice } from '../auth/deviceKeys'
 import type { Nip44 } from '@estiva-app/conversation'
 import { heardFromId } from '../lib/heardFailures'
-import { waitingOn } from '@estiva-app/platform'
 
-async function call(op: 'encrypt' | 'decrypt', body: object): Promise<unknown> {
+async function call<T>(op: 'encrypt' | 'decrypt', run: (token: string) => Promise<T>): Promise<T> {
   try {
-    return await ask(op, body)
+    const token = currentToken()
+    // Refused for now, like an expired sign-in: the session may come back.
+    if (!ID_CONFIG || !token) throw new Nip44Refused(401, `${op}: no Estiva ID session`)
+    // A wait on Estiva ID is counted in the page-open timing by `deviceKeys`, only when the request goes there.
+    return await run(token.accessToken)
   } catch (error) {
     // Why, for the report of the failure a screen draws next (34396209): Estiva ID's own limit above all, which a
     // page of read state reaches before the relay's. A blob that will never decrypt is no failure, and is not said.
@@ -29,51 +34,13 @@ async function call(op: 'encrypt' | 'decrypt', body: object): Promise<unknown> {
 }
 
 /**
- * One request to Estiva ID, its time counted as waiting for Estiva ID in the page-open timing.
- * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-page-open-timing-also-carries-where-its-wait-went-and-a-move-inside-the-app-sends-it-too.md
- */
-async function ask(op: 'encrypt' | 'decrypt', body: object): Promise<unknown> {
-  const waited = waitingOn('id')
-  try {
-    return await askOnce(op, body)
-  } finally {
-    waited()
-  }
-}
-
-async function askOnce(op: 'encrypt' | 'decrypt', body: object): Promise<unknown> {
-  const token = currentToken()
-  if (!ID_CONFIG || !token) throw new Error(`/nip44/${op}: no Estiva ID session`)
-  const response = await fetch(`${ID_CONFIG.base.replace(/\/+$/, '')}/nip44/${op}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${token.accessToken}` },
-    body: JSON.stringify(body),
-  })
-  if (!response.ok) {
-    // 429 is real: the endpoint allows 120 operations per minute per app per
-    // person, shared between encrypt and decrypt. Read-state writes are
-    // debounced, so single digits per minute is the expected shape.
-    throw new Nip44Error(`POST /nip44/${op} failed: ${response.status} ${await response.text()}`, response.status)
-  }
-  return response.json()
-}
-
-/** `/nip44/*` answered, and not with 200. */
-class Nip44Error extends Error {
-  readonly status: number
-  constructor(message: string, status: number) {
-    super(message)
-    this.status = status
-  }
-}
-
-/**
  * Whether a failed call may succeed if asked again: a 429, an expired or
- * renewing token, the service down, no session, or no answer at all. Anything
- * else is a ciphertext that will never decrypt — a rotated key.
+ * renewing token, the service down, no session, a signer that stopped
+ * answering, or no answer at all. Anything else is a ciphertext that will never
+ * decrypt — a rotated key.
  */
 function refusedForNow(error: unknown): boolean {
-  if (!(error instanceof Nip44Error)) return true
+  if (!(error instanceof Nip44Refused)) return true
   // 422 is a policy refusal for the whole app, not for this ciphertext.
   return [401, 403, 408, 422, 429].includes(error.status) || error.status >= 500
 }
@@ -87,8 +54,7 @@ function refusedForNow(error: unknown): boolean {
 export const nip44UnlessRefused: Pick<Nip44, 'decrypt'> = {
   async decrypt(ciphertext) {
     try {
-      const { plaintext } = (await call('decrypt', { ciphertext })) as { plaintext: string }
-      return plaintext
+      return await call('decrypt', (token) => decryptOnDevice(ciphertext, token))
     } catch (error) {
       if (refusedForNow(error)) throw error
       return undefined
@@ -105,13 +71,11 @@ export const nip44UnlessRefused: Pick<Nip44, 'decrypt'> = {
  */
 export const nip44: Nip44 = {
   async encrypt(plaintext) {
-    const { ciphertext } = (await call('encrypt', { plaintext })) as { ciphertext: string }
-    return ciphertext
+    return call('encrypt', (token) => encryptOnDevice(plaintext, token))
   },
   async decrypt(ciphertext) {
     try {
-      const { plaintext } = (await call('decrypt', { ciphertext })) as { plaintext: string }
-      return plaintext
+      return await call('decrypt', (token) => decryptOnDevice(ciphertext, token))
     } catch {
       return undefined
     }

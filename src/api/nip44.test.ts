@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../config', () => ({ ID_CONFIG: { base: 'https://id.test/' } }))
-vi.mock('../auth/estivaId', () => ({ currentToken: () => ({ accessToken: 't' }) }))
+vi.mock('../auth/estivaId', () => ({ currentToken: () => ({ accessToken: 't' }), heldToken: () => undefined }))
 
 import { nip44UnlessRefused } from './nip44'
 
