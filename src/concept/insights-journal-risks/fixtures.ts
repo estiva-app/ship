@@ -131,6 +131,8 @@ export interface Item {
     /** Ship's own properties on its uses. */
     severity?: Severity
     later?: boolean
+    /** The signal's own conversation, as one line here (estiva-docs#619). */
+    signalTalk?: { count: number; newest: string }
   }
   /** The entry that replaced this one, and the one this replaced: linked both ways (27 Nov brainstorm). */
   supersededBy?: string
@@ -236,7 +238,7 @@ export const LIFE: Item[] = [
 /** 14 Dec: the Decision of LIFE[1] (Katerina said the claim is wrong), seen as this project's use of it. */
 export const USED: Item = {
   ...LIFE[1],
-  use: { addedBy: MIKY, added: '2 Oct', severity: 'High' },
+  use: { addedBy: MIKY, added: '2 Oct', severity: 'High', signalTalk: { count: 2, newest: '2 days ago' } },
 }
 
 export const ITEMS: Item[] = [

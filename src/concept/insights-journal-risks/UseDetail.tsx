@@ -24,8 +24,9 @@ export function UseDetail({ item }: { item: Item }) {
         {item.summary && <span className="line-clamp-3 text-body-2 text-text-secondary">{item.summary}</span>}
         <Quiet>{`From ${src ? `${src.place} in ${src.app}` : item.team} · marked by ${item.markedBy.name}, ${item.at}`}</Quiet>
         {wrong && <Quiet>{`${wrong.by.name} says it is wrong`}</Quiet>}
+        {/* The signal's own conversation stays there; here, one line that opens it (estiva-docs#619). */}
         <Link href="#" variant="quiet">
-          Open signal
+          {use.signalTalk ? `Discussed on the signal · ${use.signalTalk.count}, newest ${use.signalTalk.newest}` : 'Open signal'}
         </Link>
       </div>
       {/* The use: its core in one line, then Ship's own properties. */}
