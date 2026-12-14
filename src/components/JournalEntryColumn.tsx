@@ -657,7 +657,7 @@ export function JournalEntryColumn({
       {...(hrefOf ? { hrefOf } : {})}
       {...(actions ? { actions } : {})}
       // Who may be named its decider: people only, never an agent (NOA-6); the entry's current decider stays drawn.
-      {...(people ? { people: peopleOnly(people, directory.standing) } : {})}
+      {...(people ? { people: peopleOnly(people, directory.standing, entry.word === 'decision' ? entry.decider : undefined) } : {})}
       {...(journalOf ? { journalOf } : {})}
       {...(todo ? { todo } : {})}
       {...(signalAnswer ? { signalAnswer } : {})}
