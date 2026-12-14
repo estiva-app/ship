@@ -244,7 +244,7 @@ function besideItem(side: ReturnType<typeof useSideColumn>, itemOpen: boolean, c
 }
 
 /** The project page: today's header and tab row, three more tabs; an item opens beside its list, on top of the comments. */
-export function ProjectPage({ start = 'overview', listState = 'ready', me = 'miky', open: open0, side: side0 = 'none', decided, deciding }: { start?: ConceptTab; listState?: ListState; me?: string; open?: string; side?: 'comments' | 'overview' | 'none'; decided?: string; deciding?: string }) {
+export function ProjectPage({ start = 'overview', listState = 'ready', me = 'miky', open: open0, side: side0 = 'none', decided, deciding, swap }: { start?: ConceptTab; listState?: ListState; me?: string; open?: string; side?: 'comments' | 'overview' | 'none'; decided?: string; deciding?: string; swap?: Item }) {
   const [tab, setTab] = useState<ConceptTab>(start)
   // A tab's dot says it holds something new for you until you open it (third look, 16): never on the tab you are on or
   // have opened, so an empty or failed tab never wears one.
@@ -271,7 +271,9 @@ export function ProjectPage({ start = 'overview', listState = 'ready', me = 'mik
     })
   }
   // Decide changes the lists in place: the question resolves, its Decision joins the Journal (Miky, 16 Nov).
-  const [all, setAll] = useState<Item[]>(() => (decided ? decide(ITEMS, decided, Math.max(0, ITEMS.find((i) => i.id === decided)?.options?.findIndex((o) => o.lean) ?? 0)) : ITEMS))
+  // `swap`: one item at a later stage of its life, in place of the one with its id (14 Dec, How it held up).
+  const base = swap ? ITEMS.map((i) => (i.id === swap.id ? swap : i)) : ITEMS
+  const [all, setAll] = useState<Item[]>(() => (decided ? decide(base, decided, Math.max(0, base.find((i) => i.id === decided)?.options?.findIndex((o) => o.lean) ?? 0)) : base))
   const [open, setOpen] = useState<Item | undefined>(all.find((i) => i.id === open0))
   const [decidingId, setDecidingId] = useState(deciding)
   // A question whose Decide was pressed in Needs you: the dialog on its own over the Overview (the redesign).

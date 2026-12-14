@@ -109,6 +109,17 @@ export interface Item {
   mattersWhen?: string
   /** What happened to it after it was added, newest first: who, at what trust, what and why; `undo` while it can be taken back. */
   history?: { by: string; trust?: 'Proposes' | 'Acts, with Undo'; what: string; why?: string; ago: string; undo?: boolean }[]
+  /** Who wrote its note (Miky, 14 Dec, A+C): a bot drafted it when it marked the signal; a person's edit makes it theirs. */
+  noteBy?: Person
+  /**
+   * CONCEPT, 14 Dec — how it held up, besides thumbs and use. `replaced`: whoever replaced it says why, the facts changed
+   * or it was wrong, so a call that met new facts is not counted as a bad call. `outcome`: when its project closed, the
+   * dreaming loop read how it turned out, judged on what was known when it was made; its decider sees it first.
+   */
+  heldUp?: {
+    replaced?: { by: string; reason: 'facts' | 'wrong'; chosenBy: Person; why: string; ago: string; after: string }
+    outcome?: { when: string; result: string; source: string; verdict: 'held' | 'part' | 'wrong'; reading: string; learns: string; shared?: boolean }
+  }
   /** The entry that replaced this one, and the one this replaced: linked both ways (27 Nov brainstorm). */
   supersededBy?: string
   replaces?: string
@@ -166,6 +177,49 @@ export const PROJECT = 'Teams and Topics navigation'
 export const TEAM = 'Estiva HQ'
 const onProject = { kind: 'project' as const, title: PROJECT }
 const onIssue = (title: string) => ({ kind: 'issue' as const, title })
+
+/**
+ * CONCEPT, 14 Dec — one Decision through its life (made up, for the story): Claude marked it in a conversation and drafted
+ * its note, Miky decided it. 0 fresh; 1 questioned (Katerina's thumbs down); 2 replaced because the facts changed; 3 its
+ * project done, read by the dreaming loop. The Journal lists stage 0; each story swaps in its stage.
+ */
+const lifeBase: Item = {
+  id: 'j7', type: 'journal', word: 'Decision', status: 'accepted', at: '2 Oct', day: '2026-10-02', team: TEAM, about: onProject, acceptedBy: MIKY,
+  title: 'Weekly digest first, live alerts later',
+  summary: 'Customers get one weekly digest of what changed in their projects. Live alerts wait until we know which changes people want at once. Chosen because the first pilots muted alerts within days.',
+  noteBy: CLAUDE,
+  markedBy: CLAUDE, decidedBy: MIKY,
+  source: { app: 'Peek', what: 'message', place: 'Customer pilots', author: MIKY, quote: 'Let’s do the digest first, alerts can wait.', when: '2 Oct' },
+  why: 'Miky settled what goes to customers first, and the pilots’ thread will lean on it.',
+}
+export const LIFE: Item[] = [
+  { ...lifeBase, helps: { helped: 2, wrong: 0 } },
+  {
+    ...lifeBase, helps: { helped: 6, wrong: 1 },
+    thumbs: { up: [PETRA], down: [{ by: KATERINA, what: 'A Blocker can’t wait a week for the digest', ago: '3 days' }] },
+  },
+  {
+    ...lifeBase, status: 'superseded', helps: { helped: 7, wrong: 1 },
+    thumbs: { up: [PETRA], down: [{ by: KATERINA, what: 'A Blocker can’t wait a week for the digest', ago: '4 weeks' }] },
+    supersededBy: 'A Blocker sends a live alert; everything else waits for the digest',
+    heldUp: { replaced: { by: 'A Blocker sends a live alert; everything else waits for the digest', reason: 'facts', chosenBy: MIKY, why: 'Teams started marking Blockers in Ship after we decided. A week is too long for those.', ago: '20 Nov', after: '7 weeks' } },
+  },
+  {
+    ...lifeBase, status: 'superseded', helps: { helped: 7, wrong: 1 },
+    thumbs: { up: [PETRA], down: [{ by: KATERINA, what: 'A Blocker can’t wait a week for the digest', ago: '6 weeks' }] },
+    supersededBy: 'A Blocker sends a live alert; everything else waits for the digest',
+    heldUp: {
+      replaced: { by: 'A Blocker sends a live alert; everything else waits for the digest', reason: 'facts', chosenBy: MIKY, why: 'Teams started marking Blockers in Ship after we decided. A week is too long for those.', ago: '20 Nov', after: '7 weeks' },
+      outcome: {
+        when: '12 Dec', source: 'PostHog and Ship',
+        result: 'Teams opened the digest in 64% of weeks, and nobody muted it. After live alerts, 9 of 10 Blockers were answered within a day.',
+        verdict: 'part',
+        reading: 'Sound on what was known on 2 Oct: nobody marked Blockers in Ship yet. It held for everything but Blockers, and was replaced 7 weeks in, two weeks after Katerina flagged it.',
+        learns: 'When it proposes batching updates, it asks first which kinds can’t wait.',
+      },
+    },
+  },
+]
 
 export const ITEMS: Item[] = [
   // Highlights not sorted yet (trial, Miky 19 Nov): marked now, given a word later. Miky's own words of 19 Nov.
@@ -365,6 +419,7 @@ export const ITEMS: Item[] = [
     supersededBy: 'Topics: Main and All shipped in Peek',
     history: [{ by: 'Miky', what: 'marked it Superseded', why: 'Main and All replaced the switch', ago: '10 Nov', undo: true }],
   },
+  LIFE[0],
   // Risks
   {
     id: 'r1', type: 'risk', word: 'Question', severity: 'Medium', status: 'proposed', at: '13 Nov', day: '2026-11-13', team: TEAM, about: onProject, isNew: true,

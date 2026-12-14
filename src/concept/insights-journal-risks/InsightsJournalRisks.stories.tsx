@@ -10,7 +10,7 @@ import { InitiativePage, IssuePage, ItemPage, ProjectPage, TeamPage } from './Pa
 import { INITIATIVES } from './lens'
 import { DecisionFollowUps, LoopPage } from './Agents'
 import { DeskPage } from './Desk'
-import { HAND_TYPED, ITEMS, PERSONAL } from './fixtures'
+import { HAND_TYPED, ITEMS, LIFE, PERSONAL } from './fixtures'
 import { PICTURES, TEAMS, TEAM_ID, YOURS } from './ShipParts'
 
 /**
@@ -78,6 +78,16 @@ export const ProjectToolInsightOpen: Story = { render: () => <Shell><ProjectPage
 export const ProjectInsightFoundWrong: Story = { render: () => <Shell><ProjectPage start="insights" open="i8" /></Shell> }
 /** 8 Dec: Petra added it and left the team, so it fell to Miky, whose AI session used it last. Kept by, in Details. */
 export const ProjectInsightKeeperLeft: Story = { render: () => <Shell><ProjectPage start="insights" open="i12" /></Shell> }
+/** 14 Dec, one Decision's life (1 of 4): fresh. Claude drafted its note when it marked it; "Too early to tell". */
+export const SignalLife1Fresh: Story = { render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[0]} /></Shell> }
+/** 2 of 4: Katerina says it's wrong. Miky, who keeps it, sees her words; "Questioned". */
+export const SignalLife2Questioned: Story = { render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[1]} /></Shell> }
+/** 3 of 4: replaced after 7 weeks. Miky says why: the facts changed, or it was wrong (pick the other to see the verdict follow). */
+export const SignalLife3Replaced: Story = { render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[2]} /></Shell> }
+/** 4 of 4: the project is done. The dreaming loop's reading and what Claude learns, seen by Miky first; Share with the team. */
+export const SignalLife4ProjectDone: Story = { render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[3]} /></Shell> }
+/** 4 of 4, as Katerina: the outcome waits for Miky to share it. */
+export const SignalLife4AsKaterina: Story = { render: () => <Shell me="Katerina"><ProjectPage start="journal" open="j7" me="katerina" swap={LIFE[3]} /></Shell> }
 export const ProjectJournalUpdateOpen: Story = { render: () => <Shell><ProjectPage start="journal" open="j0" /></Shell> }
 export const ProjectQuestionOpen: Story = { render: () => <Shell><ProjectPage start="risks" open="r3" /></Shell> }
 export const ProjectBlockerOpen: Story = { render: () => <Shell><ProjectPage start="risks" open="r6" /></Shell> }

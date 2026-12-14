@@ -120,7 +120,8 @@ export function FoundWrong({ item, me = 'miky' }: { item: Item; me?: string }) {
   const [answer, setAnswer] = useState<'outdated' | 'right'>()
   const down = item.thumbs?.down?.[0]
   const keeper = keeperOf(item)
-  if (!down || !keeper) return null
+  // Once replaced, its thumbs are history: How it held up says them.
+  if (!down || !keeper || item.status === 'superseded') return null
   if (keeper.key !== me) return <Quiet>{`${down.by.name} said it’s wrong · ${keeper.name} keeps it`}</Quiet>
   if (answer)
     return (

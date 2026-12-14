@@ -19,7 +19,8 @@ import { AcceptReject, JournalExtras, acceptedStatus } from './ItemParts'
 import { Brief, DecideDialog, InsightVisual, QuestionOptions, needs, waited } from './ItemKinds'
 import { Disagrees, FADE_DAYS, History, NeedsYou, Readers, Replaced, Uses, bylineOf, comesUp, fadesIn, settledHistory, type Settled } from './Memory'
 import { HighlightNotice, PanelSection, Quiet } from './PanelParts'
-import { FoundWrong, ForAgents, KeptBy, Thumbs } from './Feedback'
+import { FoundWrong, KeptBy, Thumbs } from './Feedback'
+import { HeldUp, Note } from './Evaluation'
 import { CATEGORIES, SEVERITIES, PEOPLE, type Item } from './fixtures'
 
 /** An Insight sent by another tool on the protocol: its chart or quote is the source, live. */
@@ -30,7 +31,8 @@ export function ItemWords({ item }: { item: Item }) {
   const quote = item.visual?.kind === 'quote'
   return (
     <>
-      {item.summary && !quote && !(item.word === 'Update' && item.details) && <span className="text-body-2 text-text-secondary">{item.summary}</span>}
+      {/* 14 Dec, A+C: the note under the one-line title, editable, drafted by the AI when it marked it. */}
+      {!quote && !(item.word === 'Update' && item.details) && <Note key={item.id} item={item} />}
       {item.details && <span className="whitespace-pre-line text-body-2 text-text-secondary">{item.details}</span>}
     </>
   )
@@ -137,13 +139,12 @@ function Details({ item }: { item: Item }) {
             <Readers item={item} />
           </Property>
           <KeptBy item={item} />
-          <ForAgents item={item} />
           {when && (
             <Property label="Comes up" className="items-start">
               <span className="min-w-0 text-caption text-text-primary">{when}</span>
             </Property>
           )}
-          {(item.supersededBy || item.replaces) && (
+          {((item.supersededBy && !item.heldUp?.replaced) || item.replaces) && (
             <Property label={item.supersededBy ? 'Replaced' : 'Replaces'} className="items-start">
               <Replaced item={item} />
             </Property>
@@ -268,6 +269,8 @@ export function ItemContent({ item, me = 'miky', words = true, onDecide, decidin
           </span>
         </Quiet>
       )}
+      {/* 14 Dec: thumbs, use, why it was replaced and its project's outcome, after what it says. */}
+      <HeldUp item={item} me={me} />
       <Details item={item} />
       <Uses item={item} here={here} />
       <History item={item} extra={settledHistory(settled)} />
