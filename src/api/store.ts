@@ -9,6 +9,7 @@ import { readFileReads } from './fileReads'
 import { ID_CONFIG, RELAY_URL } from '../config'
 import { relayClockSkew } from './clock'
 import { heldBearer, heldToken, renew, sessionEnded, subscribeSessionEnded } from '../auth/estivaId'
+import { bindLegacySign, signOnDevice } from '../auth/deviceKeys'
 import { clearDeviceCopy, keepRelayAnswer, keepWholeList, openDeviceCopy } from '../nostr/deviceCopy'
 import { setRelayInfo } from '../nostr/reopen'
 import { catchUpFromCopy, noteAnswered } from './catchUp'
@@ -44,7 +45,7 @@ import { WRITE_WAIT, answering } from './writeWait'
 // of the page.
 const token = heldToken()
 
-export const signer: Signer =
+const viaEstivaId: Signer | null =
   ID_CONFIG && token
     ? estivaIdSigner({
         base: ID_CONFIG.base,
@@ -59,6 +60,20 @@ export const signer: Signer =
         // becomes an invisible retry rather than an error the person sees.
         renew,
       })
+    : null
+
+// Where the device cannot sign (no signer on this address, or the person's key does not open on devices), Estiva
+// ID's `/sign` does, as before (PEEKS-7). The live socket's auth signs through the same device first (liveWorkspace).
+if (viaEstivaId) bindLegacySign((unsigned) => viaEstivaId.sign(unsigned))
+
+/** Signs on the person's device, else through Estiva ID; the same person, kind and checks either way. */
+export const signer: Signer =
+  viaEstivaId && token
+    ? {
+        pubkey: viaEstivaId.pubkey,
+        kind: viaEstivaId.kind,
+        sign: (unsigned) => signOnDevice(unsigned, heldBearer() ?? '', token.pubkey),
+      }
     : localSigner('ship.secretkey')
 
 /**

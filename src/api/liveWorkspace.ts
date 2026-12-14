@@ -38,7 +38,6 @@
  * PER-2, and it is recorded there rather than built.
  */
 import { useEffect, useRef, useState } from 'react'
-import { signViaEstivaId } from '@estiva-app/identity'
 import {
   browserOnlineSource,
   createLiveClientHolder,
@@ -47,6 +46,7 @@ import {
 import type { RelayState } from '@estiva-app/protocol'
 import { ID_CONFIG, RELAY_URL } from '../config'
 import { currentToken } from '../auth/estivaId'
+import { signOnDevice } from '../auth/deviceKeys'
 
 /**
  * The tab's one binding.
@@ -122,12 +122,10 @@ function liveClient(): LiveClient | null {
       if (!token) return null
       return { accessToken: token.accessToken, pubkey: token.pubkey }
     },
-    // `createLiveRelay` passes `(unsigned, token, expectedPubkey)`;
-    // `signViaEstivaId` takes an options object. `expectedPubkey` is a *check*,
-    // not a request — `/sign` signs as the token's subject whatever it is
-    // handed, so a mismatch arrives as HTTP 200 authored by somebody else.
-    sign: (unsigned, token, expectedPubkey) =>
-      signViaEstivaId(unsigned, { base, token, expectedPubkey }),
+    // The socket's sign-in (22242) is signed on the person's device, else by
+    // Estiva ID's `/sign` (PEEKS-7). `expectedPubkey` is a *check*, not a
+    // request: an event authored by anybody else is refused either way.
+    sign: (unsigned, token, expectedPubkey) => signOnDevice(unsigned, token, expectedPubkey),
     online: typeof window === 'undefined' ? undefined : browserOnlineSource(window),
     subscriptionPrefix: 'ship-',
     log: (message, detail) => console.debug('[relay]', message, detail ?? ''),

@@ -18,6 +18,7 @@ import './index.css'
 import { bootAuth, enterFromShell } from './auth/boot'
 import { AuthShell } from './auth/AuthShell'
 import { SessionGate } from './auth/SessionGate'
+import { checkKeyWhileSignedOut } from './auth/deviceKeys'
 import { followOtherTabs } from './auth/estivaId'
 import { ErrorBoundary } from '@estiva-app/ui'
 import { startErrorReports } from './lib/errorReports'
@@ -58,6 +59,8 @@ void (async () => {
   }
 
   if (boot.kind === 'shell') {
+    // Signed out: on Safari, the copy of the key in Ship's frame is wiped too (PEEKS-7).
+    checkKeyWhileSignedOut()
     root.render(
       <StrictMode>
         <ErrorBoundary label="app" fallbackClassName="h-screen flex flex-col">
