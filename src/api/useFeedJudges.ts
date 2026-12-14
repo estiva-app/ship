@@ -41,7 +41,7 @@ import {
   type Membership,
   type QueryFn,
   type StreamJudge,
-  type OwnerOf,
+  type StandsFor,
 } from '@estiva-app/conversation'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { useRefresh } from '@/lib/useRefresh'
@@ -49,7 +49,7 @@ import { KIND } from '../nostr/kinds'
 import { signedIn } from '../auth/estivaId'
 import { nip44 } from './nip44'
 import { relay, signer } from './store'
-import { agentOwners, ownAgents, profileKeys } from './profileKeys'
+import { ownAgents, profileKeys, standingOf } from './profileKeys'
 
 /** How often membership and mutes are re-read: the read state's cadence, since they move at the same speed. */
 const FEED_FACTS_REFRESH_MS = 30_000
@@ -158,7 +158,7 @@ export async function readFeedFacts(
   me: string,
   onMembers?: (members: ReadonlyMap<string, Membership>) => void,
   // Who each agent works for: an agent's file has its owner in it from the start (THEJ-2).
-  ownerOf?: OwnerOf,
+  ownerOf?: StandsFor,
 ): Promise<{ membership: Membership; members: ReadonlyMap<string, Membership>; muted: ReadonlySet<string> | undefined; events: readonly SignedEvent[] }> {
   // The same comment can answer two of the filters; the fold counts events, so each is held once.
   const events = [...new Map((await query(feedFactsFilters(file.addr, me, file.people))).map((e) => [e.id, e])).values()]
@@ -239,7 +239,7 @@ export function useFeedJudges(file: FeedFile | undefined, channel: string | unde
       const people = await profileKeys()
       // The viewer's own agents, from the same read: their messages light no dot for them (PEE-79).
       const mine = await ownAgents(signer.pubkey)
-      const ownerOf = await agentOwners()
+      const ownerOf = await standingOf()
       const read = await readFeedFacts(
         (filters) => relay.queryAll(filters),
         (c) => nip44.decrypt(c),

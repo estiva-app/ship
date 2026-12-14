@@ -236,6 +236,7 @@ export function TopicPage({
             people={people}
             nameOf={nameOf}
             personOf={personOf}
+            standing={directory.standing}
             // Who made it: the pubkey in its address.
             roles={[{ pubkey: topic.address.split(':')[1] ?? '', role: 'Author' }]}
             readOnlyReason={page?.archived ? 'Archived. Unarchive it in Peek to join.' : undefined}

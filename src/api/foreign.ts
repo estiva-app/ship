@@ -69,7 +69,7 @@ import { rememberFileTeams, rememberPrivateTeams } from '@/lib/insideLinks'
 import { KIND } from '../nostr/kinds'
 import { DOCUMENT_TYPE, ISSUE_TYPE, PROJECT_TYPE, TOPIC_TYPE } from '@estiva-app/protocol'
 import { relay, searchedTypes, signer, times } from './store'
-import { agentOwners, profileKeys } from './profileKeys'
+import { profileKeys, standingOf } from './profileKeys'
 
 export type { ForeignObject, ResolvedSlot, FolderContents, FolderSummary } from '@estiva-app/interop'
 
@@ -795,7 +795,7 @@ export async function readTopicMembers(topics: readonly ReadTopic[], teams?: rea
   if (topics.length === 0) return new Map()
   const people = await profileKeys()
   // A topic or space an agent made lists its owner, as its author (THEJ-2).
-  const ownerOf = await agentOwners()
+  const ownerOf = await standingOf()
   if (!people) throw new Error('The people could not be read just now.')
   const fronts = await frontsOf(topics.map((topic) => topic.folder), teams)
   const asked = topics.map((topic) => {
@@ -889,7 +889,7 @@ export async function readTopicPlace(topic: { address: string; folder: string },
   const place = topicPlaceOf(topic, await frontsOf([topic.folder], teams))
   const people = await profileKeys()
   // A topic or space an agent made lists its owner, as its author (THEJ-2).
-  const ownerOf = await agentOwners()
+  const ownerOf = await standingOf()
   if (!people) throw new Error('The people could not be read just now.')
   const filters = (placeFilters(place, signer.pubkey, people) as Record<string, unknown>[]).filter((filter) => !(filter.kinds as number[]).includes(KIND_APP_DATA))
   const events: SignedEvent[] = await relay.queryAll(filters as never)

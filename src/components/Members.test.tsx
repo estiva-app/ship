@@ -23,6 +23,7 @@ const fixture = (props: Partial<MembersProps> = {}) => (
     people={[{ value: ANA, name: 'Ana Duarte' }, { value: RAVI, name: 'Ravi Mehta' }, { value: ME, name: 'Miky' }]}
     nameOf={(pubkey) => pubkey.slice(0, 8)}
     personOf={() => ({})}
+    standing={(pubkey) => pubkey}
     roles={[{ pubkey: ANA, role: 'Author' }]}
     onSetMine={vi.fn(async () => true)}
     onAdd={vi.fn(async () => true)}
@@ -60,10 +61,36 @@ describe('Members', () => {
   it('draws no row for an agent that holds a part: its person stands for it (NOA-4)', async () => {
     const user = userEvent.setup()
     const CLAUDE = 'd'.repeat(64)
-    render(fixture({ roles: [{ pubkey: CLAUDE, role: 'Assignee' }], personOf: (k) => (k === CLAUDE ? { bot: true } : {}), nameOf: (k) => (k === CLAUDE ? 'Claude (steered by Miky)' : k.slice(0, 8)) }))
+    render(fixture({ roles: [{ pubkey: CLAUDE, role: 'Assignee' }], standing: (k) => (k === CLAUDE ? ME : k), nameOf: (k) => (k === CLAUDE ? 'Claude (steered by Miky)' : k.slice(0, 8)) }))
     const dialog = await open(user)
     expect(dialog.textContent).not.toContain('Claude')
     expect(dialog.textContent).not.toContain('not following')
+  })
+
+  it("lists and counts people only, when a member list still holds a person's agent or a bot nobody owns (NOA-6)", async () => {
+    const user = userEvent.setup()
+    const CLAUDE = 'd'.repeat(64)
+    const SERVICE = 'e'.repeat(64)
+    const names: Record<string, string> = { [CLAUDE]: 'Claude (steered by Miky)', [SERVICE]: 'Importer' }
+    render(
+      fixture({
+        members: new Map([[ME, {}], [ANA, {}], [CLAUDE, {}], [SERVICE, {}]]),
+        people: [{ value: ANA, name: 'Ana Duarte' }, { value: RAVI, name: 'Ravi Mehta' }, { value: ME, name: 'Miky' }, { value: CLAUDE, name: names[CLAUDE] }, { value: SERVICE, name: names[SERVICE] }],
+        nameOf: (k) => names[k] ?? k.slice(0, 8),
+        standing: (k) => (k === CLAUDE ? ME : k === SERVICE ? null : k),
+      }),
+    )
+    // The pill counts the two people, and draws no agent's face.
+    const pill = screen.getByRole('button', { name: '2 members' })
+    expect(within(pill).queryByRole('img', { name: names[CLAUDE] })).toBeNull()
+    expect(within(pill).queryByRole('img', { name: names[SERVICE] })).toBeNull()
+    const dialog = await open(user)
+    expect(dialog.textContent).not.toContain('Claude')
+    expect(dialog.textContent).not.toContain('Importer')
+    // Nor are they offered under Add members.
+    await user.click(within(dialog).getByRole('button', { name: 'Add members' }))
+    await user.type(await screen.findByRole('combobox'), 'Claude')
+    expect(screen.queryByRole('option', { name: /Claude/ })).toBeNull()
   })
 
   it('offers somebody with a part who left under Add members, to be added back', async () => {
@@ -81,7 +108,7 @@ describe('Members', () => {
   it("leaves a person's agent out of Add members, since the relay never takes it as a member (CLAU-7)", async () => {
     const user = userEvent.setup()
     const AGENT = 'd'.repeat(64)
-    render(fixture({ people: [{ value: ANA, name: 'Ana Duarte' }, { value: RAVI, name: 'Ravi Mehta' }, { value: AGENT, name: 'Claude', bot: true }, { value: ME, name: 'Miky' }] }))
+    render(fixture({ people: [{ value: ANA, name: 'Ana Duarte' }, { value: RAVI, name: 'Ravi Mehta' }, { value: AGENT, name: 'Claude', bot: true }, { value: ME, name: 'Miky' }], standing: (k) => (k === AGENT ? ME : k) }))
     await open(user)
     await user.click(screen.getByRole('button', { name: 'Add members' }))
     // "a" is in both names, so both would be offered if the agent were.

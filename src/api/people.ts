@@ -1,3 +1,4 @@
+import type { PersonOf } from '@estiva-app/conversation'
 import type { FolderState } from '../nostr/read'
 
 /**
@@ -38,6 +39,18 @@ export function peopleIn(state: FolderState, me: string, roster?: ReadonlySet<st
   seen.delete('')
   const sorted = [...seen].sort()
   return sorted.includes(me) ? sorted : [me, ...sorted]
+}
+
+/**
+ * The people among a picker's options, by the one question "whom does this key stand for" (`standing`, the shared
+ * `personOfFrom`): a person's agent and an agent nobody owns are not offered as a lead, a decider or someone to add
+ * (NOA-6). `holder`, the key the field names now, stays even when it is an agent, so the picker still draws who holds
+ * it; picking anyone else drops it.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-persons-agent-is-with-them-wherever-they-are-and-is-never-a-member-beside-them.md
+ */
+export function peopleOnly<T extends { value: string }>(options: readonly T[], standing: PersonOf, holder?: string): T[] {
+  return options.filter((option) => standing(option.value) === option.value || (!!holder && option.value === holder))
 }
 
 /** A pubkey, shortened the way the old app shows one it has no name for. */

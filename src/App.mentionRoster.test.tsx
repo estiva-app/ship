@@ -79,6 +79,7 @@ beforeEach(() => {
     nameOf: (k: string) => NAMES[k] ?? k.slice(0, 8),
     personOf: (k: string) => ({ name: NAMES[k] ?? k.slice(0, 8) }),
     profileOf: (k: string) => (NAMES[k] ? { pubkey: k, name: NAMES[k], createdAt: 1 } : undefined),
+    standing: (k: string) => k,
   })
 })
 

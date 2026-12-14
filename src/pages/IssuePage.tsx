@@ -381,6 +381,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
             people={people}
             nameOf={directory.nameOf}
             personOf={directory.personOf}
+            standing={directory.standing}
             roles={[{ pubkey: issue.author, role: 'Author' }, ...(issue.assignee ? [{ pubkey: issue.assignee, role: 'Assignee' }] : [])]}
             // Someone outside a private team joins nothing on its front, their own issue included: the relay takes
             // no membership from them there (PRI-7).

@@ -60,7 +60,7 @@ const shut = (el: HTMLElement) => el.hasAttribute('disabled') || el.getAttribute
 const picker = (name: string) => screen.getByRole('combobox', { name })
 
 beforeEach(() => {
-  vi.mocked(useDirectory).mockReturnValue({ directory: new Map(), nameOf: () => 'Someone', personOf: () => ({ name: 'Someone' }), profileOf: () => undefined } as never)
+  vi.mocked(useDirectory).mockReturnValue({ directory: new Map(), nameOf: () => 'Someone', personOf: () => ({ name: 'Someone' }), profileOf: () => undefined, standing: (k: string) => k } as never)
   history.replaceState(null, '', `/issue/laptops-on-day-one-${D_ISSUE}`)
 })
 

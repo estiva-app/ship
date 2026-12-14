@@ -7,7 +7,7 @@ import { resolveFailed } from '@/api/useForeignObjects'
 import { isReadableFolder, useFolderFiles } from '@/api/useFolderFiles'
 import { useCardConversation } from '@/api/useCardConversation'
 import { useParentArchive } from '@/api/useParentArchive'
-import { useWorkspacePeople } from '@/components/editing/mentionables'
+import { peopleOnlyOf, useWorkspacePeople } from '@/components/editing/mentionables'
 import { cardShapes } from '@/lib/cardShapes'
 import { hrefOf, linkedKindOf, linkStateOf, notAvailable } from '@/lib/linked'
 import { dOf } from '@/lib/fileLinks'
@@ -223,7 +223,10 @@ function CardBox({
   opensAt?: string
 }) {
   const naddr = uri.replace(/^nostr:/i, '')
-  const directory = useWorkspacePeople()
+  const everyone = useWorkspacePeople()
+  // A project's owner picker is its lead, a person (NOA-6); an issue's is its assignee, which keeps agents until an issue
+  // can be handed to your agent (the project's Decision, 10 Dec).
+  const directory = object?.kind === KIND.PROJECT && everyone ? peopleOnlyOf(everyone) : everyone
   // An old compact card is the file's row, and a row has the count too (Katerina, 30 Oct).
   const conversation = useConversationOf(object)
   // Deleted, as a trusted deletion naming it says, or only not this reader's to see (SPEC §13.6.1).

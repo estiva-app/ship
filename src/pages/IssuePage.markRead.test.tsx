@@ -63,7 +63,7 @@ const markedIssue = () => vi.mocked(markRead).mock.calls.filter(([contexts]) => 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   vi.mocked(markRead).mockReset()
-  vi.mocked(useDirectory).mockReturnValue({ directory: new Map(), nameOf: () => 'Someone', personOf: () => ({ name: 'Someone' }), profileOf: () => undefined })
+  vi.mocked(useDirectory).mockReturnValue({ directory: new Map(), nameOf: () => 'Someone', personOf: () => ({ name: 'Someone' }), profileOf: () => undefined, standing: (k: string) => k })
   history.replaceState(null, '', `/issue/invoice-totals-${D_ISSUE}?tab=activity`)
 })
 afterEach(() => vi.useRealTimers())

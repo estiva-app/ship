@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { personOfFrom, type PersonOf } from '@estiva-app/conversation'
 import type { Directory, Profile } from '../nostr/profiles'
 import { profiles, profilesFromCopy } from './index'
 import { short } from './people'
@@ -19,6 +20,12 @@ export interface DirectoryView {
   /** `{ name, picture }` for the UI — the shortened key as the name while there is no profile, as the old app shows one. */
   personOf: (pubkey: string) => Person
   profileOf: (pubkey: string) => Profile | undefined
+  /**
+   * Whom a key stands for, from the profiles read so far — the shared `personOfFrom`, as the folds ask it
+   * (`standingOf`): itself for a person, its person for a person's agent, `null` for an agent nobody owns. A key whose
+   * profile is not read yet stands for itself.
+   */
+  standing: PersonOf
 }
 
 /**
@@ -100,5 +107,7 @@ export function useDirectory(pubkeys: string[], navKey: string): DirectoryView {
     [directory],
   )
 
-  return { directory, nameOf, personOf, profileOf }
+  const standing = useMemo(() => personOfFrom(directory.values()), [directory])
+
+  return { directory, nameOf, personOf, profileOf, standing }
 }
