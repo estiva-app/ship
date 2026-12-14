@@ -8,9 +8,9 @@
  * kit's labelled divider, each the kit's reply card; a comment box at the foot, 12px in. Jan's content, unchanged.
  */
 import { useState } from 'react'
-import { IconX } from '@tabler/icons-react'
+import { IconUnlink, IconX } from '@tabler/icons-react'
 import type { Settled } from './Memory'
-import { Divider, IconButton, Panel, ReplyCard } from '@estiva-app/ui'
+import { Button, Divider, IconButton, Panel, ReplyCard } from '@estiva-app/ui'
 import { CommentBox } from '@estiva-app/ui/editor'
 import { ItemContent, ItemFields, ItemWords, fromTool } from './ItemDetail'
 import { UseDetail } from './UseDetail'
@@ -62,6 +62,8 @@ export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding
   const [settled, setSettled] = useState<Settled>()
   // An Insight's chip says its category, as its box does; a Concern's or a Question's severity stands before it.
   const label = item.type === 'insight' ? (item.category ?? 'Insight') : undefined
+  const [accepted, setAccepted] = useState(!item.use?.addedBy.bot)
+  const box = <CommentBox people={[]} label={`Comment on this ${item.word}`} placeholder={`Comment on this ${item.word}…`} send={async () => ({ accepted: true })} />
   return (
     <div className="flex w-96 min-h-0 shrink-0 flex-col border-l border-border-default" data-item-panel>
       <Panel
@@ -73,16 +75,26 @@ export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding
           </span>
         }
         actions={
-          <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
-            <IconX size={16} stroke={1.5} />
-          </IconButton>
+          <span className="flex items-center gap-1">
+            {/* A use Claude added waits for a person: Accept and Remove side by side (Miky, 14 Dec, on Leaf's panel). */}
+            {item.use && !accepted && (
+              <Button variant="outlined" size="small" onClick={() => setAccepted(true)}>
+                Accept
+              </Button>
+            )}
+            {item.use && (
+              <IconButton variant="muted" tooltip="Remove from project" aria-label="Remove from project" onClick={onClose}>
+                <IconUnlink size={16} stroke={1.5} />
+              </IconButton>
+            )}
+            <IconButton variant="muted" tooltip="Close" aria-label="Close" onClick={onClose}>
+              <IconX size={16} stroke={1.5} />
+            </IconButton>
+          </span>
         }
-        // The box stays at the panel's foot, 12px in, as Peek's and Leaf's panels have it.
-        footer={
-          <div className="p-3">
-            <CommentBox people={[]} label={`Comment on this ${item.word}`} placeholder={`Comment on this ${item.word}…`} send={async () => ({ accepted: true })} />
-          </div>
-        }
+        // The box stays at the panel's foot, 12px in, as Peek's and Leaf's panels have it; on a use it follows the last
+        // comment instead (Miky, 14 Dec, on Leaf's panel).
+        {...(item.use ? {} : { footer: <div className="p-3">{box}</div> })}
       >
         {/* The panel's content its own positioning box (Katerina, 29 Nov: "when I scroll in the right panel the whole page
             scrolls"): a hidden label inside it is placed against this box, so it stays inside the panel's scroll. */}
@@ -90,7 +102,7 @@ export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding
         <div className="flex flex-col gap-6 px-4 pb-6 pt-4">
           {/* 14 Dec: opened where it is used, the panel is about this place's use (UseDetail). */}
           {item.use ? (
-            <UseDetail item={item} />
+            <UseDetail item={item} accepted={accepted} />
           ) : (
             <>
               <ItemFields key={item.id} item={item} me={me} title={<span className="text-h4 text-text-primary">{item.title}</span>} words={<ItemWords item={item} />} settled={settled} onSettle={setSettled} />
@@ -110,6 +122,7 @@ export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding
           ) : (
             <Quiet>No comments yet</Quiet>
           )}
+          {item.use && box}
         </div>
         </div>
       </Panel>

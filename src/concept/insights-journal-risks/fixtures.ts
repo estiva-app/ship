@@ -133,6 +133,11 @@ export interface Item {
     later?: boolean
     /** The signal's own conversation, as one line here (estiva-docs#619). */
     signalTalk?: { count: number; newest: string }
+    /** What the dreaming loop found here when the project closed; absent, still open. */
+    verdict?: string
+    /** Did it help here: thumbs on this use. */
+    helped?: { up: number; down: number }
+    history: { by: string; what: string; ago: string }[]
   }
   /** The entry that replaced this one, and the one this replaced: linked both ways (27 Nov brainstorm). */
   supersededBy?: string
@@ -238,7 +243,13 @@ export const LIFE: Item[] = [
 /** 14 Dec: the Decision of LIFE[1] (Katerina said the claim is wrong), seen as this project's use of it. */
 export const USED: Item = {
   ...LIFE[1],
-  use: { addedBy: MIKY, added: '2 Oct', severity: 'High', signalTalk: { count: 2, newest: '2 days ago' } },
+  use: {
+    addedBy: CLAUDE, added: '2 Oct', severity: 'High', signalTalk: { count: 2, newest: '2 days ago' }, helped: { up: 1, down: 0 },
+    history: [
+      { by: 'Claude', what: 'set severity High', ago: '2 Oct' },
+      { by: 'Claude', what: 'added it to this project in a run Miky started', ago: '2 Oct' },
+    ],
+  },
 }
 
 export const ITEMS: Item[] = [
