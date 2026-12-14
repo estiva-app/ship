@@ -125,14 +125,12 @@ export interface Item {
    * estiva-docs#616). Present, the panel draws the use view: the signal as a compact head, then what it means here.
    */
   use?: {
-    place: string
-    status: 'Added' | 'Later' | 'Not for this project'
-    severity?: Severity
-    owner: Person
+    /** The core every app shares (estiva-docs#618): who added it here, and when. */
+    addedBy: Person
     added: string
-    helped: number
-    others: { place: string; app: string; status: string }[]
-    history: { by: string; what: string; ago: string }[]
+    /** Ship's own properties on its uses. */
+    severity?: Severity
+    later?: boolean
   }
   /** The entry that replaced this one, and the one this replaced: linked both ways (27 Nov brainstorm). */
   supersededBy?: string
@@ -238,18 +236,7 @@ export const LIFE: Item[] = [
 /** 14 Dec: the Decision of LIFE[1] (Katerina said the claim is wrong), seen as this project's use of it. */
 export const USED: Item = {
   ...LIFE[1],
-  use: {
-    place: 'this project', status: 'Added', severity: 'High', owner: MIKY, added: '2 Oct', helped: 4,
-    others: [
-      { place: 'Customer pilots', app: 'Ship', status: 'Added' },
-      { place: 'Notifications', app: 'Ship', status: 'Later' },
-      { place: 'Weekly digest email', app: 'Marketing', status: 'In the plan' },
-    ],
-    history: [
-      { by: 'Miky', what: 'set severity High', ago: '5 Oct' },
-      { by: 'Miky', what: 'added it to this project', ago: '2 Oct' },
-    ],
-  },
+  use: { addedBy: MIKY, added: '2 Oct', severity: 'High' },
 }
 
 export const ITEMS: Item[] = [
