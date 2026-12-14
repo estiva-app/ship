@@ -599,7 +599,7 @@ describe("Ship's sidebar: where your five are read from (ALO-17)", () => {
     void ensureTopics()
     const empty = { conversations: [], activity: [], anchors: {}, edits: {}, attachments: {}, urgent: {}, parts: {}, embeds: {} }
     const workspace = { ...empty, ...work } as never
-    const directory = { directory: new Map(), nameOf: (k?: string) => (k ?? '').slice(0, 8), personOf: (k?: string) => ({ name: (k ?? '').slice(0, 8) }), profileOf: () => undefined } as never
+    const directory = { directory: new Map(), nameOf: (k?: string) => (k ?? '').slice(0, 8), personOf: (k?: string) => ({ name: (k ?? '').slice(0, 8) }), profileOf: () => undefined, standing: (k: string) => k } as never
     render(<TopicPage d="t-2" state={workspace} folders={TEAMS} archives={archives} directory={directory} say={() => {}} refresh={async () => {}} />)
     await waitFor(() => expect(everyTopicReads()).toBe(1))
     await settle()

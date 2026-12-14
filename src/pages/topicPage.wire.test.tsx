@@ -116,7 +116,7 @@ beforeEach(() => {
   viewer.following = NOT_IN
   vi.mocked(readTopicPlace).mockImplementation(() => Promise.resolve({ listed: [{ pubkey: AUTHOR, level: 'all', ways: [] }], events: [] }) as ReturnType<typeof readTopicPlace>)
   vi.mocked(useWorkspace).mockReturnValue(workspace(STATE))
-  vi.mocked(useDirectory).mockReturnValue({ directory: new Map(), nameOf: (k: string) => (k === KATERINA ? 'Katerina' : 'Someone'), personOf: () => ({ name: 'Someone' }), profileOf: () => undefined })
+  vi.mocked(useDirectory).mockReturnValue({ directory: new Map(), nameOf: (k: string) => (k === KATERINA ? 'Katerina' : 'Someone'), personOf: () => ({ name: 'Someone' }), profileOf: () => undefined, standing: (k: string) => k })
 })
 afterEach(() => vi.useRealTimers())
 stubLayout()

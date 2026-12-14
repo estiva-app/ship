@@ -83,7 +83,7 @@ const statusChanges = () => published.filter((event) => event.kind === 1851 && t
 
 beforeEach(() => {
   published.length = 0
-  vi.mocked(useDirectory).mockReturnValue({ directory: new Map(), nameOf: () => 'Someone', personOf: () => ({ name: 'Someone' }), profileOf: () => undefined })
+  vi.mocked(useDirectory).mockReturnValue({ directory: new Map(), nameOf: () => 'Someone', personOf: () => ({ name: 'Someone' }), profileOf: () => undefined, standing: (k: string) => k })
 })
 afterEach(() => {
   vi.useRealTimers()

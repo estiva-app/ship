@@ -68,7 +68,7 @@ const showOverview = async () => fireEvent.click(await screen.findByRole('button
 
 beforeEach(() => {
   queryAll.mockClear()
-  vi.mocked(useDirectory).mockReturnValue({ directory: new Map(), nameOf: () => 'Someone', personOf: () => ({ name: 'Someone' }), profileOf: () => undefined } as never)
+  vi.mocked(useDirectory).mockReturnValue({ directory: new Map(), nameOf: () => 'Someone', personOf: () => ({ name: 'Someone' }), profileOf: () => undefined, standing: (k: string) => k } as never)
   history.replaceState(null, '', `/issue/invoice-totals-${D_ISSUE}`)
 })
 

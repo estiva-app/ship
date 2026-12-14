@@ -133,6 +133,7 @@ beforeEach(() => {
     nameOf: (pubkey: string) => (pubkey === KATERINA ? 'Katerina' : `${pubkey.slice(0, 8)}…`),
     personOf: () => ({ name: 'Someone' }),
     profileOf: (pubkey: string) => (pubkey === KATERINA ? { name: 'Katerina' } : undefined),
+    standing: (pubkey: string) => pubkey,
   } as never)
 })
 

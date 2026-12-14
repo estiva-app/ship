@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { KIND_MEMBERSHIP_LIST, rosterOf, withAgentsOf } from '@estiva-app/conversation'
-import { agentOwners, profileKeys } from './profileKeys'
+import { profileKeys, standingOf } from './profileKeys'
 import { relay } from './store'
 
 let asked: Promise<ReadonlySet<string> | null> | undefined
@@ -20,9 +20,13 @@ export function useRoster(): ReadonlySet<string> | null | undefined {
   const [roster, setRoster] = useState<ReadonlySet<string> | null | undefined>(undefined)
   useEffect(() => {
     let live = true
-    asked ??= Promise.all([relay.query([{ kinds: [KIND_MEMBERSHIP_LIST], limit: 1 }] as never), profileKeys(), agentOwners()])
-      .then(([found, keys, ownerOf]) => {
+    asked ??= Promise.all([relay.query([{ kinds: [KIND_MEMBERSHIP_LIST], limit: 1 }] as never), profileKeys(), standingOf()])
+      .then(([found, keys, personOf]) => {
         const members = rosterOf(found as SignedEvent[])
+        const ownerOf = (pubkey: string) => {
+          const person = personOf(pubkey)
+          return person && person !== pubkey ? person : undefined
+        }
         return members && withAgentsOf(members, (keys ?? []).map((pubkey) => ({ pubkey, owner: ownerOf(pubkey) })))
       })
       .catch(() => {

@@ -14,7 +14,7 @@ import { Select } from '@/components/ui/Select'
 import { AcceptReject, statusLine } from '@/components/JournalList'
 import { JournalWordChip } from '@/components/JournalWordChip'
 import { linkTo } from '@/router'
-import type { WorkspaceState } from '@/api'
+import { peopleOnly, type WorkspaceState } from '@/api'
 import { loadQuery } from '@/api/foreign'
 import type { DirectoryView } from '@/api/useDirectory'
 import { HIGHLIGHT_KIND, type JournalEntry } from '@/api/useJournal'
@@ -656,7 +656,8 @@ export function JournalEntryColumn({
       entries={entries}
       {...(hrefOf ? { hrefOf } : {})}
       {...(actions ? { actions } : {})}
-      {...(people ? { people } : {})}
+      // Who may be named its decider: people only, never an agent (NOA-6); the entry's current decider stays drawn.
+      {...(people ? { people: peopleOnly(people, directory.standing) } : {})}
       {...(journalOf ? { journalOf } : {})}
       {...(todo ? { todo } : {})}
       {...(signalAnswer ? { signalAnswer } : {})}

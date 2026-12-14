@@ -28,6 +28,7 @@ import {
   deleteProject,
   me,
   peopleIn,
+  peopleOnly,
   react,
 
   reply,
@@ -1256,6 +1257,7 @@ export function ProjectPage({
             people={people}
             nameOf={directory.nameOf}
             personOf={directory.personOf}
+            standing={directory.standing}
             roles={[{ pubkey: project.author, role: 'Author' }, ...(project.lead ? [{ pubkey: project.lead, role: 'Lead' }] : [])]}
             // Membership is per file: leaving the project leaves its issues as they are (Miky, 2026-10-06).
             note="Your issues here still notify you."
@@ -1577,7 +1579,8 @@ export function ProjectPage({
           statuses: unlistedFirst(picks.valueOf('status', projectStatus(project.status).value), PROJECT_STATUSES),
           onStatusChange: (value) => picks.pick('status', value, projectStatus(project.status).value),
           lead: picks.valueOf('lead', project.lead ?? ''),
-          people,
+          // A lead is a person, never an agent (NOA-6); one already set as lead is still drawn, and not offered again.
+          people: peopleOnly(people, directory.standing, picks.valueOf('lead', project.lead ?? '')),
           // PEEK-22 calls this "assignee"; the spec's tag is `lead`. Same field.
           onLeadChange: (value) => picks.pick('lead', value, project.lead ?? ''),
           note: picks.note,

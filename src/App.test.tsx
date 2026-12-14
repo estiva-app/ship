@@ -120,6 +120,7 @@ beforeEach(() => {
     nameOf: (k: string) => (k === ME ? 'Me Myself' : 'Someone'),
     personOf: (k: string) => ({ name: k === ME ? 'Me Myself' : 'Someone' }),
     profileOf: () => undefined,
+    standing: (k: string) => k,
   })
   vi.mocked(resolveInbound).mockReset()
 })

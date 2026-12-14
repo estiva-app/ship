@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import { mentionablePeople } from '@estiva-app/conversation'
+import { mentionablePeople, personOfFrom } from '@estiva-app/conversation'
 import { Avatar } from '@estiva-app/ui'
 import type { MentionPerson } from '@estiva-app/ui/editor'
 import type { People } from '@estiva-app/interop'
@@ -28,9 +28,20 @@ export function workspacePeople(pubkeys: readonly string[], directory: Pick<Dire
   const out: People = {}
   for (const pubkey of pubkeys) {
     const profile = directory.profileOf(pubkey)
-    if (profile) out[pubkey] = { displayName: profile.name, picture: profile.picture, ...(profile.bot ? { bot: true as const } : {}) }
+    if (profile) out[pubkey] = { displayName: profile.name, picture: profile.picture, ...(profile.bot ? { bot: true as const } : {}), ...(profile.owner ? { owner: profile.owner } : {}) }
   }
   return out
+}
+
+/**
+ * The people among {@link workspacePeople}, by the shared question "whom does this key stand for" (`personOfFrom`): a
+ * linked project's lead picker offers these, never an agent (NOA-6). The card itself keeps whoever the file names now.
+ *
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-persons-agent-is-with-them-wherever-they-are-and-is-never-a-member-beside-them.md
+ */
+export function peopleOnlyOf(people: People): People {
+  const standing = personOfFrom(Object.entries(people).map(([pubkey, p]) => ({ pubkey, ...(p.bot ? { bot: true } : {}), ...(p.owner ? { owner: p.owner } : {}) })))
+  return Object.fromEntries(Object.entries(people).filter(([pubkey]) => standing(pubkey) === pubkey))
 }
 
 /**
