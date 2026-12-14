@@ -10,7 +10,7 @@ import { InitiativePage, IssuePage, ItemPage, ProjectPage, TeamPage } from './Pa
 import { INITIATIVES } from './lens'
 import { DecisionFollowUps, LoopPage } from './Agents'
 import { DeskPage } from './Desk'
-import { HAND_TYPED, ITEMS, LIFE, PERSONAL } from './fixtures'
+import { HAND_TYPED, ITEMS, LIFE, PERSONAL, USED } from './fixtures'
 import { PICTURES, TEAMS, TEAM_ID, YOURS } from './ShipParts'
 
 /**
@@ -78,6 +78,8 @@ export const ProjectToolInsightOpen: Story = { render: () => <Shell><ProjectPage
 export const ProjectInsightFoundWrong: Story = { render: () => <Shell><ProjectPage start="insights" open="i8" /></Shell> }
 /** 8 Dec: Petra added it and left the team, so it fell to Miky, whose AI session used it last. Kept by, in Details. */
 export const ProjectInsightKeeperLeft: Story = { render: () => <Shell><ProjectPage start="insights" open="i12" /></Shell> }
+/** 14 Dec, after Miky chose B: the same Decision opened where it is used. The signal is a short head; the panel is this project's use. */
+export const SignalUseInProject: Story = { render: () => <Shell><ProjectPage start="journal" open="j7" swap={USED} /></Shell> }
 /** 14 Dec, one Decision's life (1 of 4): fresh. Claude drafted its note when it marked it; "Too early to tell". */
 export const SignalLife1Fresh: Story = { render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[0]} /></Shell> }
 /** 2 of 4: Katerina says it's wrong. Miky, who keeps it, sees her words; "Questioned". */

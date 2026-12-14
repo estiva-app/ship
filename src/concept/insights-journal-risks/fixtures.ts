@@ -120,6 +120,20 @@ export interface Item {
     replaced?: { by: string; reason: 'facts' | 'wrong'; chosenBy: Person; why: string; ago: string; after: string }
     outcome?: { when: string; result: string; source: string; verdict: 'held' | 'part' | 'wrong'; reading: string; learns: string; shared?: boolean }
   }
+  /**
+   * CONCEPT, 14 Dec — this place's use of the signal (Miky chose B: a use is its own object pointing at the signal,
+   * estiva-docs#616). Present, the panel draws the use view: the signal as a compact head, then what it means here.
+   */
+  use?: {
+    place: string
+    status: 'Added' | 'Later' | 'Not for this project'
+    severity?: Severity
+    owner: Person
+    added: string
+    helped: number
+    others: { place: string; app: string; status: string }[]
+    history: { by: string; what: string; ago: string }[]
+  }
   /** The entry that replaced this one, and the one this replaced: linked both ways (27 Nov brainstorm). */
   supersededBy?: string
   replaces?: string
@@ -220,6 +234,23 @@ export const LIFE: Item[] = [
     },
   },
 ]
+
+/** 14 Dec: the Decision of LIFE[1] (Katerina said the claim is wrong), seen as this project's use of it. */
+export const USED: Item = {
+  ...LIFE[1],
+  use: {
+    place: 'this project', status: 'Added', severity: 'High', owner: MIKY, added: '2 Oct', helped: 4,
+    others: [
+      { place: 'Customer pilots', app: 'Ship', status: 'Added' },
+      { place: 'Notifications', app: 'Ship', status: 'Later' },
+      { place: 'Weekly digest email', app: 'Marketing', status: 'In the plan' },
+    ],
+    history: [
+      { by: 'Miky', what: 'set severity High', ago: '5 Oct' },
+      { by: 'Miky', what: 'added it to this project', ago: '2 Oct' },
+    ],
+  },
+}
 
 export const ITEMS: Item[] = [
   // Highlights not sorted yet (trial, Miky 19 Nov): marked now, given a word later. Miky's own words of 19 Nov.
