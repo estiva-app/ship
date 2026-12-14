@@ -16,7 +16,6 @@ import { ItemContent, ItemFields, ItemWords, fromTool } from './ItemDetail'
 import { UseDetail } from './UseDetail'
 import { MarkChip } from './MarkAs'
 import { CommentWords, Quiet } from './PanelParts'
-import { SeverityMark } from './ItemKinds'
 import { CLAUDE, KATERINA, MIKY, type Item, type Person } from './fixtures'
 
 export { ItemFields } from './ItemDetail'
@@ -56,12 +55,30 @@ const TALK: Record<string, { id: string; author: Person; time: string; text: str
 export const commentsOn = (item: Item): { id: string; author: Person; time: string; text: string }[] => (fromTool(item) || item.layer === 'personal' ? [] : (TALK[item.id] ?? []))
 
 /** The item in the column beside the page: what it is, the whole item, its comments and a box for one more. */
-export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding }: { item: Item; me?: string; here?: string; onClose: () => void; onDecide?: (choice: number, why: string) => void; deciding?: boolean }) {
+/** This project's use of a signal, drawn from what the item already says, for every signal no story gave one. */
+function useOf(item: Item): NonNullable<Item['use']> {
+  const by = item.markedBy
+  const waiting = by.bot && item.status === 'proposed'
+  return {
+    // A signal Claude added that nobody accepted yet waits for Accept; anything else is taken as accepted.
+    addedBy: waiting ? by : (item.acceptedBy ?? by),
+    added: item.at,
+    ...(item.severity ? { severity: item.severity } : {}),
+    history: [
+      ...(item.acceptedBy && by.bot ? [{ by: item.acceptedBy.name, what: 'accepted it', ago: item.at }] : []),
+      ...(item.severity ? [{ by: by.name, what: `set severity ${item.severity}`, ago: item.at }] : []),
+      { by: by.name, what: by.bot ? 'added it to this project in a run' : 'added it to this project', ago: item.at },
+    ],
+  }
+}
+
+export function ItemPanel({ item: given, me = 'miky', here, onClose, onDecide, deciding }: { item: Item; me?: string; here?: string; onClose: () => void; onDecide?: (choice: number, why: string) => void; deciding?: boolean }) {
+  // 14 Dec (Miky: "Yes, do Ship too"): every signal on a page opens as this place's use of it.
+  const item = given.use ? given : { ...given, use: useOf(given) }
   const talk = commentsOn(item)
   // How a disagreement was settled (PROPOSED, 29 Nov), for its notice and its History alike.
   const [settled, setSettled] = useState<Settled>()
   // An Insight's chip says its category, as its box does; a Concern's or a Question's severity stands before it.
-  const label = item.type === 'insight' ? (item.category ?? 'Insight') : undefined
   const [accepted, setAccepted] = useState(!item.use?.addedBy.bot)
   const box = <CommentBox people={[]} label={`Comment on this ${item.word}`} placeholder={`Comment on this ${item.word}…`} send={async () => ({ accepted: true })} />
   return (
@@ -69,10 +86,9 @@ export function ItemPanel({ item, me = 'miky', here, onClose, onDecide, deciding
       <Panel
         className="min-h-0 flex-1"
         title={
-          <span className="flex items-center gap-2">
-            {item.type === 'risk' && item.word !== 'Blocker' && item.severity && <SeverityMark severity={item.severity} />}
-            <MarkChip word={item.word} {...(label ? { label } : {})} />
-          </span>
+          // One type, as Leaf's panel has it: no category (it left the signal, estiva-docs#618) and no severity beside it
+          // (Ship's own property, set under In this project).
+          <MarkChip word={item.word} />
         }
         actions={
           <span className="flex items-center gap-1">
