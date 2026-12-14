@@ -19,7 +19,9 @@ import { AuthShell } from './AuthShell'
 import { enterFromShell } from './boot'
 import { sessionEnded, subscribeSessionEnded } from './estivaId'
 import { checkKeyWhileSignedOut, keyOpensInFrame, tapFrameUrl, useLockedKeyUrl } from './deviceKeys'
+import { revealLiveScreen } from '../lib/screenPicture'
 
+/** The app, or the sign-in screen once the sign-in ends, or the Continue screen while the key is locked. */
 export function SessionGate({ children }: { children: ReactNode }) {
   const reason = useSyncExternalStore(subscribeSessionEnded, sessionEnded)
   if (!reason) return <KeyGate>{children}</KeyGate>
@@ -49,6 +51,8 @@ const cardUrl = (locked: string) =>
  */
 export function KeyGate({ children }: { children: ReactNode }) {
   const lockedUrl = useLockedKeyUrl()
+  // The saved screen steps aside, or it would cover the passkey button until the live page finished loading.
+  useEffect(() => (lockedUrl ? revealLiveScreen() : undefined), [lockedUrl])
   const toCard = lockedUrl ? cardUrl(lockedUrl) : undefined
   useEffect(() => {
     if (!toCard || keyOpensInFrame()) return

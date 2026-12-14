@@ -14,7 +14,7 @@ vi.mock('@/config', () => ({
   ID_CONFIG: { base: 'https://id.estiva.app', clientId: 'estiva-ship' },
   RELEASE: 'abc123',
 }))
-vi.mock('@/auth/estivaId', () => ({ currentToken: () => ({ accessToken: 'qa-1-token' }) }))
+vi.mock('@/auth/estivaId', () => ({ currentToken: () => ({ accessToken: 'qa-1-token' }), heldToken: () => undefined }))
 
 const PLANTED_TITLE = 'plantedtitle board offsite'
 const PLANTED_SLUG = 'plantedslug-board-offsite'
