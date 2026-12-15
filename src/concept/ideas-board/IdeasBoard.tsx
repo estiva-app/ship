@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type ReactNode } from 'react'
-import { IconArrowBackUp, IconCheck, IconHelp, IconPlayerPause, IconStack2, IconX } from '@tabler/icons-react'
+import { IconArrowBackUp, IconCheck, IconHelp, IconPlayerPause, IconSeedling, IconSquareCheck, IconStack2, IconX } from '@tabler/icons-react'
 import { Avatar, Button, Card, Chip, CollapsibleSection, EditableText, EmptyState, IconButton, KindIcon, MetaText, Panel, SectionHeader, Tabs } from '@estiva-app/ui'
 import { cn } from '@/lib/cn'
 import { JournalWordChip as WordChip } from '@/components/JournalWordChip'
@@ -127,19 +127,44 @@ function StackBox({ board, stack, selected, onOpen }: { board: Board; stack: Sta
           {stack.decided && <Chip type="success" size="small" leadingIcon={<IconCheck size={10} stroke={2} />} label="Decided" />}
         </span>
         <span className={cn('text-body-2-strong', stack.title ? 'text-text-primary' : 'text-text-muted')}>{stack.title || 'Name this stack'}</span>
-        {stack.decided ? (
-          <MetaText tone="secondary">{chosen.join(' · ')}</MetaText>
-        ) : (
-          <span className="flex flex-col">
-            {stack.items.slice(0, 3).map((id) => (
-              <span key={id} className="min-w-0 truncate">
-                <MetaText tone="muted">{board.items[id]?.title}</MetaText>
-              </span>
-            ))}
-          </span>
-        )}
+        {/* Everything in it, one line each with its word's icon, so you can tell what belongs here before dropping
+            more on it (Miky, 15 Dec). A decided stack ticks its answer and quiets the rest. */}
+        <ul className="mt-1 flex flex-col gap-1 border-t border-border-default pt-2">
+          {stack.items.map((id) => {
+            const item = board.items[id]
+            if (!item) return null
+            const picked = stack.decided && chosen.includes(item.title)
+            return (
+              <li key={id} className="flex flex-col gap-1">
+                <StackLine word={picked ? 'chosen' : item.word} title={item.title} quiet={!!stack.decided && !picked} />
+                {(board.todos[id] ?? []).map((t) => (
+                  <span key={t} className="pl-5">
+                    <StackLine word="todo" title={board.items[t]?.title ?? ''} quiet={!!stack.decided} />
+                  </span>
+                ))}
+              </li>
+            )
+          })}
+        </ul>
       </Card>
     </div>
+  )
+}
+
+const LINE_ICON: Record<string, ReactNode> = {
+  idea: <IconSeedling size={14} stroke={1.5} />,
+  question: <IconHelp size={14} stroke={1.5} />,
+  todo: <IconSquareCheck size={14} stroke={1.5} />,
+  chosen: <IconCheck size={14} stroke={2} />,
+}
+
+/** One thing inside a stack: its word as an icon, its title on up to two lines. */
+function StackLine({ word, title, quiet }: { word: string; title: string; quiet: boolean }) {
+  return (
+    <span className={cn('flex min-w-0 items-start gap-1.5', word === 'chosen' ? 'text-success-default' : 'text-text-muted')}>
+      <span className="mt-0.5 shrink-0">{LINE_ICON[word]}</span>
+      <span className={cn('line-clamp-2 min-w-0 text-body-2', quiet ? 'text-text-muted' : 'text-text-primary')}>{title}</span>
+    </span>
   )
 }
 
