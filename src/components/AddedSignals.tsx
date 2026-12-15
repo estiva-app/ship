@@ -31,14 +31,21 @@ function AddedRow({ signal, selected, onOpen, nameOf, pictureOf, isBot, box }: O
   return (
     <Card {...look} onPress={onOpen} selected={selected} className="flex flex-col gap-1 p-3" aria-label={signal.title}>
       <span className="text-body-2-strong text-text-primary">{signal.title}</span>
-      {quote && quote.start !== signal.title && <MetaText tone="muted">{`“${quote.start}${quote.end ? ` … ${quote.end}` : ''}”`}</MetaText>}
+      {/* One line each, cut at the card's edge as the Journal's are, never running past it (Miky, 15 Dec). */}
+      {quote && quote.start !== signal.title && (
+        <span className="min-w-0 truncate">
+          <MetaText tone="muted">{`“${quote.start}${quote.end ? ` … ${quote.end}` : ''}”`}</MetaText>
+        </span>
+      )}
       <span className="flex min-w-0 items-center gap-1.5">
         <Avatar name={name} size={16} {...(isBot(signal.markedBy) ? { bot: true } : { src: pictureOf(signal.markedBy) })} />
-        <MetaText tone="secondary">
-          {name}
-          {signal.page ? ` · Leaf · ${signal.page.title || 'Untitled page'}` : ''}
-          {` · added ${ago(signal.addedAt / 1000)}`}
-        </MetaText>
+        <span className="min-w-0 truncate">
+          <MetaText tone="secondary">
+            {name}
+            {signal.page ? ` · Leaf · ${signal.page.title || 'Untitled page'}` : ''}
+            {` · added ${ago(signal.addedAt / 1000)}`}
+          </MetaText>
+        </span>
       </span>
     </Card>
   )
