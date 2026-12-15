@@ -1,9 +1,11 @@
-import { IconAlertTriangle, IconBulb, IconGavel, IconHandStop, IconHelp, IconNews, IconSquareCheck } from '@tabler/icons-react'
+import { IconAlertTriangle, IconBulb, IconGavel, IconHandStop, IconHelp, IconNews, IconSeedling, IconSquareCheck } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
 import { Chip } from '@estiva-app/ui'
 
 // A 2px line at 10px: the house 1.5 draws a line fainter than one screen pixel at this size (chips only).
-const WORDS: Record<string, { label: string; icon: ReactNode; tone: 'info' | 'warning' | 'error' }> = {
+const WORDS: Record<string, { label: string; icon: ReactNode; tone: 'info' | 'warning' | 'error' | 'success' }> = {
+  // Concept (ideas board): an Idea, a seedling that grows, in the success colour.
+  idea: { label: 'Idea', icon: <IconSeedling size={10} stroke={2} />, tone: 'success' },
   decision: { label: 'Decision', icon: <IconGavel size={10} stroke={2} />, tone: 'info' },
   update: { label: 'Update', icon: <IconNews size={10} stroke={2} />, tone: 'info' },
   todo: { label: 'To-do', icon: <IconSquareCheck size={10} stroke={2} />, tone: 'info' },

@@ -164,7 +164,20 @@ export interface ProjectViewProps {
   suggestedOn?: (tab: ProjectTab) => boolean
   /** Add signal on every tab but Overview: find a signal of the tab's word and add it. Absent where nothing is written. */
   onAddSignal?: () => void
+  /**
+   * Concept (project documents, Miky 15 Dec): the tabs become Overview, Issues, Signals, Journal and Documents. The
+   * blockers sit on Overview; `page` is an open document, which takes the whole tab and scrolls inside itself.
+   */
+  concept?: { signals: ReactNode; documents: ReactNode; blockers?: ReactNode; page?: boolean; end?: ReactNode }
 }
+
+const CONCEPT_TABS = (journalNew: boolean): { id: ProjectTab; label: string; unread?: boolean }[] => [
+  { id: 'overview', label: 'Overview' },
+  { id: 'issues', label: 'Issues' },
+  { id: 'signals', label: 'Signals' },
+  { id: 'journal', label: 'Journal', unread: journalNew },
+  { id: 'documents', label: 'Documents' },
+]
 
 /**
  * Overview, Issues, Insights, the Journal (THE-28; its dot while an entry in it is new to you) and Risks & questions
@@ -183,7 +196,7 @@ const withWaiting = (waitsOn: (tab: ProjectTab) => boolean, tabs: { id: ProjectT
   tabs.map((t) => (waitsOn(t.id) ? { ...t, unread: true } : t))
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, readers, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, suggested, suggestedOn, onAddSignal }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, readers, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, suggested, suggestedOn, onAddSignal, concept }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -236,7 +249,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
           under it, the view switch and Add issue at its end. It stays while the page scrolls, as it did. */}
       <TabRow<ProjectTab>
         aria-label="Project"
-        tabs={tabsOf(journalNew ?? false, (id) => id !== tab && !seenTabs.has(id) && !!suggestedOn?.(id))}
+        tabs={concept ? CONCEPT_TABS(journalNew ?? false) : tabsOf(journalNew ?? false, (id) => id !== tab && !seenTabs.has(id) && !!suggestedOn?.(id))}
         active={tab}
         onChange={onTab}
         end={
@@ -253,7 +266,8 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
               />
             )}
             {/* A signal of the tab's word found and added by hand (Miky, 15 Dec); a To-do lands in Scope to decide. */}
-            {onAddSignal && tab !== 'overview' && (
+            {concept?.end}
+            {onAddSignal && tab !== 'overview' && tab !== 'documents' && (
               <Button variant="outlined" onClick={onAddSignal} disabledReason={readOnlyReason}>
                 Add signal
               </Button>
@@ -268,13 +282,18 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
         }
       />
 
-      {/* Both columns scroll in a ScrollArea (D40): the bar takes no width, so the 24px of padding read the same with a bar as without. */}
+      {/* Concept: an open document takes the whole tab, its paper and its Signals sidebar each scrolling on their own. */}
+      {concept?.page && tab === 'documents' ? (
+        <div className="flex min-h-0 flex-1">{concept.documents}</div>
+      ) : (
+      // Both columns scroll in a ScrollArea (D40): the bar takes no width, so the 24px of padding read the same with a bar as without.
       <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
         {tab === 'overview' && (
           // Blocks 16px apart (Katerina, 1 November).
           <Centred underTabRow>
             {archivedNotice}
             <LiveHeader fields={<ProjectFields {...fields} readOnlyReason={readOnlyReason} lockedReason={lockedReason} />} title={header.title} titlePlaceholder="Untitled project" onRename={header.onRename} summary={header.summary} onSummarize={header.onSummarize} description={header.description} format={header.descriptionFormat} onDescribe={header.onDescribe} merges={header.merges} textPending={header.textPending} onMention={header.onMention} descriptionBy={header.descriptionBy} nameOf={header.nameOf} readOnly={!!(readOnlyReason ?? lockedReason)} upload={upload} onCommentOnBlock={readOnlyReason ?? commentsClosed ? undefined : comment.start} onCopyBlockLink={onCopyBlockLink} holdKey={about && `description:${about}`} onDescriptionEditor={setEditor} />
+            {concept?.blockers}
           </Centred>
         )}
 
@@ -295,7 +314,10 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
         {/* The project's To-dos under its issues (SCO-5), under the Board as under the list. */}
         {tab === 'issues' && scope}
         {tab === 'journal' && journal}
+        {tab === 'signals' && concept?.signals}
+        {tab === 'documents' && concept?.documents}
       </ScrollArea>
+      )}
       </div>
 
       {/* A Journal entry opened beside its list (THE-28), in the column's place while it is open. */}

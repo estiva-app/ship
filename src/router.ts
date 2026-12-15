@@ -139,7 +139,8 @@ export type ProjectView = 'table' | 'board'
  * short. An old `?tab=activity` opens Overview, its comments beside it, which
  * is where the conversation it meant is now; an issue's, its one page.
  */
-export type ProjectTab = 'overview' | 'issues' | 'insights' | 'journal' | 'risks'
+// Concept (project documents): `signals` and `documents` are the prototype's tabs, drawn only in its stories.
+export type ProjectTab = 'overview' | 'issues' | 'insights' | 'journal' | 'risks' | 'signals' | 'documents'
 const PROJECT_TABS: ProjectTab[] = ['overview', 'issues', 'insights', 'journal', 'risks']
 /** The tabs where an item opens beside the list by its link: an entry, a To-do, a signal. */
 const ENTRY_TABS: ReadonlySet<ProjectTab> = new Set(['issues', 'insights', 'journal', 'risks'])
