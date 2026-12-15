@@ -89,7 +89,9 @@ import { useJournal, useJournalNew, useTodo } from '@/api/useJournal'
 import { ProjectJournal } from '@/components/JournalList'
 import { LazyJournalBox } from '@/components/LazyJournalBox'
 import { useJournalActions } from './journalActions'
-import { useSuggestionActions } from './suggestionActions'
+import { useFoundSignalAdd, useSuggestionActions } from './suggestionActions'
+import { AddSignal } from '@/components/AddSignal'
+import { searchSignals } from '@/api/signalSearch'
 import { useSuggestedSignals, type SuggestedSignal } from '@/api/useSuggestedSignals'
 import type { JournalEntry } from '@/api/useJournal'
 import { addedTodos, entryOfAdded, entryOfSuggested, useAddedSignals, type AddedSignal } from '@/api/useAddedSignals'
@@ -825,6 +827,13 @@ export function ProjectPage({
   // An answer re-reads both: an Add moves a signal from the suggestions onto its tab.
   const rereadSignals = useCallback(async () => void (await Promise.all([suggested.reread(), added.reread()])), [suggested.reread, added.reread])
   const suggestionActions = useSuggestionActions(project, say, rereadSignals)
+  const addFound = useFoundSignalAdd(project, say, rereadSignals)
+  const [findingSignal, setFindingSignal] = useState(false)
+  // What the project has already, found again: added from a page, or its own Journal entry or To-do.
+  const signalsHere = useMemo(
+    () => new Set([...addedSignalsHere.map((s) => s.d), ...(journal.state === 'ready' ? [...journal.entries.map((e) => e.d), ...(journal.todos ?? []).map((t) => t.d)] : [])]),
+    [addedSignalsHere, journal],
+  )
   const projectTitle = useCallback((address: string) => state.projects.find((p) => p.addr === address)?.title, [state.projects])
   const foundIn = useCallback(
     (about: string) => {
@@ -1339,6 +1348,8 @@ export function ProjectPage({
         {...(!(deleted || archive)
           ? {
               suggestedOn: (on: ProjectTab) => waitingSignals.some((s) => s.tab === on),
+              // Only where this reader may change the project, as Add on a suggestion is.
+              ...(outsideReason ? {} : { onAddSignal: () => setFindingSignal(true) }),
               suggested: (on: ProjectTab) =>
                 suggested.state === 'loading' ? (
                   <SkeletonList rows={2} />
@@ -1601,6 +1612,18 @@ export function ProjectPage({
           onCopyLink: () => void copyFileLink(project.addr, project.title, say),
         }}
       />
+
+      {findingSignal && tab !== 'overview' && !(deleted || archive) && (
+        <AddSignal
+          tab={tab}
+          here={signalsHere}
+          search={searchSignals}
+          onAdd={addFound}
+          // Opened, never toggled shut: the row says Added, so it shows the signal even when it is open already.
+          onOpenHere={(s) => (setFindingSignal(false), go({ name: 'project', d: project.id, slug: project.title, view, tab, entry: s.d }))}
+          onClose={() => setFindingSignal(false)}
+        />
+      )}
 
       {dialog === 'issue' && !archive && (
         <NewIssueDialog
