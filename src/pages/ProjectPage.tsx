@@ -1619,7 +1619,8 @@ export function ProjectPage({
           here={signalsHere}
           search={searchSignals}
           onAdd={addFound}
-          onOpenHere={(s) => (setFindingSignal(false), openSignal(tab, s.d))}
+          // Opened, never toggled shut: the row says Added, so it shows the signal even when it is open already.
+          onOpenHere={(s) => (setFindingSignal(false), go({ name: 'project', d: project.id, slug: project.title, view, tab, entry: s.d }))}
           onClose={() => setFindingSignal(false)}
         />
       )}

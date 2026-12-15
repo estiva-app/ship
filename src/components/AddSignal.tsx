@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CommandPalette, CommandPaletteSearch, type CommandPaletteRow } from '@estiva-app/ui'
-import type { SignalHit } from '@/api/signalSearch'
+import type { SignalHit, SignalSearch } from '@/api/signalSearch'
 import type { SignalTab } from '@/api/useSuggestedSignals'
 
 /** How long typing pauses before the relay is asked, as Ctrl+K waits. */
@@ -23,11 +23,18 @@ const PLACEHOLDER: Record<SignalTab, string> = {
   issues: 'Find a To-do…',
 }
 
+const GROUP: Record<SignalTab, string> = {
+  insights: 'Insights',
+  risks: 'Risks and questions',
+  journal: 'Decisions and updates',
+  issues: 'To-dos',
+}
+
 export interface AddSignalProps {
   tab: SignalTab
   /** The signals this project has already: shown as added, opened rather than added again. */
   here: ReadonlySet<string>
-  search: (text: string, tab: SignalTab) => Promise<SignalHit[]>
+  search: (text: string, tab: SignalTab) => Promise<SignalSearch>
   /** Resolves true once the add is written; the window closes then. */
   onAdd: (signal: SignalHit) => Promise<boolean>
   onOpenHere: (signal: SignalHit) => void
@@ -41,7 +48,7 @@ export interface AddSignalProps {
  */
 export function AddSignal({ tab, here, search, onAdd, onOpenHere, onClose }: AddSignalProps) {
   const [query, setQuery] = useState('')
-  const [found, setFound] = useState<{ asked: string; hits: SignalHit[] } | 'failed' | undefined>()
+  const [found, setFound] = useState<({ asked: string } & SignalSearch) | { asked: string; failed: true } | undefined>()
   const [adding, setAdding] = useState(false)
   const asked = query.trim()
   useEffect(() => {
@@ -49,19 +56,24 @@ export function AddSignal({ tab, here, search, onAdd, onOpenHere, onClose }: Add
     let live = true
     const timer = setTimeout(() => {
       search(asked, tab)
-        .then((hits) => live && setFound({ asked, hits }))
-        .catch(() => live && setFound('failed'))
+        .then((answer) => live && setFound({ asked, ...answer }))
+        .catch(() => live && setFound({ asked, failed: true }))
     }, SEARCH_PAUSE_MS)
     return () => {
       live = false
       clearTimeout(timer)
     }
   }, [asked, tab, search])
-  const hits = typeof found === 'object' && asked ? found.hits : []
+  const hits = found && 'hits' in found && asked ? found.hits : []
+  const failed = !!found && 'failed' in found && found.asked === asked
+  // The relay's page was full and none were of this tab's words: they may be past it, so "Nothing found" would mislead.
+  const crowded = !!found && 'full' in found && found.full && found.asked === asked
+  // The word only where a tab holds several (Risks & questions, the Journal): on Insights or Issues it says nothing new.
+  const manyWords = tab === 'risks' || tab === 'journal'
   const rows: CommandPaletteRow[] = hits.map((hit) => ({
     id: hit.address,
     label: hit.title,
-    description: WORD_LABEL[hit.word] ?? hit.word,
+    ...(manyWords ? { description: WORD_LABEL[hit.word] ?? hit.word } : {}),
     ...(here.has(hit.d) ? { aside: 'Added' } : {}),
     onSelect: () => {
       if (here.has(hit.d)) return onOpenHere(hit)
@@ -70,16 +82,16 @@ export function AddSignal({ tab, here, search, onAdd, onOpenHere, onClose }: Add
       void onAdd(hit).then((ok) => (ok ? onClose() : setAdding(false)))
     },
   }))
-  const waiting = asked && (found === undefined || (typeof found === 'object' && found.asked !== asked))
+  const waiting = asked && (found === undefined || found.asked !== asked)
   return (
     <CommandPalette open onOpenChange={(open) => !open && onClose()} label="Add signal">
       <CommandPaletteSearch
         query={query}
         onQueryChange={setQuery}
         placeholder={PLACEHOLDER[tab]}
-        groups={rows.length ? [{ label: 'Signals', rows }] : []}
+        groups={rows.length ? [{ label: GROUP[tab], rows }] : []}
         pending={adding ? 'Adding…' : waiting ? 'Searching…' : undefined}
-        empty={found === 'failed' ? 'Signals could not be searched. Try again.' : asked ? 'Nothing found' : 'Type to find a signal.'}
+        empty={failed ? 'Signals could not be searched. Try again.' : crowded ? 'None found yet. Type more of its title.' : asked ? 'Nothing found' : 'Type to find a signal.'}
       />
     </CommandPalette>
   )

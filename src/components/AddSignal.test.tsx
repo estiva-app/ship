@@ -48,7 +48,7 @@ describe('AddSignal, the window a project tab finds a signal in', () => {
   it('adds a found signal and closes once it is written', async () => {
     const onAdd = vi.fn(async () => true)
     const onClose = vi.fn()
-    render(<AddSignal tab="insights" here={new Set()} search={async () => [hit('i1', 'Pricing is per seat')]} onAdd={onAdd} onOpenHere={vi.fn()} onClose={onClose} />)
+    render(<AddSignal tab="insights" here={new Set()} search={async () => ({ hits: [hit('i1', 'Pricing is per seat')], full: false })} onAdd={onAdd} onOpenHere={vi.fn()} onClose={onClose} />)
     await type('Pric')
     fireEvent.click(screen.getByText('Pricing is per seat'))
     await act(async () => {})
@@ -59,7 +59,7 @@ describe('AddSignal, the window a project tab finds a signal in', () => {
   it('shows one already on the project as Added and opens it instead of adding it again', async () => {
     const onAdd = vi.fn(async () => true)
     const onOpenHere = vi.fn()
-    render(<AddSignal tab="insights" here={new Set(['i1'])} search={async () => [hit('i1', 'Pricing is per seat')]} onAdd={onAdd} onOpenHere={onOpenHere} onClose={vi.fn()} />)
+    render(<AddSignal tab="insights" here={new Set(['i1'])} search={async () => ({ hits: [hit('i1', 'Pricing is per seat')], full: false })} onAdd={onAdd} onOpenHere={onOpenHere} onClose={vi.fn()} />)
     await type('Pric')
     expect(screen.getByText('Added')).toBeTruthy()
     fireEvent.click(screen.getByText('Pricing is per seat'))
@@ -68,14 +68,21 @@ describe('AddSignal, the window a project tab finds a signal in', () => {
   })
 
   it('says Nothing found when the search finds nothing', async () => {
-    render(<AddSignal tab="risks" here={new Set()} search={async () => []} onAdd={vi.fn()} onOpenHere={vi.fn()} onClose={vi.fn()} />)
+    render(<AddSignal tab="risks" here={new Set()} search={async () => ({ hits: [], full: false })} onAdd={vi.fn()} onOpenHere={vi.fn()} onClose={vi.fn()} />)
     await type('zzz')
     expect(screen.getByText('Nothing found')).toBeTruthy()
   })
 
+  it('asks for more of the title, never Nothing found, when the relay’s page was full of other words', async () => {
+    render(<AddSignal tab="insights" here={new Set()} search={async () => ({ hits: [], full: true })} onAdd={vi.fn()} onOpenHere={vi.fn()} onClose={vi.fn()} />)
+    await type('pricing')
+    expect(screen.getByText('None found yet. Type more of its title.')).toBeTruthy()
+    expect(screen.queryByText('Nothing found')).toBeNull()
+  })
+
   it('stays open when the add is refused', async () => {
     const onClose = vi.fn()
-    render(<AddSignal tab="insights" here={new Set()} search={async () => [hit('i1', 'Pricing')]} onAdd={async () => false} onOpenHere={vi.fn()} onClose={onClose} />)
+    render(<AddSignal tab="insights" here={new Set()} search={async () => ({ hits: [hit('i1', 'Pricing')], full: false })} onAdd={async () => false} onOpenHere={vi.fn()} onClose={onClose} />)
     await type('Pric')
     fireEvent.click(screen.getByText('Pricing'))
     await act(async () => {})

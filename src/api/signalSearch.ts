@@ -59,15 +59,23 @@ export function signalHits(found: readonly FileFields[], order: readonly string[
  * The signals whose current title, summary or text holds `text` (the relay's search by fields, SPEC §6.13), of the
  * tab's words. Search cannot ask for a word, so the word is kept after the hit, from one page of the relay's answer.
  */
-export async function searchSignals(text: string, tab: SignalTab): Promise<SignalHit[]> {
+export async function searchSignals(text: string, tab: SignalTab): Promise<SignalSearch> {
   const wanted = text.trim()
-  if (!wanted) return []
+  if (!wanted) return { hits: [], full: false }
   const { matches } = await relay.queryWithMatches([{ kinds: [HIGHLIGHT_KIND], search: wanted, limit: PAGE, fields: 'newest' }] as never)
   const order = matches.map((m) => m.a)
+  // A full page may hold more of other words than the relay answered: the tab's word can sit beyond it.
+  const full = matches.length >= PAGE
   const ds = [...new Set(order.filter((a) => a.startsWith(`${HIGHLIGHT_KIND}:`)).map((a) => a.split(':').slice(2).join(':')))]
-  if (!ds.length) return []
+  if (!ds.length) return { hits: [], full }
   const found = await listFiles(loadQuery(), { kinds: [HIGHLIGHT_KIND], '#d': ds })
-  return signalHits(found, order, WORDS_OF[tab])
+  return { hits: signalHits(found, order, WORDS_OF[tab]), full }
+}
+
+/** One search's answer: the tab's signals found, and whether the relay's page was full (more may match). */
+export interface SignalSearch {
+  hits: SignalHit[]
+  full: boolean
 }
 
 /** The relay's refusal of an add some reader of the project could not read, in the words a person sees. */

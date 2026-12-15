@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useToast } from '@/components/ui/Toast'
 import { signalSuggestionWrites } from '@/api/writes'
 import type { SuggestedSignal } from '@/api/useSuggestedSignals'
@@ -105,6 +105,7 @@ export function useSuggestionActions(project: Project | undefined, say: Say, rer
  */
 export function useFoundSignalAdd(project: Project | undefined, say: Say, reread: () => Promise<void>) {
   const { showToast } = useToast()
+  const undoing = useRef(new Set<string>())
   return useCallback(
     async (signal: SignalHit): Promise<boolean> => {
       if (!project) return false
@@ -122,11 +123,16 @@ export function useFoundSignalAdd(project: Project | undefined, say: Say, reread
         ...(added
           ? {
               actionLabel: 'Undo',
-              onAction: () =>
+              // One undo per add: a second press while it is written writes nothing.
+              onAction: () => {
+                if (undoing.current.has(added.id)) return
+                undoing.current.add(added.id)
                 void signalSuggestionWrites.undoAdd(added).then(async (undone) => {
                   if (!undone.ok) say('Couldn’t undo. Try again.', 'error')
                   await reread()
-                }),
+                  undoing.current.delete(added.id)
+                })
+              },
             }
           : {}),
       })
