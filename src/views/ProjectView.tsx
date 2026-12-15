@@ -162,6 +162,8 @@ export interface ProjectViewProps {
   suggested?: (tab: ProjectTab) => ReactNode
   /** Whether a suggestion waits on a tab: the tab's dot, and no empty line under Newly suggested. */
   suggestedOn?: (tab: ProjectTab) => boolean
+  /** Add signal on every tab but Overview: find a signal of the tab's word and add it. Absent where nothing is written. */
+  onAddSignal?: () => void
 }
 
 /**
@@ -181,7 +183,7 @@ const withWaiting = (waitsOn: (tab: ProjectTab) => boolean, tabs: { id: ProjectT
   tabs.map((t) => (waitsOn(t.id) ? { ...t, unread: true } : t))
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, readers, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, suggested, suggestedOn }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, readers, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, suggested, suggestedOn, onAddSignal }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -249,6 +251,12 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
                 onChange={onView}
                 size="small"
               />
+            )}
+            {/* A signal of the tab's word found and added by hand (Miky, 15 Dec); a To-do lands in Scope to decide. */}
+            {onAddSignal && tab !== 'overview' && (
+              <Button variant="outlined" onClick={onAddSignal} disabledReason={readOnlyReason}>
+                Add signal
+              </Button>
             )}
             {/* Not on the Journal: what is written there is an update or a decision, never an issue. The row keeps its height. */}
             {onAddIssue && (tab === 'overview' || tab === 'issues') && (

@@ -1709,10 +1709,11 @@ export class Store {
   /**
    * Add a suggested signal to a project (HIGH-6): the project lists it, a `lists:<d>` = `true` change on the project
    * (SPEC §6.14) marked as accepting Claude's suggestion (§6.16), signed by the person who pressed Add. The signal
-   * itself is not changed; the add keeps it for the project's readers.
+   * itself is not changed; the add keeps it for the project's readers. With no `suggestion`, a signal a person found on
+   * the project's tab: the same change, accepting nothing.
    * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-that-uses-a-signal-lists-it-on-its-own-file-and-the-add-counts-for-that-files-readers.md
    */
-  async addSuggestedSignal(args: { project: ListHolder; signal: string; suggestion: string; marker?: string }): Promise<PublishResult & { added?: SignedEvent }> {
+  async addSuggestedSignal(args: { project: ListHolder; signal: string; suggestion?: string; marker?: string }): Promise<PublishResult & { added?: SignedEvent }> {
     const told = args.marker ? await this.toldTags(args.marker) : []
     const [kind, pubkey, ...d] = args.project.address.split(':')
     const pointer = { kind: Number(kind), pubkey: pubkey!, d: d.join(':') }
@@ -1727,7 +1728,9 @@ export class Store {
       value: 'true',
       prev,
       build: (input) => {
-        const entry = answering(planListInTopic(this.signer.pubkey, input.createdAtMs, { topic: args.project, file: args.signal, prev: input.prev })[0]!, args.suggestion, 'accepts')
+        const listed = planListInTopic(this.signer.pubkey, input.createdAtMs, { topic: args.project, file: args.signal, prev: input.prev })[0]!
+        // Found on the tab, no suggestion behind it: the same add, naming none (Miky, 15 Dec).
+        const entry = args.suggestion ? answering(listed, args.suggestion, 'accepts') : listed
         return told.length ? { ...entry, tags: [...entry.tags, ...told] } : entry
       },
       sign: (event) => this.signer.sign(event),

@@ -138,6 +138,14 @@ sent = []
 await store.setListedInTopic({ topic: { address: ISSUE, folder: TEAM }, file: 's7', listed: false, marker: MARKER })
 check('Taking it off names nobody', tag(sent.at(-1)!, 'value')?.[1] === 'false' && toldOf(sent.at(-1)!) === '[]', toldOf(sent.at(-1)!))
 
+// 5. A signal found on the project's tab (Miky, 15 Dec): the same add naming no suggestion, telling its marker.
+sent = []
+const found = await store.addSuggestedSignal({ project: { address: PROJECT, folder: TEAM }, signal: 's10', marker: MARKER })
+const foundAdd = sent.at(-1)!
+check('Add of a found signal lists it on the project, signed by the person', found.ok && sent.length === 1 && foundAdd.kind === 1851 && tag(foundAdd, 'a')?.[1] === PROJECT && tag(foundAdd, 'field')?.[1] === 'lists:s10' && tag(foundAdd, 'value')?.[1] === 'true' && foundAdd.pubkey === ME, JSON.stringify(foundAdd?.tags))
+check('…naming no suggestion', !foundAdd.tags.some((t) => t[0] === 'e'), JSON.stringify(foundAdd.tags))
+check('…and telling whoever marked it', toldOf(foundAdd) === JSON.stringify([['p', MARKER], ['t', 'told']]), toldOf(foundAdd))
+
 Date.now = realNow
 if (failures) {
   console.log(`\n${failures} failed`)

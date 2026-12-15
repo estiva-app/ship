@@ -102,11 +102,16 @@ async function publish(action: () => Promise<PublishResult>): Promise<WriteResul
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-that-uses-a-signal-lists-it-on-its-own-file-and-the-add-counts-for-that-files-readers.md
  */
 export const signalSuggestionWrites = {
-  /** The add's signed entry on success, for Undo. */
-  async add(project: Project, signal: SuggestedSignal): Promise<WriteResult & { added?: SignedEvent }> {
+  /** The add's signed entry on success, for Undo. A signal found on the tab has no suggestion: the add names none. */
+  async add(project: Project, signal: Pick<SuggestedSignal, 'd' | 'markedBy'> & { suggestion?: { id: string } }): Promise<WriteResult & { added?: SignedEvent }> {
     let added: SignedEvent | undefined
     const written = await publish(async () => {
-      const result = await store.addSuggestedSignal({ project: { address: project.addr, folder: project.contentFolder }, signal: signal.d, suggestion: signal.suggestion.id, marker: signal.markedBy })
+      const result = await store.addSuggestedSignal({
+        project: { address: project.addr, folder: project.contentFolder },
+        signal: signal.d,
+        ...(signal.suggestion ? { suggestion: signal.suggestion.id } : {}),
+        marker: signal.markedBy,
+      })
       added = result.added
       return result
     })

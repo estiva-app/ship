@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { useToast } from '@/components/ui/Toast'
 import { signalSuggestionWrites } from '@/api/writes'
 import type { SuggestedSignal } from '@/api/useSuggestedSignals'
+import { addRefusal, type SignalHit } from '@/api/signalSearch'
 import type { Project } from '@/nostr/files'
 import type { Say } from './act'
 
@@ -96,4 +97,41 @@ export function useSuggestionActions(project: Project | undefined, say: Say, rer
   )
 
   return { busy, gone, add: (s: SuggestedSignal) => void add(s), decline: (s: SuggestedSignal) => void decline(s) }
+}
+
+/**
+ * Add on a signal found on the project's tab (Miky, 15 Dec): the same add as a suggestion's, naming none, with Undo in
+ * its toast. A refusal because someone on the project cannot read the signal says so in plain words.
+ */
+export function useFoundSignalAdd(project: Project | undefined, say: Say, reread: () => Promise<void>) {
+  const { showToast } = useToast()
+  return useCallback(
+    async (signal: SignalHit): Promise<boolean> => {
+      if (!project) return false
+      const written = await signalSuggestionWrites.add(project, signal)
+      if (!written.ok) {
+        console.warn('[found] add refused', written.reason)
+        say(addRefusal(written.reason), 'error')
+        return false
+      }
+      const added = 'added' in written ? written.added : undefined
+      await reread()
+      showToast({
+        label: 'Added to this project',
+        type: 'success',
+        ...(added
+          ? {
+              actionLabel: 'Undo',
+              onAction: () =>
+                void signalSuggestionWrites.undoAdd(added).then(async (undone) => {
+                  if (!undone.ok) say('Couldn’t undo. Try again.', 'error')
+                  await reread()
+                }),
+            }
+          : {}),
+      })
+      return true
+    },
+    [project, say, reread, showToast],
+  )
 }
