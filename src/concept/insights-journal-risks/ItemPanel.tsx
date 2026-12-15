@@ -64,6 +64,8 @@ function useOf(item: Item): NonNullable<Item['use']> {
     addedBy: waiting ? by : (item.acceptedBy ?? by),
     added: item.at,
     ...(item.severity ? { severity: item.severity } : {}),
+    // Did it help here, as the signal's own count says so far (its life grows it, 15 Dec).
+    ...(item.helps ? { helped: { up: item.helps.helped, down: item.helps.wrong } } : {}),
     history: [
       ...(item.acceptedBy && by.bot ? [{ by: item.acceptedBy.name, what: 'accepted it', ago: item.at }] : []),
       ...(item.severity ? [{ by: by.name, what: `set severity ${item.severity}`, ago: item.at }] : []),
@@ -118,7 +120,7 @@ export function ItemPanel({ item: given, me = 'miky', here, onClose, onDecide, d
         <div className="flex flex-col gap-6 px-4 pb-6 pt-4">
           {/* 14 Dec: opened where it is used, the panel is about this place's use (UseDetail). */}
           {item.use ? (
-            <UseDetail item={item} accepted={accepted} />
+            <UseDetail item={item} accepted={accepted} me={me} />
           ) : (
             <>
               <ItemFields key={item.id} item={item} me={me} title={<span className="text-h4 text-text-primary">{item.title}</span>} words={<ItemWords item={item} />} settled={settled} onSettle={setSettled} />

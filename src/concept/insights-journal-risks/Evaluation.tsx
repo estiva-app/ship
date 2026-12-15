@@ -79,7 +79,11 @@ function verdictOf(item: Item, me: string, shared: boolean): string {
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** How it held up, as a section after what it says: shown once it is in and something has happened to it. */
-export function HeldUp({ item, me = "miky" }: { item: Item; me?: string }) {
+/**
+ * `bare` (15 Dec, Miky: "Yes, redraw it" in the use view): inside a use's Impact, which has its own heading and its own
+ * "did it help" thumbs, so no section and no Thumbs line; the stage, a replacement and its reason, and the close.
+ */
+export function HeldUp({ item, me = "miky", bare = false }: { item: Item; me?: string; bare?: boolean }) {
   const [shared, setShared] = useState(!!item.heldUp?.outcome?.shared);
   const h = item.heldUp;
   const [reason, setReason] = useState<string>(h?.replaced?.reason ?? "facts");
@@ -99,14 +103,13 @@ export function HeldUp({ item, me = "miky" }: { item: Item; me?: string }) {
         },
       }
     : item;
-  return (
-    <PanelSection title="How it held up">
+  const body = (
       <div className="flex flex-col gap-3">
         <span className="text-body-2-strong text-text-primary">
           {verdictOf(now, me, shared)}
         </span>
         <div className="flex flex-col gap-2">
-          {(up > 0 || down > 0) && (
+          {!bare && (up > 0 || down > 0) && (
             <Property label="Thumbs" className="items-start">
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-caption text-text-primary">
@@ -120,7 +123,7 @@ export function HeldUp({ item, me = "miky" }: { item: Item; me?: string }) {
               </span>
             </Property>
           )}
-          <ForAgents item={item} />
+          {!bare && <ForAgents item={item} />}
           {h?.replaced && (
             <Property label="Replaced" className="items-start">
               <span className="flex min-w-0 flex-col gap-1">
@@ -218,6 +221,6 @@ export function HeldUp({ item, me = "miky" }: { item: Item; me?: string }) {
           </Card>
         )}
       </div>
-    </PanelSection>
   );
+  return bare ? body : <PanelSection title="How it held up">{body}</PanelSection>;
 }

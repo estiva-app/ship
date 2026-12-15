@@ -7,11 +7,12 @@
 import { useState } from 'react'
 import { IconThumbDown, IconThumbUp } from '@tabler/icons-react'
 import { IconButton, Link, Property, Select } from '@estiva-app/ui'
+import { HeldUp } from './Evaluation'
 import { PanelSection, Quiet } from './PanelParts'
 import { SEVERITIES, type Item } from './fixtures'
 
 /** The use view's body, in place of the full detail, when the item carries its use. */
-export function UseDetail({ item, accepted }: { item: Item; accepted: boolean }) {
+export function UseDetail({ item, accepted, me = 'miky' }: { item: Item; accepted: boolean; me?: string }) {
   const use = item.use
   const [severity, setSeverity] = useState<string>(use?.severity ?? '')
   const [when, setWhen] = useState<string>(use?.later ? 'Later' : 'Now')
@@ -51,7 +52,8 @@ export function UseDetail({ item, accepted }: { item: Item; accepted: boolean })
       </PanelSection>
       {/* Impact here: what the dreaming loop found at the close, and whether it helped. */}
       <PanelSection title="Impact">
-        <Quiet>{use.verdict ?? 'Still open'}</Quiet>
+        {/* Its life here (Miky, 15 Dec: redraw it): too early, questioned, replaced and why, then the close's reading. */}
+        {item.heldUp || item.helps || item.thumbs ? <HeldUp item={item} me={me} bare /> : <Quiet>{use.verdict ?? 'Still open'}</Quiet>}
         <span className="flex items-center gap-1">
           <IconButton variant="muted" pressed={mine === 'up'} tooltip="It helped" aria-label="It helped" onClick={() => setMine(mine === 'up' ? undefined : 'up')}>
             <IconThumbUp size={16} stroke={1.5} />

@@ -9,14 +9,14 @@ import { SIDEBAR_PROJECTS } from '@/fixtures/projects'
 import { InitiativePage, ProjectPage } from './Pages'
 import { INITIATIVES } from './lens'
 import { DeskPage } from './Desk'
-import { USED } from './fixtures'
+import { LIFE, USED } from './fixtures'
 import { PICTURES, TEAMS, TEAM_ID, YOURS } from './ShipParts'
 
 /**
  * CONCEPT — Signals in Ship (prototype issue 009bc509), cut on 15 Dec to the stories that carry the idea (Miky: "it's
  * not about every scenario… it's about communicating the idea"). A signal is made where the words are (Leaf, Peek: the
  * other side, in Leaf's concept/highlights-in-leaf); Ship uses it in a project. Read in order: a project's signals,
- * one signal where it is used, a question decided, then across projects. Drawn on today's shell and pages.
+ * one signal where it is used and its life there, a question decided, then across projects. Drawn on today's shell and pages.
  */
 // Topics are Initiatives here (Miky, 18 Nov), each folding to its projects; one project is in both.
 const SIDEBAR_INITIATIVES = INITIATIVES.map((n) => ({
@@ -71,9 +71,17 @@ export const Risks: Story = { name: '4 · Its risks and questions', render: () =
  * History. Accept beside the type.
  */
 export const OneSignalHere: Story = { name: '5 · One signal, where it is used', render: () => <Shell><ProjectPage start="journal" open="j7" swap={USED} /></Shell> }
+/** A Decision's life where it is used, 1 of 4: fresh. Impact: "Too early to tell", two said it helped. */
+export const Life1Fresh: Story = { name: '6 · Its life: too early to tell', render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[0]} /></Shell> }
+/** 2 of 4: Katerina says it's wrong. Impact: "Questioned"; Miky, who decided it, sees her words. */
+export const Life2Questioned: Story = { name: '7 · Questioned', render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[1]} /></Shell> }
+/** 3 of 4: replaced after seven weeks. Miky says why — the facts changed, or it was wrong — so a call that met new facts is not counted as a bad one. */
+export const Life3Replaced: Story = { name: '8 · Replaced, and why', render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[2]} /></Shell> }
+/** 4 of 4: the project is done. The dreaming loop reads how it held up, judged on what was known on the day, and what Claude learns; Miky sees it first and shares it. */
+export const Life4HowItHeldUp: Story = { name: '9 · How it held up', render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[3]} /></Shell> }
 /** A Question with its researched options and brief, decided here: it ends as a Decision on the Journal. */
-export const Decide: Story = { name: '6 · Deciding a question', render: () => <Shell><ProjectPage start="risks" deciding="r9" /></Shell> }
+export const Decide: Story = { name: '10 · Deciding a question', render: () => <Shell><ProjectPage start="risks" deciding="r9" /></Shell> }
 /** An Initiative is a lens: the signals of every project it lists, in one place. */
-export const AcrossAnInitiative: Story = { name: '7 · Across an Initiative', render: () => <Shell initiative="ini1"><InitiativePage id="ini1" start="insights" /></Shell> }
+export const AcrossAnInitiative: Story = { name: '11 · Across an Initiative', render: () => <Shell initiative="ini1"><InitiativePage id="ini1" start="insights" /></Shell> }
 /** Your Desk: what waits on you across everything, then what happened, by Initiative or by project. */
-export const YourDesk: Story = { name: '8 · Your Desk', render: () => <Shell current="desk"><DeskPage variant="feed" /></Shell> }
+export const YourDesk: Story = { name: '12 · Your Desk', render: () => <Shell current="desk"><DeskPage variant="feed" /></Shell> }
