@@ -15,7 +15,8 @@ import { ProjectJournal } from '@/components/JournalList'
 import { JOURNAL_ENTRIES, JOURNAL_PEOPLE } from '@/fixtures/journal'
 import { DocumentPage, DocumentsList } from './DocumentsTab'
 import { SignalColumn } from './SignalColumn'
-import { Blockers, SignalsTab } from './SignalsTab'
+import { Important, useSignalsTab } from './SignalsTab'
+import { DESCRIPTION } from './description'
 import { useConcept } from './state'
 
 /** A project on today's Ship, with the prototype's tabs: Overview, Issues, Signals, Journal, Documents. */
@@ -27,6 +28,7 @@ function ProjectStory({ startTab = 'overview', startDoc, startSignals }: { start
   const [open, setOpen] = useState<string | undefined>()
   const opened = open ? concept.signals.find((s) => s.id === open) : undefined
   const page = tab === 'documents' && !!concept.openDoc
+  const signalsTab = useSignalsTab({ concept, ...(open ? { openId: open } : {}), onOpen: setOpen, onBrainstorm: (ids) => (concept.brainstorm(ids), setOpen(undefined), setTab('documents')) })
   return (
     <div className="h-screen">
       <AppShell
@@ -37,7 +39,7 @@ function ProjectStory({ startTab = 'overview', startDoc, startSignals }: { start
         <ProjectView
           crumbs={{ projectsHref: '#/projects', title: 'Shaping in Ship' }}
           team={{ id: '7b32200c-e4c0-4216-b79a-8490fc05e0bd', name: 'Estiva HQ' }}
-          header={{ title: 'Shaping in Ship', summary: 'Where a project’s ideas get worked out, with Katerina and Claude, before they are issues.', description: 'Signals come in on the Signals tab. Shaping happens in Documents, written by hand or with Claude, with the signals beside the page.', descriptionFormat: 'marker', archived: false, onRename: () => true, onSummarize: async () => true, onDescribe: () => true }}
+          header={{ title: 'Shaping in Ship', summary: 'Where a project’s ideas get worked out, with Katerina and Claude, before they are issues.', description: DESCRIPTION, descriptionFormat: 'marker', archived: false, onRename: () => true, onSummarize: async () => true, onDescribe: () => true }}
           tab={tab}
           onTab={(t) => (setTab(t), setOpen(undefined))}
           view={view}
@@ -54,14 +56,15 @@ function ProjectStory({ startTab = 'overview', startDoc, startSignals }: { start
           menu={{ archive: 'none', onMove: fn(), onCopyLink: fn(), onArchive: fn(), onDelete: fn() }}
           comments={{ ...side.comments, shown: false }}
           overview={side.overview}
-          onAddSignal={fn()}
+          {...(signalsTab.selecting && tab === 'signals' ? {} : { onAddSignal: fn() })}
           entryColumn={opened && !page ? <SignalColumn signal={opened} docs={concept.docs} onClose={() => setOpen(undefined)} /> : undefined}
           journal={<ProjectJournal read={{ state: 'ready', entries: JOURNAL_ENTRIES }} onRetry={fn()} nameOf={JOURNAL_PEOPLE.nameOf} pictureOf={JOURNAL_PEOPLE.pictureOf} isNew={() => false} onOpen={fn()} onAnswer={fn()} />}
           concept={{
-            blockers: <Blockers signals={concept.signals} onOpen={setOpen} />,
-            signals: <SignalsTab signals={concept.signals} docs={concept.docs} {...(open ? { openId: open } : {})} onOpen={setOpen} onRemove={concept.remove} onPutBack={concept.putBack} />,
+            blockers: <Important signals={concept.signals} onOpen={setOpen} />,
+            signals: signalsTab.body,
             documents: page ? <DocumentPage concept={concept} {...(startSignals === false ? { startSignals } : {})} /> : <DocumentsList concept={concept} />,
             page,
+            ...(tab === 'signals' ? { end: signalsTab.end } : {}),
             ...(tab === 'documents' && !page
               ? {
                   end: (
@@ -86,10 +89,10 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Overview: the title, the summary, its fields, and the Blockers, the one kind of signal that needs you now. */
-export const Overview: Story = { name: '1 · Overview, with its blockers', render: () => <ProjectStory /> }
+/** Overview: the title, the summary, its fields, the description, and the Important signals side by side. */
+export const Overview: Story = { name: '1 · Overview, with what is important', render: () => <ProjectStory /> }
 
-/** Signals: what came in. Not used yet is the default view; × removes one from the project, Removed brings it back. */
+/** Signals: all of them. Filter chooses types and whether one is used yet; View shows boxes or a table. Tick some to act. */
 export const Signals: Story = { name: '2 · Signals', render: () => <ProjectStory startTab="signals" /> }
 
 /** Documents: the project's pages, written by hand or made by Claude, and what each became. */

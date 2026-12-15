@@ -24,7 +24,12 @@ export interface Signal {
   places: string[]
   /** The places it was removed from: their Removed view brings it back. */
   removed?: string[]
+  /** Marked important by someone on the project: shown on Overview with the Blockers, which are important by their word. */
+  important?: boolean
 }
+
+/** What Overview shows: every Blocker, and anything marked important. */
+export const isImportant = (s: Signal) => s.word === 'blocker' || !!s.important
 
 export type Block =
   | { id: string; kind: 'heading' | 'text'; text: string }
@@ -63,7 +68,7 @@ export const SIGNALS: Signal[] = [
   { id: 's3', word: 'idea', title: 'A Documents tab under the project', quote: 'Create Documents tab where you can add new documents under the project with your brainstorming.', by: 'Miky', where: 'a Claude session', places: [THIS] },
   { id: 's4', word: 'idea', title: 'Signals as a sidebar in any editor', quote: 'Even in Leaf you can open Signals as a sidebar and use it for inspiration.', by: 'Miky', where: 'a Claude session', places: [THIS, 'i-osnova'] },
   { id: 's5', word: 'insight', title: 'Linear keeps project documents beside the issues', by: 'Claude', where: 'Leaf · Brainstorm: where shaping happens', places: [THIS] },
-  { id: 's6', word: 'concern', title: 'Thinking done with Claude gets lost in the chat', by: 'Claude', where: 'a Claude session', places: [THIS] },
+  { id: 's6', word: 'concern', title: 'Thinking done with Claude gets lost in the chat', by: 'Claude', where: 'a Claude session', places: [THIS], important: true },
   { id: 's7', word: 'question', title: 'Does Katerina join a brainstorm while it is still rough?', by: 'Miky', where: 'a Claude session', places: [THIS] },
   { id: 's8', word: 'blocker', title: 'Whose Claude runs in the app, and who pays for it, is not decided', by: 'Claude', where: 'a Claude session', places: [THIS] },
   { id: 's9', word: 'idea', title: 'Basecamp’s Card Table: Not now and Done beside the cards', by: 'Miky', where: 'a Claude session', places: [THIS], removed: [THIS] },
@@ -71,6 +76,8 @@ export const SIGNALS: Signal[] = [
   { id: 's11', word: 'concern', title: 'Ship takes 5–10 seconds to open on a large workspace', by: 'Claude', where: 'Leaf · Speed plan', places: ['i-osnova'] },
   { id: 's12', word: 'idea', title: 'Teams and Topics at the top, no Folders', by: 'Miky', where: 'Leaf · Universal navigation', places: ['t-navigation'] },
   { id: 's13', word: 'question', title: 'Is a Topic the same thing in Peek, Ship and Leaf?', by: 'Katerina', where: 'Peek · Navigation', places: ['t-navigation'] },
+  // A number worth keeping in sight: marked important, so it sits on Overview beside the blocker.
+  { id: 's14', word: 'insight', title: '56 To-dos were filed in one week while 59 issues closed', quote: '1–7 Oct: the agent filed 56 follow-ups while 59 issues closed.', by: 'Claude', where: 'Process review, 7 Oct', places: [THIS], important: true },
 ]
 
 let next = 0
