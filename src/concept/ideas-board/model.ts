@@ -13,7 +13,7 @@ export interface Item {
   quote?: string
   by: string
   where: string
-  /** Woke up from Sleep on it, because something new mentioned it. */
+  /** Came back from On hold, because something new mentioned it. */
   cameBack?: string
 }
 

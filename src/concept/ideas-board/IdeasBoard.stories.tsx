@@ -13,7 +13,14 @@ import type { ProjectTab } from '@/router'
 import type { SidebarTopic } from '@/lib/topics'
 import { ProjectView } from '@/views/ProjectView'
 import { TopicView, type TopicPageView } from '@/views/TopicView'
-import { ByProject, IdeasBoard } from './IdeasBoard'
+import { AddedSignals } from '@/components/AddedSignals'
+import { ProjectJournal } from '@/components/JournalList'
+import { JournalEntryPanel } from '@/components/JournalEntryColumn'
+import { JOURNAL_ENTRIES, JOURNAL_HISTORY, JOURNAL_PEOPLE, JOURNAL_TEXT } from '@/fixtures/journal'
+import type { AddedSignal } from '@/api/useAddedSignals'
+import type { JournalEntry } from '@/api/useJournal'
+import { ByProject, IdeasBoard, IdeasColumn, SignalPanel, useIdeas } from './IdeasBoard'
+import { ADDED } from './added'
 import { INITIATIVE_BOARD, INITIATIVE_PROJECTS, PROJECT_BOARD, PROJECT_UNSORTED, type Board } from './model'
 
 const TOPICS: SidebarTopic[] = [{ id: `30840:${'a'.repeat(64)}:signals`, title: 'Signals', href: '#/topic/signals', work: [] }]
@@ -37,6 +44,31 @@ function ProjectStory({ board, startOpen, startTab = 'ideas' }: { board: Board; 
   const [tab, setTab] = useState<ProjectTab>(startTab)
   const [view, setView] = useState<'table' | 'board'>('table')
   const side = useSideColumn('comments')
+  const ideas = useIdeas(board, startOpen ? { kind: 'stack', id: startOpen } : undefined)
+  // An Insight, a Risk or a Journal entry opened on its tab, in the same right column the board's signals open in.
+  const [signal, setSignal] = useState<AddedSignal | undefined>()
+  const [entry, setEntry] = useState<JournalEntry | undefined>()
+  const [history, setHistory] = useState(false)
+  const column =
+    tab === 'ideas' && ideas.open ? (
+      <IdeasColumn ideas={ideas} place="project" />
+    ) : (tab === 'insights' || tab === 'risks') && signal ? (
+      <SignalPanel item={{ id: signal.d, word: signal.word, title: signal.title, by: signal.markedBy, where: `Leaf · ${signal.page?.title ?? ''}`, ...(signal.quotes[0] ? { quote: signal.quotes[0].start } : {}) }} onClose={() => setSignal(undefined)} />
+    ) : tab === 'journal' && entry ? (
+      <JournalEntryPanel
+        entry={entry}
+        entries={JOURNAL_ENTRIES}
+        nameOf={JOURNAL_PEOPLE.nameOf}
+        text={JOURNAL_TEXT[entry.d] ? { value: JOURNAL_TEXT[entry.d]!, format: 'marker' } : null}
+        history={{ open: history, onOpenChange: setHistory, pending: false, entries: JOURNAL_HISTORY }}
+        commentCount={0}
+        conversation={(frame) => <ThreadListView threads={[]} onStart={fn()} onReply={fn()} frame={frame} className="min-h-0 flex-1" />}
+        onClose={() => setEntry(undefined)}
+      />
+    ) : undefined
+  const signals = (t: 'insights' | 'risks') => (
+    <AddedSignals tab={t} signals={ADDED.filter((s) => s.tab === t)} {...(signal ? { openId: signal.d } : {})} onOpen={setSignal} nameOf={(k) => k} pictureOf={() => undefined} isBot={(k) => k === 'Claude'} />
+  )
   return (
     <Shell>
       <ProjectView
@@ -59,7 +91,10 @@ function ProjectStory({ board, startOpen, startTab = 'ideas' }: { board: Board; 
         menu={{ archive: 'none', onMove: fn(), onCopyLink: fn(), onArchive: fn(), onDelete: fn() }}
         comments={{ ...side.comments, shown: false }}
         overview={side.overview}
-        ideas={<IdeasBoard start={board} place="project" startOpen={startOpen} />}
+        ideas={<IdeasBoard ideas={ideas} />}
+        entryColumn={column}
+        suggested={(t) => (t === 'insights' || t === 'risks' ? signals(t) : null)}
+        journal={<ProjectJournal read={{ state: 'ready', entries: JOURNAL_ENTRIES }} onRetry={fn()} nameOf={JOURNAL_PEOPLE.nameOf} pictureOf={JOURNAL_PEOPLE.pictureOf} isNew={() => false} onOpen={setEntry} onAnswer={fn()} />}
       />
     </Shell>
   )
@@ -80,6 +115,7 @@ const SIGNALS: TopicPageView = {
 function InitiativeStory({ startBy = false }: { startBy?: boolean }) {
   const [by, setBy] = useState<'own' | 'projects'>(startBy ? 'projects' : 'own')
   const [shown, setShown] = useState(false)
+  const ideas = useIdeas(INITIATIVE_BOARD)
   return (
     <Shell topic>
       <TopicView
@@ -105,7 +141,8 @@ function InitiativeStory({ startBy = false }: { startBy?: boolean }) {
               onChange={setBy}
             />
           ),
-          board: by === 'own' ? <IdeasBoard start={INITIATIVE_BOARD} place="initiative" /> : <ByProject projects={INITIATIVE_PROJECTS} />,
+          board: by === 'own' ? <IdeasBoard ideas={ideas} /> : <ByProject projects={INITIATIVE_PROJECTS} />,
+          ...(by === 'own' && ideas.open ? { column: <IdeasColumn ideas={ideas} place="initiative" /> } : {}),
         }}
       />
     </Shell>
@@ -121,8 +158,8 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 /**
- * A project's Ideas tab: Triage and Sleep on it at the top, the board in the middle (its order is the order to tackle
- * things), Not doing at the bottom. Drag a box onto another to stack them; onto its edge to move it.
+ * A project's Ideas tab: Triage at the top, with On hold and Not doing folding beside it; the board below (its order is
+ * the order to tackle things). Drag a box onto another to stack them; onto its edge to move it.
  */
 export const ProjectIdeas: Story = { name: '1 · A project’s ideas', render: () => <ProjectStory board={PROJECT_BOARD} /> }
 
@@ -141,5 +178,11 @@ export const Initiative: Story = { name: '5 · An Initiative’s ideas', render:
 /** The same Initiative, By project: each project's board under its name. */
 export const InitiativeByProject: Story = { name: '6 · By project', render: () => <InitiativeStory startBy /> }
 
-/** Risks without questions: Concerns and Blockers only. */
-export const Risks: Story = { name: '7 · Risks', render: () => <ProjectStory board={PROJECT_BOARD} startTab="risks" /> }
+/** Insights as they are today; open one and it shows in the right column. */
+export const Insights: Story = { name: '7 · Insights', render: () => <ProjectStory board={PROJECT_BOARD} startTab="insights" /> }
+
+/** The Journal as it is today: Decisions, the ones the board decided among them, and Updates. */
+export const Journal: Story = { name: '8 · Journal', render: () => <ProjectStory board={PROJECT_BOARD} startTab="journal" /> }
+
+/** Risks without questions: a Blocker on top, then Concerns. */
+export const Risks: Story = { name: '9 · Risks', render: () => <ProjectStory board={PROJECT_BOARD} startTab="risks" /> }

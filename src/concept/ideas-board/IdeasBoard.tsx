@@ -1,8 +1,11 @@
 import { useState, type DragEvent, type ReactNode } from 'react'
-import { IconArrowBackUp, IconCheck, IconHelp, IconMoon, IconStack2, IconX } from '@tabler/icons-react'
-import { Avatar, Button, Card, Chip, EditableText, EmptyState, IconButton, KindIcon, MetaText, Panel, SectionHeader, Tabs } from '@estiva-app/ui'
+import { IconArrowBackUp, IconCheck, IconHelp, IconPlayerPause, IconStack2, IconX } from '@tabler/icons-react'
+import { Avatar, Button, Card, Chip, CollapsibleSection, EditableText, EmptyState, IconButton, KindIcon, MetaText, Panel, SectionHeader, Tabs } from '@estiva-app/ui'
 import { cn } from '@/lib/cn'
 import { JournalWordChip as WordChip } from '@/components/JournalWordChip'
+import { JournalEntryPanel } from '@/components/JournalEntryColumn'
+import { ThreadListView } from '@/components/conversations/ThreadList'
+import type { JournalEntry } from '@/api/useJournal'
 import type { Board, Cell, Item, Stack, Zone } from './model'
 
 type Where = 'before' | 'after' | 'onto'
@@ -154,24 +157,26 @@ function MadeBox({ made }: { made: Board['made'][string] }) {
   )
 }
 
+/** The board and what is open, shared by the board and the page's right column, where an opened signal shows. */
+export function useIdeas(start: Board, startOpen?: Open) {
+  const [board, setBoard] = useState(start)
+  const [open, setOpen] = useState<Open>(startOpen ?? null)
+  return { board, setBoard, open, setOpen }
+}
+export type Ideas = ReturnType<typeof useIdeas>
+
 export interface IdeasBoardProps {
-  start: Board
-  /** On an Initiative a scope stack can become a project, as well as an issue. */
-  place: 'project' | 'initiative'
-  /** A stack to show open beside the board at the start. */
-  startOpen?: string
+  ideas: Ideas
 }
 
 /**
- * The Ideas tab: Triage and Sleep on it above, the grid of ideas and stacks in the middle (its reading order is the
- * order to tackle them), Not doing below. Drag a box onto another to stack them; onto an edge to move it.
+ * The Ideas tab: Triage above, with On hold and Not doing folding beside it; the grid of ideas and stacks below (its
+ * reading order is the order to tackle them). Drag a box onto another to stack them; onto an edge to move it.
  */
-export function IdeasBoard({ start, place, startOpen }: IdeasBoardProps) {
-  const [board, setBoard] = useState(start)
-  const [open, setOpen] = useState<Open>(startOpen ? { kind: 'stack', id: startOpen } : null)
+export function IdeasBoard({ ideas }: IdeasBoardProps) {
+  const { board, setBoard, open, setOpen } = ideas
   const [dragged, setDragged] = useState<Cell | null>(null)
   const [over, setOver] = useState<{ zone: Zone; at: number; where: Where } | null>(null)
-  const [madeCount, setMadeCount] = useState(1)
 
   const begin = (c: Cell) => (e: DragEvent) => {
     e.dataTransfer.effectAllowed = 'move'
@@ -276,14 +281,51 @@ export function IdeasBoard({ start, place, startOpen }: IdeasBoardProps) {
     </div>
   )
 
+  return (
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        {/* What was marked and not placed yet; beside it, as Basecamp's Triage has Not now, what is on hold and what was
+            ruled out, each folding. Not doing starts folded: nobody needs it at first sight (Miky, 15 Dec). */}
+        <div className="flex gap-4">
+          <section className="flex min-w-0 flex-1 flex-col gap-1">
+            <SectionHeader title="Triage" count={board.zones.triage.length} hover="none" />
+            {zoneBox('triage', board.zones.triage.length ? boxes('triage', 'grid-cols-[repeat(auto-fill,minmax(200px,1fr))]') : <EmptyState scope="rows" message="Nothing new." />)}
+          </section>
+          <div className="flex w-72 shrink-0 flex-col gap-2">
+            {zoneBox(
+              'sleep',
+              <CollapsibleSection title="On hold" icon={<IconPlayerPause size={16} stroke={1.5} />} count={board.zones.sleep.length} defaultOpen contentClassName="pt-1">
+                {board.zones.sleep.length ? boxes('sleep', 'grid-cols-1', true) : <EmptyState scope="rows" message="Nothing on hold." />}
+              </CollapsibleSection>,
+              'border border-dashed border-border-default',
+            )}
+            {zoneBox(
+              'notDoing',
+              <CollapsibleSection title="Not doing" icon={<IconX size={16} stroke={1.5} />} count={board.zones.notDoing.length} defaultOpen={false} contentClassName="pt-1">
+                {board.zones.notDoing.length ? boxes('notDoing', 'grid-cols-1', true) : <EmptyState scope="rows" message="Nothing ruled out." />}
+              </CollapsibleSection>,
+              'border border-dashed border-border-default',
+            )}
+          </div>
+        </div>
+
+        {/* The board: its reading order is the order to tackle things in. */}
+        {zoneBox('grid', board.zones.grid.length ? boxes('grid', 'grid-cols-[repeat(auto-fill,minmax(240px,1fr))]') : <EmptyState scope="section" message="Drag ideas here from Triage." />, 'min-h-40 border border-border-default')}
+      </div>
+  )
+}
+
+/**
+ * What is open on the board, in the page's right column, where Insights, Risks and the Journal open theirs: a stack,
+ * or one signal in Ship's own signal panel. Nothing when nothing is open.
+ */
+export function IdeasColumn({ ideas, place }: { ideas: Ideas; place: 'project' | 'initiative' }) {
+  const { board, setBoard, open, setOpen } = ideas
   const openStack = open?.kind === 'stack' ? board.stacks[open.id] : undefined
   const openItem = open?.kind === 'item' ? board.items[open.id] : undefined
-
   const setStack = (s: Stack) => setBoard((b) => ({ ...b, stacks: { ...b.stacks, [s.id]: s } }))
   const make = (s: Stack, what: 'issue' | 'project') => {
     const id = `made-${s.id}`
-    const ref = what === 'issue' ? `IDE-${madeCount + 1}` : undefined
-    setMadeCount((n) => n + 1)
+    const ref = what === 'issue' ? `IDE-${Object.keys(board.made).length + 1}` : undefined
     setBoard((b) => ({
       ...b,
       made: { ...b.made, [id]: { id, what, ...(ref ? { ref } : {}), title: s.title || 'Untitled', from: s.items.length + s.items.reduce((n, i) => n + (b.todos[i]?.length ?? 0), 0) } },
@@ -296,48 +338,16 @@ export function IdeasBoard({ start, place, startOpen }: IdeasBoardProps) {
     const at = nb.zones.grid.findIndex((x) => x.kind === 'stack' && x.id === s.id)
     setBoard(put(nb, 'grid', at + 1, { kind: 'item', id }))
   }
-
-  return (
-    <div className="flex min-h-0 flex-1 gap-6">
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        {/* What was marked and not placed yet; beside it, what is resting. */}
-        <div className="flex gap-4">
-          <section className="flex min-w-0 flex-1 flex-col gap-1">
-            <SectionHeader title="Triage" count={board.zones.triage.length} hover="none" />
-            {zoneBox('triage', board.zones.triage.length ? boxes('triage', 'grid-cols-[repeat(auto-fill,minmax(200px,1fr))]') : <EmptyState scope="rows" message="Nothing new." />)}
-          </section>
-          <section className="flex w-72 shrink-0 flex-col gap-1">
-            <SectionHeader title="Sleep on it" icon={<IconMoon size={16} stroke={1.5} />} count={board.zones.sleep.length} hover="none" />
-            {zoneBox('sleep', board.zones.sleep.length ? boxes('sleep', 'grid-cols-1', true) : <EmptyState scope="rows" message="Nothing resting." />, 'border border-dashed border-border-default')}
-          </section>
-        </div>
-
-        {/* The board: its reading order is the order to tackle things in. */}
-        {zoneBox('grid', board.zones.grid.length ? boxes('grid', 'grid-cols-[repeat(auto-fill,minmax(240px,1fr))]') : <EmptyState scope="section" message="Drag ideas here from Triage." />, 'min-h-40 border border-border-default')}
-
-        <section className="flex flex-col gap-1">
-          <SectionHeader title="Not doing" icon={<IconX size={16} stroke={1.5} />} count={board.zones.notDoing.length} hover="none" />
-          {zoneBox('notDoing', board.zones.notDoing.length ? boxes('notDoing', 'grid-cols-[repeat(auto-fill,minmax(200px,1fr))]', true) : <EmptyState scope="rows" message="Nothing ruled out." />)}
-        </section>
-      </div>
-
-      {openStack && (
-        <StackPanel
-          board={board}
-          stack={openStack}
-          place={place}
-          onClose={() => setOpen(null)}
-          onChange={setStack}
-          onMake={(what) => make(openStack, what)}
-          onTakeOut={(id) => takeOut(openStack, id)}
-        />
-      )}
-      {openItem && <ItemPanel board={board} item={openItem} onClose={() => setOpen(null)} />}
-    </div>
-  )
+  if (openStack)
+    return (
+      <StackPanel board={board} stack={openStack} place={place} onClose={() => setOpen(null)} onChange={setStack} onMake={(what) => make(openStack, what)} onTakeOut={(id) => takeOut(openStack, id)} />
+    )
+  if (openItem) return <ItemPanel board={board} item={openItem} onClose={() => setOpen(null)} />
+  return null
 }
 
-const SIDE = 'sticky top-0 flex max-h-[calc(100vh-13rem)] w-96 shrink-0 flex-col rounded-md border border-border-default'
+/** The page's right column, as a Journal entry's or the comments': its full height, 384px, a hairline on its left. */
+const SIDE = 'flex w-96 shrink-0 flex-col border-l border-border-default'
 
 /** An open stack beside the board: name it, say what kind it is, choose and decide, or make it an issue. */
 function StackPanel({ board, stack, place, onClose, onChange, onMake, onTakeOut }: { board: Board; stack: Stack; place: 'project' | 'initiative'; onClose: () => void; onChange: (s: Stack) => void; onMake: (what: 'issue' | 'project') => void; onTakeOut: (id: string) => void }) {
@@ -427,38 +437,30 @@ function StackPanel({ board, stack, place, onClose, onChange, onMake, onTakeOut 
   )
 }
 
-/** An open signal beside the board: what was said, by whom, and the to-dos dropped onto it. */
+/**
+ * One signal opened from the board, in Ship's own signal panel, as an Insight or a Risk opens today: its word and title,
+ * who marked it, its text (here the words it quotes and the to-dos dropped onto it), its History and its comments.
+ */
 function ItemPanel({ board, item, onClose }: { board: Board; item: Item; onClose: () => void }) {
-  const todos = (board.todos[item.id] ?? []).map((id) => board.items[id]!).filter(Boolean)
+  return <SignalPanel item={item} todos={(board.todos[item.id] ?? []).map((id) => board.items[id]!).filter(Boolean)} onClose={onClose} />
+}
+
+/** Any signal in Ship's own signal panel: the board's, and an Insight's or a Risk's on their tabs. */
+export function SignalPanel({ item, todos = [], onClose }: { item: Omit<Item, 'word'> & { word: string }; todos?: Item[]; onClose: () => void }) {
+  const [history, setHistory] = useState(false)
+  const entry = { address: `30852:${'c'.repeat(64)}:${item.id}`, d: item.id, author: item.by, team: 'estiva-hq', word: item.word, title: item.title, status: 'open', about: 'ideas-in-ship', why: item.where, createdAt: 1_797_300_000 } as unknown as JournalEntry
+  const text = [item.quote && `“${item.quote}”`, item.cameBack, ...todos.map((t) => `- [ ] ${t.title}`)].filter(Boolean).join('\n\n')
   return (
-    <div className={SIDE}>
-      <Panel
-        title={<WordChip word={item.word} />}
-        actions={
-          <IconButton tooltip="Close" onClick={onClose}>
-            <IconX size={16} stroke={1.5} />
-          </IconButton>
-        }
-        className="min-h-0 flex-1"
-      >
-        <div className="flex flex-col gap-3 p-3">
-          <span className="text-body-1 text-text-primary">{item.title}</span>
-          {item.quote && <MetaText tone="secondary">{`“${item.quote}”`}</MetaText>}
-          <Byline item={item} />
-          {item.cameBack && <Chip type="info" size="small" label={item.cameBack} className="self-start" />}
-          {todos.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <SectionHeader title="To-dos" count={todos.length} hover="none" />
-              {todos.map((t) => (
-                <span key={t.id} className="px-2 text-body-2 text-text-primary">
-                  {t.title}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      </Panel>
-    </div>
+    <JournalEntryPanel
+      key={item.id}
+      entry={entry}
+      nameOf={(key) => key}
+      text={text ? { value: text, format: 'marker' } : null}
+      history={{ open: history, onOpenChange: setHistory, pending: false, entries: [] }}
+      commentCount={0}
+      conversation={(frame) => <ThreadListView threads={[]} onStart={() => new Promise(() => {})} onReply={() => new Promise(() => {})} frame={frame} className="min-h-0 flex-1" />}
+      onClose={onClose}
+    />
   )
 }
 

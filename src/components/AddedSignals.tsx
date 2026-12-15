@@ -8,7 +8,7 @@ import { ago } from '@/lib/time'
  */
 const RISKS: { word: string; title: string; layout: 'urgent' | 'grid' | 'list' }[] = [
   { word: 'blocker', title: 'Blockers', layout: 'urgent' },
-  { word: 'question', title: 'Open questions', layout: 'grid' },
+  // Concept (ideas board): open questions leave Risks for the Ideas tab.
   { word: 'concern', title: 'Concerns', layout: 'list' },
 ]
 

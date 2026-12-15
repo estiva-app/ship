@@ -9,16 +9,16 @@ Drawn on today's Ship. Try it by dragging boxes in stories 1 and 2.
 
 **How it works**
 
-- **Triage** at the top holds what was just marked. **Sleep on it** beside it holds what is resting. A resting idea comes back to Triage when something new mentions it.
+- **Triage** at the top holds what was just marked. Beside it, as in Basecamp's card table, **On hold** (open) and **Not doing** (folded) each fold away. An idea on hold comes back to Triage when something new mentions it.
 - **The board** in the middle: drag one box onto another to make a **stack**. A stack is a **question** (its ideas are answers, and it ends in a Decision) or a **scope** (its ideas and to-dos are parts, and it ends in an issue).
 - The board's order is the order to tackle things. Drag a box onto another box's edge to move it.
-- **Not doing** at the bottom holds what was ruled out.
 - Drop a to-do onto an idea and it becomes that idea's work.
 - On an **Initiative**, a scope can become a project. **By project** shows every project's board.
 
 **Changed from today**
 
-- A project's tabs: **Ideas** is new, after Issues. "Risks & questions" is now **Risks**, holding Concerns and Blockers.
+- A project's tabs: **Ideas** is new, after Issues. "Risks & questions" is now **Risks**, holding Blockers and Concerns; its Open questions section is gone. Insights and the Journal are as today (stories 7–9).
+- Opening anything on the board (a signal or a stack) shows it in the page's right column, where Insights, Risks and the Journal open theirs. A signal opens in Ship's own signal panel.
 - An Initiative's page gets tabs: **Overview** (the page as it is today) and **Ideas**.
 - A signal can be an **Idea** (a seedling, in green).
 
@@ -26,4 +26,4 @@ Drawn on today's Ship. Try it by dragging boxes in stories 1 and 2.
 
 - **The board**: a grid you drag boxes in, where dropping on a box stacks them. The nearest existing part is the kit's `SortableRows` (rows dragged into a new order), which neither stacks nor lays out a grid.
 - **A stack**: a card with two edges behind it. The nearest existing part is `Card`.
-- **Sleep on it**: a dashed zone. Ship has nothing like it today.
+- **On hold** and **Not doing** beside Triage: the kit's `CollapsibleSection`, each a dashed zone you can drop on even when folded. Ship has no such zones today.

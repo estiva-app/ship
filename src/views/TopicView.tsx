@@ -92,7 +92,7 @@ export interface TopicViewProps {
    * Concept (ideas board): an Initiative's Ideas tab beside its Overview. Given, the page gets the kit's tab row; `end`
    * sits at the row's end on Ideas (the switch to By project).
    */
-  ideas?: { board: ReactNode; end?: ReactNode; startOn?: 'overview' | 'ideas' }
+  ideas?: { board: ReactNode; end?: ReactNode; startOn?: 'overview' | 'ideas'; column?: ReactNode }
 }
 
 /** A project as the page's list draws it: its status, lead, progress and last change. */
@@ -265,7 +265,8 @@ export function TopicView({ topic, documents, files = [], onRetry, onRetryDocume
         )}
       </div>
       {/* The topic's conversation, in the column a project's or an issue's comments take: the kit's one column, the page's full height. */}
-      {comments.shown && topic !== 'failed' && (
+      {/* Concept (ideas board): what is open on the board, in the comments' place. */}
+      {ideas?.column && tab === 'ideas' ? ideas.column : comments.shown && topic !== 'failed' && (
         <div className="flex shrink-0 flex-col border-l border-border-default" data-comments-column>
           {conversation}
         </div>
