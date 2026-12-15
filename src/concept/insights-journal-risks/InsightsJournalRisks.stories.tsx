@@ -63,16 +63,16 @@ export const NeedsYou: Story = { name: '1 · A project: what needs you', render:
 export const Suggested: Story = { name: '2 · Signals suggested to it', render: () => <Shell><ProjectPage start="insights" /></Shell> }
 /** The Journal: the project's Decisions and Updates as a timeline, written here or marked where they were said. */
 export const Journal: Story = { name: '3 · Its Journal', render: () => <Shell><ProjectPage start="journal" /></Shell> }
-/** Risks and questions: Blockers, open Questions and Concerns, each with its own +. */
-export const Risks: Story = { name: '4 · Its risks and questions', render: () => <Shell><ProjectPage start="risks" /></Shell> }
+/** Risks and questions: Blockers, open Questions and Concerns, each with its own +. A Concern open: its Severity and When under its title, as a project's and an issue's properties sit. */
+export const Risks: Story = { name: '4 · Its risks and questions', render: () => <Shell><ProjectPage start="risks" open="r2" /></Shell> }
 /**
  * One signal opened where it is used (record a-signals-use-is-its-own-object-that-points-at-the-signal): a short head
  * with the claim, its source and its conversation, then this project's use — its own Severity and When, Impact and
  * History. Accept beside the type.
  */
 export const OneSignalHere: Story = { name: '5 · One signal, where it is used', render: () => <Shell><ProjectPage start="journal" open="j7" swap={USED} /></Shell> }
-/** A Decision's life where it is used, 1 of 4: fresh. Impact: "Too early to tell", two said it helped. */
-export const Life1Fresh: Story = { name: '6 · Its life: too early to tell', render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[0]} /></Shell> }
+/** A Decision's life where it is used, 1 of 4: just decided. Impact: "No use yet" (Miky, 15 Dec: say it plainly). */
+export const Life1Fresh: Story = { name: '6 · Its life: no use yet', render: () => <Shell><ProjectPage start="journal" open="j7" swap={{ ...LIFE[0], helps: undefined }} /></Shell> }
 /** 2 of 4: Katerina says it's wrong. Impact: "Questioned"; Miky, who decided it, sees her words. */
 export const Life2Questioned: Story = { name: '7 · Questioned', render: () => <Shell><ProjectPage start="journal" open="j7" swap={LIFE[1]} /></Shell> }
 /** 3 of 4: replaced after seven weeks. Miky says why — the facts changed, or it was wrong — so a call that met new facts is not counted as a bad one. */

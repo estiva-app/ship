@@ -6,7 +6,7 @@
  */
 import { useState } from 'react'
 import { IconThumbDown, IconThumbUp } from '@tabler/icons-react'
-import { IconButton, Link, Property, Select } from '@estiva-app/ui'
+import { IconButton, Link, Select } from '@estiva-app/ui'
 import { HeldUp } from './Evaluation'
 import { PanelSection, Quiet } from './PanelParts'
 import { SEVERITIES, type Item } from './fixtures'
@@ -19,19 +19,35 @@ export function UseDetail({ item, accepted, me = 'miky' }: { item: Item; accepte
   const [mine, setMine] = useState<'up' | 'down'>()
   if (!use) return null
   const wrong = item.thumbs?.down?.[0]
+  // Ship's own properties on its use: Severity on a Concern or a Question; When on what is still to do — never on a
+  // Decision or an Update, which are already made (Miky, 15 Dec: "Decision should not have When").
+  const hasSeverity = item.word === 'Concern' || item.word === 'Question'
+  const hasWhen = item.word !== 'Decision' && item.word !== 'Update'
+  // Nothing has happened to it here yet: no one rated it, questioned it, replaced it, and no close.
+  const unused = !item.heldUp && !item.thumbs?.down?.length && !use.verdict && !(use.helped?.up || use.helped?.down)
   const src = item.source
   const history = accepted && use.addedBy.bot ? [{ by: 'Miky', what: 'accepted it', ago: 'just now' }, ...use.history] : use.history
   return (
     <div className="flex flex-col gap-6">
-      {/* The signal: what it claims and where it came from. Corrected where it was made, through the link. */}
+      {/* The signal: what it claims, then this project's own properties under it, as a project's and an issue's page
+          draw theirs under the title (Miky, 15 Dec: no "In this project" section). */}
       <div className="flex flex-col gap-2">
         <span className="text-h4 text-text-primary">{item.title}</span>
         {item.summary && <span className="line-clamp-3 text-body-2 text-text-secondary">{item.summary}</span>}
+        {(hasSeverity || hasWhen) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {hasSeverity && <Select size="small" fill="wash" className="w-auto" ariaLabel="Severity" placeholder="Severity" value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: s }))} />}
+            {hasWhen && <Select size="small" fill="wash" className="w-auto" ariaLabel="When" value={when} onChange={setWhen} options={[{ value: 'Now', label: 'Do now' }, { value: 'Later', label: 'Later' }]} />}
+          </div>
+        )}
         {wrong && <Quiet>{`${wrong.by.name} says it is wrong`}</Quiet>}
-        {/* The signal's own conversation stays there; here, one line that opens it (estiva-docs#619). */}
-        <Link href="#" variant="quiet">
-          {use.signalTalk ? `Discussed on the signal · ${use.signalTalk.count}, newest ${use.signalTalk.newest}` : 'Open signal'}
-        </Link>
+        {/* The signal's own conversation stays there; here one line, only when there is one (estiva-docs#619). No "Open
+            signal" (Miky, 15 Dec): its Source is the way back. */}
+        {use.signalTalk && (
+          <Link href="#" variant="quiet">
+            {`Discussed on the signal · ${use.signalTalk.count}, newest ${use.signalTalk.newest}`}
+          </Link>
+        )}
       </div>
       {/* Source (Miky, 14 Dec): one or many, under its own heading as Impact has. */}
       <PanelSection title="Source" count={src ? 1 : 0}>
@@ -39,22 +55,18 @@ export function UseDetail({ item, accepted, me = 'miky' }: { item: Item; accepte
           {src ? `${src.place} in ${src.app}` : item.team}
         </Link>
       </PanelSection>
-      {/* Ship's own properties on its use. */}
-      <PanelSection title="In this project">
-        <div className="flex flex-col gap-2">
-          <Property label="Severity">
-            <Select size="small" fill="wash" className="w-auto self-start" ariaLabel="Severity" placeholder="Severity" value={severity} onChange={setSeverity} options={SEVERITIES.map((s) => ({ value: s, label: s }))} />
-          </Property>
-          <Property label="When">
-            <Select size="small" fill="wash" className="w-auto self-start" ariaLabel="When" value={when} onChange={setWhen} options={['Now', 'Later'].map((s) => ({ value: s, label: s }))} />
-          </Property>
-        </div>
-      </PanelSection>
-      {/* Impact here: what the dreaming loop found at the close, and whether it helped. */}
+      {/* Impact here: whether it helped, and its life (Miky, 15 Dec): questioned, replaced and why, the close's reading.
+          Nothing yet is said plainly: "No use yet", with nothing to rate. */}
       <PanelSection title="Impact">
-        {/* Its life here (Miky, 15 Dec: redraw it): too early, questioned, replaced and why, then the close's reading. */}
-        {item.heldUp || item.helps || item.thumbs ? <HeldUp item={item} me={me} bare /> : <Quiet>{use.verdict ?? 'Still open'}</Quiet>}
-        <span className="flex items-center gap-1">
+        {unused ? (
+          <Quiet>No use yet</Quiet>
+        ) : (
+          <>
+            {(item.heldUp || item.thumbs?.down?.length) && <HeldUp item={item} me={me} bare />}
+            {use.verdict && <Quiet>{use.verdict}</Quiet>}
+          </>
+        )}
+        {!unused && <span className="flex items-center gap-1">
           <IconButton variant="muted" pressed={mine === 'up'} tooltip="It helped" aria-label="It helped" onClick={() => setMine(mine === 'up' ? undefined : 'up')}>
             <IconThumbUp size={16} stroke={1.5} />
           </IconButton>
@@ -62,7 +74,7 @@ export function UseDetail({ item, accepted, me = 'miky' }: { item: Item; accepte
             <IconThumbDown size={16} stroke={1.5} />
           </IconButton>
           <Quiet>{`${(use.helped?.up ?? 0) + (mine === 'up' ? 1 : 0)} · ${(use.helped?.down ?? 0) + (mine === 'down' ? 1 : 0)}`}</Quiet>
-        </span>
+        </span>}
       </PanelSection>
       <PanelSection title="History">
         <div className="flex flex-col gap-1">
