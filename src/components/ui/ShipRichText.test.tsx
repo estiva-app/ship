@@ -78,9 +78,10 @@ describe('block documents', () => {
 })
 
 describe('the formats a reader must not guess at', () => {
-  it('draws an unknown format as its own plain text', () => {
-    const c = show('{"type":"doc","content":[]}', 'unknown')
-    expect(c.textContent).toBe('{"type":"doc","content":[]}')
+  it('draws an unknown format as nothing, never its source (§13.4)', () => {
+    // An Artifact's HTML (§13.7) would otherwise show as up to 512 KB of source; the title and summary stand in.
+    const c = show('<section data-block="a"><p>Saved by Claude</p></section>', 'unknown')
+    expect(c.textContent).toBe('')
   })
 
   it('draws a legacy {-leading body as marker text', () => {
