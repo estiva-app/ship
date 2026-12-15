@@ -21,6 +21,8 @@ import type { AddedSignal } from '@/api/useAddedSignals'
 import type { JournalEntry } from '@/api/useJournal'
 import { ByProject, IdeasBoard, IdeasColumn, SignalPanel, useIdeas } from './IdeasBoard'
 import { ADDED } from './added'
+import { IdeasCanvas } from './IdeasCanvas'
+import { IdeasDocument } from './IdeasDocument'
 import { INITIATIVE_BOARD, INITIATIVE_PROJECTS, PROJECT_BOARD, PROJECT_UNSORTED, type Board } from './model'
 
 const TOPICS: SidebarTopic[] = [{ id: `30840:${'a'.repeat(64)}:signals`, title: 'Signals', href: '#/topic/signals', work: [] }]
@@ -40,7 +42,7 @@ function Shell({ topic, children }: { topic?: boolean; children: React.ReactNode
 }
 
 /** A project page on today's Ship, opening on its new Ideas tab. */
-function ProjectStory({ board, startOpen, startTab = 'ideas' }: { board: Board; startOpen?: string; startTab?: ProjectTab }) {
+function ProjectStory({ board, startOpen, startTab = 'ideas', direction = 'grid' }: { board: Board; startOpen?: string; startTab?: ProjectTab; direction?: 'grid' | 'document' | 'canvas' }) {
   const [tab, setTab] = useState<ProjectTab>(startTab)
   const [view, setView] = useState<'table' | 'board'>('table')
   const side = useSideColumn('comments')
@@ -91,7 +93,7 @@ function ProjectStory({ board, startOpen, startTab = 'ideas' }: { board: Board; 
         menu={{ archive: 'none', onMove: fn(), onCopyLink: fn(), onArchive: fn(), onDelete: fn() }}
         comments={{ ...side.comments, shown: false }}
         overview={side.overview}
-        ideas={<IdeasBoard ideas={ideas} />}
+        ideas={direction === 'document' ? <IdeasDocument ideas={ideas} /> : direction === 'canvas' ? <IdeasCanvas ideas={ideas} /> : <IdeasBoard ideas={ideas} />}
         entryColumn={column}
         suggested={(t) => (t === 'insights' || t === 'risks' ? signals(t) : null)}
         journal={<ProjectJournal read={{ state: 'ready', entries: JOURNAL_ENTRIES }} onRetry={fn()} nameOf={JOURNAL_PEOPLE.nameOf} pictureOf={JOURNAL_PEOPLE.pictureOf} isNew={() => false} onOpen={setEntry} onAnswer={fn()} />}
@@ -161,6 +163,15 @@ type Story = StoryObj<typeof meta>
  * A project's Ideas tab: Triage at the top, with On hold and Not doing folding beside it; the board below (its order is
  * the order to tackle things). Drag a box onto another to stack them; onto its edge to move it.
  */
+/**
+ * Direction 1: a document. Write around the signals and drag them onto the paper from the right; each block's handle
+ * moves it, makes a signal bigger or smaller, or sends it back to Triage, On hold or Not doing.
+ */
+export const DirectionDocument: Story = { name: 'A · Direction: a document', render: () => <ProjectStory board={PROJECT_BOARD} direction="document" /> }
+
+/** Direction 2: a canvas. Signals, notes and areas anywhere; an area carries what is inside it; drag the background to pan. */
+export const DirectionCanvas: Story = { name: 'B · Direction: a canvas', render: () => <ProjectStory board={PROJECT_BOARD} direction="canvas" /> }
+
 export const ProjectIdeas: Story = { name: '1 · A project’s ideas', render: () => <ProjectStory board={PROJECT_BOARD} /> }
 
 /** Nothing sorted yet: everything marked waits in Triage. Drag two onto the board and onto each other. */
