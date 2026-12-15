@@ -1613,7 +1613,7 @@ export function ProjectPage({
         }}
       />
 
-      {findingSignal && tab !== 'overview' && !(deleted || archive) && (
+      {findingSignal && tab !== 'overview' && tab !== 'ideas' && !(deleted || archive) && (
         <AddSignal
           tab={tab}
           here={signalsHere}

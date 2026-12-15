@@ -164,6 +164,8 @@ export interface ProjectViewProps {
   suggestedOn?: (tab: ProjectTab) => boolean
   /** Add signal on every tab but Overview: find a signal of the tab's word and add it. Absent where nothing is written. */
   onAddSignal?: () => void
+  /** Concept (ideas board): the Ideas tab's board. */
+  ideas?: ReactNode
 }
 
 /**
@@ -173,9 +175,11 @@ export interface ProjectViewProps {
 export const tabsOf = (journalNew: boolean, waitsOn: (tab: ProjectTab) => boolean = () => false): { id: ProjectTab; label: string; unread?: boolean }[] => withWaiting(waitsOn, [
   { id: 'overview', label: 'Overview' },
   { id: 'issues', label: 'Issues' },
+  // Concept (ideas board): ideas, open questions and to-dos being shaped; Questions leave Risks.
+  { id: 'ideas', label: 'Ideas' },
   { id: 'insights', label: 'Insights' },
   { id: 'journal', label: 'Journal', unread: journalNew },
-  { id: 'risks', label: 'Risks & questions' },
+  { id: 'risks', label: 'Risks' },
 ])
 
 /** A tab holding a suggestion that waits for an answer wears the dot, as one holding something new (HIGH-6). */
@@ -183,7 +187,7 @@ const withWaiting = (waitsOn: (tab: ProjectTab) => boolean, tabs: { id: ProjectT
   tabs.map((t) => (waitsOn(t.id) ? { ...t, unread: true } : t))
 
 /** One project's page, in tabs: Overview and Issues; its comments or its Overview beside it. */
-export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, readers, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, suggested, suggestedOn, onAddSignal }: ProjectViewProps) {
+export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view, onView, issues, plan, onAddIssueIn, issueStatuses, hrefFor, related, topics, milestones, threads, conversationsLoading, mentionsLoading, unread, stillUnread, onThreadShown, onStartConversation, onReply, onCopyBlockLink, activity, activityTruncated, history, historyFold, fields, menu, comments, overview, about, onReact, onResolve, onDeleteMessage, onEditMessage, readOnlyReason, lockedReason, readers, commentsClosed, upload, archivedNotice, members, edited, journal, journalNew, entryColumn, scope, suggested, suggestedOn, onAddSignal, ideas }: ProjectViewProps) {
   // A block menu's Comment shows the column, with that block above its box (RIC-18).
   const comment = useBlockComment(header.description, header.descriptionFormat, () => comments.onShownChange(true), onStartConversation)
   // What ⌘K asks about while this project is open (KIN-6): its description, its issues one line each, its own comments.
@@ -280,7 +284,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
 
         {tab === 'issues' && archivedNotice}
         {(tab === 'insights' || tab === 'risks') &&
-          (suggested ? suggested(tab) : <EmptyState scope="section" message={tab === 'insights' ? 'No insights waiting.' : 'No risks or questions waiting.'} />)}
+          (suggested ? suggested(tab) : <EmptyState scope="section" message={tab === 'insights' ? 'No insights waiting.' : 'No risks waiting.'} />)}
         {tab === 'issues' &&
           (plan && view === 'table' ? (
             // Its milestones draw even before an issue is in one: each says it has none yet.
@@ -295,6 +299,7 @@ export function ProjectView({ crumbs, team, header, onAddIssue, tab, onTab, view
         {/* The project's To-dos under its issues (SCO-5), under the Board as under the list. */}
         {tab === 'issues' && scope}
         {tab === 'journal' && journal}
+        {tab === 'ideas' && ideas}
       </ScrollArea>
       </div>
 

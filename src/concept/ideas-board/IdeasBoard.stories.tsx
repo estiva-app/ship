@@ -1,0 +1,145 @@
+import { useState } from 'react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { fn } from 'storybook/test'
+import { Tabs } from '@estiva-app/ui'
+import { AppShell } from '@/components/AppShell'
+import { IdentityMenu } from '@/components/IdentityMenu'
+import { ShipSidebar } from '@/components/ShipSidebar'
+import { ThreadListView } from '@/components/conversations/ThreadList'
+import { ACTIVITY, PEOPLE, PROJECT_STATUSES, PROJECT_TABS, SIDEBAR_PROJECTS } from '@/fixtures/projects'
+import { ACTIVITY_ITEMS, ANA, ISSUES, ISSUE_STATUSES, THREADS, hrefFor } from '@/fixtures/issues'
+import { useSideColumn } from '@/pages/sideColumn'
+import type { ProjectTab } from '@/router'
+import type { SidebarTopic } from '@/lib/topics'
+import { ProjectView } from '@/views/ProjectView'
+import { TopicView, type TopicPageView } from '@/views/TopicView'
+import { ByProject, IdeasBoard } from './IdeasBoard'
+import { INITIATIVE_BOARD, INITIATIVE_PROJECTS, PROJECT_BOARD, PROJECT_UNSORTED, type Board } from './model'
+
+const TOPICS: SidebarTopic[] = [{ id: `30840:${'a'.repeat(64)}:signals`, title: 'Signals', href: '#/topic/signals', work: [] }]
+
+function Shell({ topic, children }: { topic?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="h-screen">
+      <AppShell
+        logo="Estiva Ship"
+        identity={<IdentityMenu me={ANA} signedIn idBase="https://id.estiva.app" relayUrl="http://localhost:3000" onCopyKey={fn()} onSignOut={fn()} />}
+        nav={<ShipSidebar openIssues={18} activeProjects={SIDEBAR_PROJECTS.length} hrefFor={(entry) => `#/${entry}`} {...(topic ? { openTopic: TOPICS[0]!.id } : { current: { entry: 'projects' as const } })} topics={TOPICS} />}
+      >
+        {children}
+      </AppShell>
+    </div>
+  )
+}
+
+/** A project page on today's Ship, opening on its new Ideas tab. */
+function ProjectStory({ board, startOpen, startTab = 'ideas' }: { board: Board; startOpen?: string; startTab?: ProjectTab }) {
+  const [tab, setTab] = useState<ProjectTab>(startTab)
+  const [view, setView] = useState<'table' | 'board'>('table')
+  const side = useSideColumn('comments')
+  return (
+    <Shell>
+      <ProjectView
+        crumbs={{ projectsHref: '#/projects', title: 'Ideas in Ship' }}
+        team={{ id: '7b32200c-e4c0-4216-b79a-8490fc05e0bd', name: 'Estiva HQ' }}
+        header={{ title: 'Ideas in Ship', summary: 'A place to shape ideas before they are issues.', description: 'Ideas, open questions and to-dos, grouped and ordered before anything is built.', descriptionFormat: 'marker', archived: false, onRename: () => true, onSummarize: async () => true, onDescribe: () => true }}
+        tab={tab}
+        onTab={setTab}
+        view={view}
+        onView={setView}
+        issues={ISSUES}
+        issueStatuses={ISSUE_STATUSES}
+        hrefFor={hrefFor}
+        threads={THREADS}
+        onStartConversation={fn()}
+        onReply={fn()}
+        activity={ACTIVITY_ITEMS}
+        history={ACTIVITY}
+        fields={{ status: 'in_progress', statuses: PROJECT_STATUSES, onStatusChange: fn(), lead: 'ravi', people: PEOPLE, onLeadChange: fn(), done: 1, total: ISSUES.length }}
+        menu={{ archive: 'none', onMove: fn(), onCopyLink: fn(), onArchive: fn(), onDelete: fn() }}
+        comments={{ ...side.comments, shown: false }}
+        overview={side.overview}
+        ideas={<IdeasBoard start={board} place="project" startOpen={startOpen} />}
+      />
+    </Shell>
+  )
+}
+
+const SIGNALS: TopicPageView = {
+  title: 'Signals',
+  summary: 'What a company learns, decides and worries about, in every app.',
+  team: 'Product',
+  teamId: '0212db6d-bcbf-40d0-890e-f4f056db2f5d',
+  archived: false,
+  projects: PROJECT_TABS.all.slice(0, 2),
+  issues: [],
+  archivedWork: [],
+}
+
+/** An Initiative page on today's Ship, with tabs: its Overview as it is today, and Ideas. */
+function InitiativeStory({ startBy = false }: { startBy?: boolean }) {
+  const [by, setBy] = useState<'own' | 'projects'>(startBy ? 'projects' : 'own')
+  const [shown, setShown] = useState(false)
+  return (
+    <Shell topic>
+      <TopicView
+        topic={SIGNALS}
+        documents={[]}
+        onRetry={fn()}
+        onRetryDocuments={fn()}
+        topicsHref="#/topics"
+        comments={{ shown, onShownChange: setShown }}
+        conversation={<ThreadListView threads={THREADS} onStart={fn()} onReply={fn()} />}
+        onCopyLink={fn()}
+        ideas={{
+          startOn: 'ideas',
+          end: (
+            <Tabs
+              aria-label="Show"
+              size="small"
+              tabs={[
+                { id: 'own', label: 'Initiative' },
+                { id: 'projects', label: 'By project' },
+              ]}
+              active={by}
+              onChange={setBy}
+            />
+          ),
+          board: by === 'own' ? <IdeasBoard start={INITIATIVE_BOARD} place="initiative" /> : <ByProject projects={INITIATIVE_PROJECTS} />,
+        }}
+      />
+    </Shell>
+  )
+}
+
+const meta = {
+  title: 'Concept/Ideas board',
+  parameters: { layout: 'fullscreen' },
+} satisfies Meta
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+/**
+ * A project's Ideas tab: Triage and Sleep on it at the top, the board in the middle (its order is the order to tackle
+ * things), Not doing at the bottom. Drag a box onto another to stack them; onto its edge to move it.
+ */
+export const ProjectIdeas: Story = { name: '1 · A project’s ideas', render: () => <ProjectStory board={PROJECT_BOARD} /> }
+
+/** Nothing sorted yet: everything marked waits in Triage. Drag two onto the board and onto each other. */
+export const ProjectUnsorted: Story = { name: '2 · Start from Triage', render: () => <ProjectStory board={PROJECT_UNSORTED} /> }
+
+/** A question stack open: choose an answer and Decide; the Question becomes the Decision, on the Journal. */
+export const QuestionOpen: Story = { name: '3 · Decide a question', render: () => <ProjectStory board={PROJECT_BOARD} startOpen="S3" /> }
+
+/** A scope stack open: its ideas and to-dos become one issue with Make issue. */
+export const ScopeOpen: Story = { name: '4 · Make a scope an issue', render: () => <ProjectStory board={PROJECT_BOARD} startOpen="S2" /> }
+
+/** An Initiative's own ideas, where a scope can become a project. */
+export const Initiative: Story = { name: '5 · An Initiative’s ideas', render: () => <InitiativeStory /> }
+
+/** The same Initiative, By project: each project's board under its name. */
+export const InitiativeByProject: Story = { name: '6 · By project', render: () => <InitiativeStory startBy /> }
+
+/** Risks without questions: Concerns and Blockers only. */
+export const Risks: Story = { name: '7 · Risks', render: () => <ProjectStory board={PROJECT_BOARD} startTab="risks" /> }

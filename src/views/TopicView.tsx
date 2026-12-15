@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { IconExternalLink } from '@tabler/icons-react'
-import { ArchivedNotice, CollapsibleSection, ItemList, KindIcon, ListSection, NoAccessNotice, PageHeader, TeamChip, WithTooltip, type ArchivedNoticeProps } from '@estiva-app/ui'
+import { ArchivedNotice, CollapsibleSection, ItemList, KindIcon, ListSection, NoAccessNotice, PageHeader, TabRow, TeamChip, WithTooltip, type ArchivedNoticeProps } from '@estiva-app/ui'
 import { Breadcrumb } from '@/components/ui/Breadcrumb'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -88,6 +88,11 @@ export interface TopicViewProps {
   onCopyLink: () => void
   /** Its page in Peek, for the Open button after its name. Absent when the link is not known: no button. */
   peekUrl?: string
+  /**
+   * Concept (ideas board): an Initiative's Ideas tab beside its Overview. Given, the page gets the kit's tab row; `end`
+   * sits at the row's end on Ideas (the switch to By project).
+   */
+  ideas?: { board: ReactNode; end?: ReactNode; startOn?: 'overview' | 'ideas' }
 }
 
 /** A project as the page's list draws it: its status, lead, progress and last change. */
@@ -131,7 +136,8 @@ const documentRow = (document: TopicDocument): WorkItem => ({
 /** Another app's file as the page's list draws it: a document's row, its type on the line under its name (A10). */
 const fileRow = (file: TopicDocument): WorkItem => ({ ...documentRow(file), ...(file.type ? { description: file.type } : {}) })
 
-export function TopicView({ topic, documents, files = [], onRetry, onRetryDocuments, topicsHref, members, comments, conversation, onCopyLink, peekUrl }: TopicViewProps) {
+export function TopicView({ topic, documents, files = [], onRetry, onRetryDocuments, topicsHref, members, comments, conversation, onCopyLink, peekUrl, ideas }: TopicViewProps) {
+  const [tab, setTab] = useState<'overview' | 'ideas'>(ideas?.startOn ?? 'overview')
   useReportFailure(topic === 'failed' || documents === 'failed' || documents === 'busy' ? 'not-loaded' : undefined)
   if (topic === 'unavailable') return <NoAccessNotice what="initiative" />
   const loaded = typeof topic === 'object' ? topic : undefined
@@ -162,7 +168,23 @@ export function TopicView({ topic, documents, files = [], onRetry, onRetryDocume
           members={loaded && members}
           actions={loaded && <PageActions what="topic" comments={comments} archive="none" onArchive={() => {}} onDelete={() => {}} onCopyLink={onCopyLink} />}
         />
-        {topic === 'failed' ? (
+        {ideas && loaded && (
+          <TabRow<'overview' | 'ideas'>
+            aria-label="Initiative"
+            tabs={[
+              { id: 'overview', label: 'Overview' },
+              { id: 'ideas', label: 'Ideas' },
+            ]}
+            active={tab}
+            onChange={setTab}
+            end={tab === 'ideas' ? ideas.end : undefined}
+          />
+        )}
+        {ideas && loaded && tab === 'ideas' ? (
+          <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-6 px-6 pb-5">
+            {ideas.board}
+          </ScrollArea>
+        ) : topic === 'failed' ? (
           <EmptyState icon={<KindIcon kind="topic" tone="inherit" />} scope="page" message="This initiative didn’t load." action={{ label: 'Try again', onClick: onRetry }} />
         ) : (
           // The page's whole width, 24px in, its parts 24px apart, as Peek's team page and Ship's (A4: "Peek's team-page look").

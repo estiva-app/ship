@@ -1,0 +1,29 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Concept/Ideas board/Read me" />
+
+# Ideas board
+
+A place to shape work before it is built: ideas, open questions and to-dos, grouped, ordered, rested or ruled out.
+Drawn on today's Ship. Try it by dragging boxes in stories 1 and 2.
+
+**How it works**
+
+- **Triage** at the top holds what was just marked. **Sleep on it** beside it holds what is resting. A resting idea comes back to Triage when something new mentions it.
+- **The board** in the middle: drag one box onto another to make a **stack**. A stack is a **question** (its ideas are answers, and it ends in a Decision) or a **scope** (its ideas and to-dos are parts, and it ends in an issue).
+- The board's order is the order to tackle things. Drag a box onto another box's edge to move it.
+- **Not doing** at the bottom holds what was ruled out.
+- Drop a to-do onto an idea and it becomes that idea's work.
+- On an **Initiative**, a scope can become a project. **By project** shows every project's board.
+
+**Changed from today**
+
+- A project's tabs: **Ideas** is new, after Issues. "Risks & questions" is now **Risks**, holding Concerns and Blockers.
+- An Initiative's page gets tabs: **Overview** (the page as it is today) and **Ideas**.
+- A signal can be an **Idea** (a seedling, in green).
+
+**New here**
+
+- **The board**: a grid you drag boxes in, where dropping on a box stacks them. The nearest existing part is the kit's `SortableRows` (rows dragged into a new order), which neither stacks nor lays out a grid.
+- **A stack**: a card with two edges behind it. The nearest existing part is `Card`.
+- **Sleep on it**: a dashed zone. Ship has nothing like it today.
