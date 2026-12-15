@@ -16,6 +16,8 @@ describe('where a space may send the reader without a click', () => {
       'https://evil.example/topic/bugs-x',
       'https://peek.estiva.app.evil.example/topic/bugs-x',
       'https://evilestiva.app/topic/bugs-x',
+      // As many labels as Peek's own host, on a domain that only ends in the same letters.
+      'https://peek.evilestiva.app/topic/bugs-x',
       'https://x.peek.estiva.app/topic/bugs-x',
       'https://ship.estiva.app/topic/bugs-x',
     ]) {
