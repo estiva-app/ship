@@ -167,6 +167,11 @@ describe('the mute list is read, not written', () => {
     expect((await facts([mutedList([FILE], 6000)])).muted?.has(FILE)).toBe(true)
   })
 
+  it('follows the newest of the reader’s lists: unmuted after muting, muted after unmuting', async () => {
+    expect((await facts([mutedList([FILE], 5000), mutedList([], 6000)])).muted?.has(FILE)).toBe(false)
+    expect((await facts([mutedList([], 5000), mutedList([FILE], 6000)])).muted?.has(FILE)).toBe(true)
+  })
+
   it("ignores somebody else's list", async () => {
     const theirs = { ...mutedList([FILE]), pubkey: ELSE }
     expect((await facts([theirs])).muted?.size).toBe(0)
