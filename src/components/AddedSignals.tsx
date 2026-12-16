@@ -1,5 +1,6 @@
 import { Avatar, Card, MetaText, SectionHeader } from '@estiva-app/ui'
 import type { AddedSignal } from '@/api/useAddedSignals'
+import { SourceName } from '@/components/SourceName'
 import { ago } from '@/lib/time'
 
 /**
@@ -42,7 +43,12 @@ function AddedRow({ signal, selected, onOpen, nameOf, pictureOf, isBot, box }: O
         <span className="min-w-0 truncate">
           <MetaText tone="secondary">
             {name}
-            {signal.page ? ` · Leaf · ${signal.page.title || 'Untitled page'}` : ''}
+            {signal.page && (
+              <>
+                {' · Leaf · '}
+                <SourceName page={signal.page} />
+              </>
+            )}
             {` · added ${ago(signal.addedAt / 1000)}`}
           </MetaText>
         </span>

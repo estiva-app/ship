@@ -116,7 +116,7 @@ export function PartCardView({ view, address, block, nameOf }: { view: PartView;
   const place = placeOf(view.link)
   // The title alone, and its key under it ("A part of ABC-2"): the tile already says what it is (Katerina, 30 Oct).
   const { title, key, href } = linkedOf(view.object)
-  const frame = { kind: thingKindOf(view.object.kind), heading: title, partKey: key, href: place?.href }
+  const frame = { kind: thingKindOf(view.object.kind, view.object.namedType), heading: title, partKey: key, href: place?.href }
 
   if (view.state !== 'resolved') {
     return (

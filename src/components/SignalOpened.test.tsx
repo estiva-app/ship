@@ -249,3 +249,23 @@ describe('a To-do the project added, in Scope to decide', () => {
     expect(addedTodos(addedSignals(read([issueEntry('t1', 1_765_000_400), offElsewhere]), { isPerson }), [{ addr: ISSUE, folder: 'hq' }], 'proj')).toEqual([])
   })
 })
+
+describe('a signal marked on an Artifact (CLAUD-7)', () => {
+  // Claude's UX review, saved to Leaf as an Artifact: a named file of Leaf's Artifact type, its signals marked on it.
+  const artifactRoot = ev({ kind: 30852, pubkey: CLAUDE, tags: [['d', 'page1'], ['k', 'osnova.artifact'], ['h', 'hq'], ['set', 'title', 'UX review: sharing']] })
+
+  it("names the Artifact on the card's source line with its icon, and a Leaf document with its title alone", () => {
+    const artifactPage = { address: `30852:${CLAUDE}:page1`, root: artifactRoot, fields: {}, events: [] } as unknown as FileFields
+    const onArtifact = addedSignals({ listed: [listed('s1', MIKY)], signals: [signal('s1', 'question', 'Should sharing outside the team ask first?')], pages: [artifactPage] }, { isPerson })
+    const { unmount } = render(<AddedSignals tab="risks" signals={onArtifact} onOpen={() => undefined} nameOf={nameOf} pictureOf={() => undefined} isBot={(k) => k === CLAUDE} />)
+    const card = screen.getByLabelText('Should sharing outside the team ask first?')
+    expect(card.textContent).toContain('Leaf · UX review: sharing')
+    expect(card.querySelector('svg.tabler-icon-file-spark')).not.toBeNull()
+    unmount()
+    const onDocument = addedSignals({ listed: [listed('s1', MIKY)], signals: [signal('s1', 'question', 'Should sharing outside the team ask first?')], pages: [page] }, { isPerson })
+    render(<AddedSignals tab="risks" signals={onDocument} onOpen={() => undefined} nameOf={nameOf} pictureOf={() => undefined} isBot={(k) => k === CLAUDE} />)
+    const docCard = screen.getByLabelText('Should sharing outside the team ask first?')
+    expect(docCard.textContent).toContain('Leaf · Call about navigation, 3 Dec')
+    expect(docCard.querySelector('svg.tabler-icon-file-spark')).toBeNull()
+  })
+})

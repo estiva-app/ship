@@ -24,7 +24,7 @@ import { BoxReadersContext, useBoxReaders } from '@/components/conversations/rea
 
 /** What another app's file is, as Leaf's rows say it: its app's own noun for it ("Board"), else its kind. */
 function typeOf(file: ForeignObject): string {
-  const noun = file.noun ?? thingKindOf(file.kind)
+  const noun = file.noun ?? thingKindOf(file.kind, file.namedType)
   return noun.charAt(0).toUpperCase() + noun.slice(1)
 }
 

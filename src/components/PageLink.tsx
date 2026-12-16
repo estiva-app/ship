@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from '@estiva-app/ui'
 import { resolveForeign } from '@/api/foreign'
 import { safeLink } from '@/lib/handoff'
+import { SourceName } from '@/components/SourceName'
 
 /**
  * The page a signal was marked in, opening in the app that draws it: its `openUrl`, the link its app's manifest gives
@@ -24,7 +25,8 @@ export function PageLink({ address, title, hash }: { address: string; title: str
       live = false
     }
   }, [address, hash])
-  const shown = title || 'Untitled page'
+  // An Artifact's icon before its title, as on the cards (CLAUD-7).
+  const shown = <SourceName page={{ title, address }} />
   return url ? (
     <Link href={url} target="_blank" rel="noreferrer">
       {shown}
