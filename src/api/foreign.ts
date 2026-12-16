@@ -240,7 +240,9 @@ export async function highlightOnItsPage(naddr: string, pageId: string): Promise
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-artifact-is-shared-like-a-signal-and-the-document-app-draws-the-whole-page.md
  */
 export async function artifactInLeaf(address: string): Promise<string | undefined> {
-  const object = await resolveForeign(address)
+  // The full read: a card's read picks the app before it has read the file's type, so an Artifact read as a card
+  // opens where a signal does, in Peek; the full read reads its type first and finds the document app (6d75ae75).
+  const object = await resolveForeign(address, { full: true })
   return object?.openUrl ? safeLink(object.openUrl) : undefined
 }
 
