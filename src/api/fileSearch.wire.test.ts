@@ -162,3 +162,21 @@ describe('a file read by its address: by the list read', () => {
   })
 
 })
+
+// An Artifact is a named file (30852) too, searched by its words once the relay indexes it (SPEC §6.13): a project's
+// Add signal search asks for signals by their type, so a page of Artifacts never stands in a signal's place.
+describe("a project's Add signal search asks for signals by their type", () => {
+  const named = (d: string, type: string, title: string, word?: string) =>
+    // `name` is what this fake relay searches; a named file's title is its `set`.
+    event(30852, [['d', d], ['k', type], ['h', 'team'], ['name', title], ['set', 'title', title], ...(word ? [['set', 'word', word]] : [])])
+
+  it('sends #k osnova.highlight on the search and on the read of what it found', async () => {
+    held.push(named('s1', 'osnova.highlight', 'Pricing worry', 'insight'), named('a1', 'osnova.artifact', 'Pricing review'))
+    const { searchSignals } = await import('./signalSearch')
+    const { hits } = await searchSignals('pricing', 'insights')
+    const searches = asked.flat().filter((f) => f.search !== undefined)
+    expect(searches).toEqual([{ kinds: [30852], '#k': ['osnova.highlight'], search: 'pricing', limit: 20, fields: 'newest' }])
+    expect(asked.flat().filter((f) => (f['#d'] as string[] | undefined)?.length)).toContainEqual(expect.objectContaining({ kinds: [30852], '#k': ['osnova.highlight'] }))
+    expect(hits.map((hit) => hit.title)).toEqual(['Pricing worry'])
+  })
+})

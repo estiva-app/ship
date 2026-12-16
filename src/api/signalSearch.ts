@@ -12,6 +12,7 @@ import { quotesOf, titleOrWords, TAB_OF, type SignalTab } from './useSuggestedSi
  */
 
 const HIGHLIGHT_KIND = 30852
+const HIGHLIGHT_TYPE = 'osnova.highlight'
 /** The relay's `file_search.max_page_size` (production's), which refuses a larger page. */
 const PAGE = 20
 
@@ -62,13 +63,15 @@ export function signalHits(found: readonly FileFields[], order: readonly string[
 export async function searchSignals(text: string, tab: SignalTab): Promise<SignalSearch> {
   const wanted = text.trim()
   if (!wanted) return { hits: [], full: false }
-  const { matches } = await relay.queryWithMatches([{ kinds: [HIGHLIGHT_KIND], search: wanted, limit: PAGE, fields: 'newest' }] as never)
+  // `#k`: every named type is a 30852, and an Artifact (osnova.artifact) is searched by its words too (SPEC §6.13), so
+  // without the type a page of Artifacts could crowd the signals out.
+  const { matches } = await relay.queryWithMatches([{ kinds: [HIGHLIGHT_KIND], '#k': [HIGHLIGHT_TYPE], search: wanted, limit: PAGE, fields: 'newest' }] as never)
   const order = matches.map((m) => m.a)
   // A full page may hold more of other words than the relay answered: the tab's word can sit beyond it.
   const full = matches.length >= PAGE
   const ds = [...new Set(order.filter((a) => a.startsWith(`${HIGHLIGHT_KIND}:`)).map((a) => a.split(':').slice(2).join(':')))]
   if (!ds.length) return { hits: [], full }
-  const found = await listFiles(loadQuery(), { kinds: [HIGHLIGHT_KIND], '#d': ds })
+  const found = await listFiles(loadQuery(), { kinds: [HIGHLIGHT_KIND], '#k': [HIGHLIGHT_TYPE], '#d': ds })
   return { hits: signalHits(found, order, WORDS_OF[tab]), full }
 }
 
