@@ -80,7 +80,8 @@ vi.mock('./store', () => ({
   searchedTypes: async () => searched,
 }))
 
-const { fileCandidatesOf, readTopicDocuments, searchFiles } = await import('./foreign')
+const { artifactInLeaf, fileCandidatesOf, readTopicDocuments, searchFiles } = await import('./foreign')
+const { addrToNaddr } = await import('@estiva-app/protocol')
 const { buildManifest } = await import('../nostr/manifest')
 
 const OWNER = 'a'.repeat(64)
@@ -95,6 +96,11 @@ beforeEach(() => {
   searched = []
   const unsigned = buildManifest(OWNER, Date.now())
   held.push(event(unsigned.kind, unsigned.tags, unsigned.content), project('p1', 'Launch plan', 'First block.\nThird block mentions quoxalbit'))
+  // An app that draws every file's text (the `document` aspect), as Leaf does: held from the first read, since the
+  // listings are read once per page.
+  const leaf = buildManifest('b'.repeat(64), Date.now())
+  const leafTags = leaf.tags.map((t) => (t[0] === 'd' ? ['d', 'estiva-leaf'] : t[0] === 'web' ? ['web', 'https://leaf.estiva.app/o/<bech32>', 'naddr'] : t))
+  held.push({ ...event(leaf.kind, leafTags, JSON.stringify({ ...JSON.parse(leaf.content), name: 'Leaf', aspect: 'document' })), pubkey: 'b'.repeat(64) })
 })
 
 describe("[ finds a project by a word of its text, where the relay finds projects by their words", () => {
@@ -120,6 +126,13 @@ describe("[ finds a project by a word of its text, where the relay finds project
     expect((await searchFiles('laun')).map((row) => row.id)).toEqual([PROJECT])
   })
 
+})
+
+describe('where an Artifact opens (6d75ae75)', () => {
+  it("is Leaf's link to it, the document app's, by its naddr", async () => {
+    const address = `30852:${OWNER}:art1`
+    expect(await artifactInLeaf(address)).toBe(`https://leaf.estiva.app/o/${addrToNaddr(address)}`)
+  })
 })
 
 // ALO-8 (decided 2026-11-06): a project picked from `[` is saved as its id link, as in Leaf and Peek.
