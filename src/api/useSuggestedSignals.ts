@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { KIND_SUGGESTION, listFiles, listHeads, listedBy, signalFades, suggestionOf, suggestionState, type FileFields, type Suggestion } from '@estiva-app/interop'
-import type { SignedEvent } from '@estiva-app/protocol'
+import { ARTIFACT_TYPE, type SignedEvent } from '@estiva-app/protocol'
 import { relay } from './store'
 import { loadQuery } from './foreign'
 import { useRefresh } from '../lib/useRefresh'
@@ -70,6 +70,17 @@ export function pagesById(pages: readonly FileFields[]): Map<string, FileFields>
     held.set(d, held.has(d) && held.get(d)?.address !== page.address ? null : page)
   }
   return new Map([...held].filter((e): e is [string, FileFields] => e[1] !== null))
+}
+
+/**
+ * The files signals were marked on, in one read: a Leaf document, or an Artifact, a named file of Leaf's Artifact type
+ * whose signals are marked as a document's are (CLAUD-7). Any other named file under that id is no page.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-artifact-is-shared-like-a-signal-and-the-document-app-draws-the-whole-page.md
+ */
+export async function sourcePages(query: Parameters<typeof listFiles>[0], ds: readonly string[]): Promise<FileFields[]> {
+  if (!ds.length) return []
+  const files = await listFiles(query, { kinds: [DOCUMENT_KIND, HIGHLIGHT_KIND], '#d': ds })
+  return files.filter((f) => f.address.startsWith(`${DOCUMENT_KIND}:`) || (f.address.startsWith(`${HIGHLIGHT_KIND}:`) && tagOf(f.root, 'k') === ARTIFACT_TYPE))
 }
 
 /** A blank title reads as its words: the first quote's start (To-do 50a9207f); with no quote, "Untitled signal". */
@@ -168,7 +179,7 @@ export async function readSuggestedSignals(project: { id: string; address: strin
   const [touches, undone, pages] = await Promise.all([
     addresses.length ? relay.queryAll([{ kinds: [1851], '#a': addresses }, { kinds: [1111], '#A': addresses }]) : [],
     declines.length ? relay.queryAll([{ kinds: [5], '#e': declines.map((e) => e.id) }]) : [],
-    pageDs.length ? listFiles(loadQuery(), { kinds: [DOCUMENT_KIND], '#d': pageDs }) : [],
+    sourcePages(loadQuery(), pageDs),
   ])
   const events = [...new Map([...offered.map((o) => o.event), ...answers, ...entries, ...undone].map((e) => [e.id, e])).values()]
   return { events, signals, pages, touches, heads: Object.fromEntries(listHeads(entries)), lists }

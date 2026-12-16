@@ -4,7 +4,7 @@ import { byOrder } from '@estiva-app/conversation'
 import type { SignedEvent } from '@estiva-app/protocol'
 import { loadQuery } from './foreign'
 import { useRefresh } from '../lib/useRefresh'
-import { TAB_OF, pagesById, quotesOf, titleOrWords, type SignalQuote, type SignalTab, type SuggestedSignal } from './useSuggestedSignals'
+import { TAB_OF, pagesById, quotesOf, sourcePages, titleOrWords, type SignalQuote, type SignalTab, type SuggestedSignal } from './useSuggestedSignals'
 import type { JournalEntry } from './useJournal'
 
 /**
@@ -51,7 +51,6 @@ const answerOf = (event: SignedEvent | undefined): { answer?: AddedSignal['answe
   event ? { answer: { status: tagOf(event, 'value') ?? '', by: event.pubkey, at: Number(tagOf(event, 'ts')) || event.created_at * 1000 } } : {}
 
 const HIGHLIGHT_KIND = 30852
-const DOCUMENT_KIND = 30842
 
 const tagOf = (event: { tags: string[][] }, name: string): string | undefined => event.tags.find((t) => t[0] === name)?.[1]
 const setOnRoot = (root: SignedEvent, field: string): string | undefined => root.tags.find((t) => t[0] === 'set' && t[1] === field)?.[2]
@@ -79,7 +78,7 @@ export async function readAddedSignals(project: { address: string }): Promise<Ad
   // Only a To-do is answered or made an issue: a project with none reads nothing more (load cost, HIGH-7).
   const todos = signals.filter((f) => wordOf(f) === 'todo').map((f) => f.address.split(':')[2]!)
   const [pages, uses] = await Promise.all([
-    pageDs.length ? listFiles(query, { kinds: [DOCUMENT_KIND], '#d': pageDs }) : Promise.resolve([]),
+    sourcePages(query, pageDs),
     // Only the project's team: its answers are filed there, and so is every issue Make it an issue makes (§6.2).
     todos.length ? (query([{ kinds: [KIND_CHANGE], '#o': todos, '#h': [listed[0]!.entry.folder], limit: MAX_USES }] as never) as Promise<SignedEvent[]>) : Promise.resolve([]),
   ])

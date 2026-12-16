@@ -228,11 +228,13 @@ export function isEventReference(reference: string): boolean {
  * (record a-highlight-is-made-on-one-side-and-used-on-the-other-and-only-the-using-app-answers-for-itself).
  */
 export async function highlightOnItsPage(naddr: string, pageId: string): Promise<string | undefined> {
-  // Only a Leaf page: a highlight marked from a message names a topic, whose app does not open a highlight's link.
-  const [page] = await loadQuery()([{ kinds: [LEAF_DOCUMENT], '#d': [pageId], limit: 1 }])
+  // Only a Leaf page or an Artifact, which Leaf draws (CLAUD-7): a highlight marked from a message names a topic, whose
+  // app does not open a highlight's link.
+  const pages = await loadQuery()([{ kinds: [LEAF_DOCUMENT, NAMED_FILE], '#d': [pageId], limit: 2 }])
+  const page = pages.find((e) => e.kind === LEAF_DOCUMENT || (e.kind === NAMED_FILE && e.tags.some((t) => t[0] === 'k' && t[1] === ARTIFACT)))
   if (!page) return undefined
-  const object = await resolveForeign(`${page.kind}:${page.pubkey}:${pageId}`)
-  const url = object?.openUrl ? safeLink(object.openUrl) : undefined
+  const address = `${page.kind}:${page.pubkey}:${pageId}`
+  const url = page.kind === NAMED_FILE ? await artifactInLeaf(address) : await resolveForeign(address).then((object) => (object?.openUrl ? safeLink(object.openUrl) : undefined))
   return url ? highlightLinkOn(url, naddr) : undefined
 }
 
@@ -1046,6 +1048,9 @@ const KIND_WORDS: Record<number, [string, string]> = {
 
 /** A Leaf document: the other app's file Ship may make (Estiva ID's allowed kinds for Ship, KIN-9). */
 export const LEAF_DOCUMENT = 30842
+
+/** A named file (SPEC §6.13): a signal, an Artifact, by its `k`. */
+const NAMED_FILE = 30852
 
 /** A change to a file's field (SPEC §6.2): the only kind a new file's text goes out as. */
 const FILE_CHANGE = 1851

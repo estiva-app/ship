@@ -80,8 +80,9 @@ vi.mock('./store', () => ({
   searchedTypes: async () => searched,
 }))
 
-const { artifactInLeaf, fileCandidatesOf, readTopicDocuments, searchFiles } = await import('./foreign')
+const { artifactInLeaf, fileCandidatesOf, highlightOnItsPage, readTopicDocuments, searchFiles } = await import('./foreign')
 const { addrToNaddr } = await import('@estiva-app/protocol')
+const { addedSignals, readAddedSignals } = await import('./useAddedSignals')
 const { buildManifest } = await import('../nostr/manifest')
 
 const OWNER = 'a'.repeat(64)
@@ -132,6 +133,29 @@ describe('where an Artifact opens (6d75ae75)', () => {
   it("is Leaf's link to it, the document app's, by its naddr", async () => {
     const address = `30852:${OWNER}:art1`
     expect(await artifactInLeaf(address)).toBe(`https://leaf.estiva.app/o/${addrToNaddr(address)}`)
+  })
+
+  it('a signal marked on it, added to no project, opens on the Artifact in Leaf at that signal (CLAUD-7)', async () => {
+    held.push(event(30852, [['d', 'art1'], ['k', 'osnova.artifact'], ['set', 'title', 'UX review'], ['h', 'team']]))
+    const signal = addrToNaddr(`30852:${OWNER}:sig1`)
+    // Leaf's link to the Artifact, naming the signal in place of the page: Leaf opens the page beside that signal.
+    expect(await highlightOnItsPage(signal, 'art1')).toBe(`https://leaf.estiva.app/o/${signal}`)
+  })
+
+  it("a project's added signal marked on it names the Artifact as its page, read with the Leaf documents (CLAUD-7)", async () => {
+    held.push(
+      event(30852, [['d', 'art1'], ['k', 'osnova.artifact'], ['set', 'title', 'UX review'], ['h', 'team']]),
+      event(30852, [['d', 'sig1'], ['k', 'osnova.highlight'], ['o', 'art1'], ['set', 'word', 'question'], ['set', 'title', 'Should sharing ask first?'], ['h', 'team']]),
+      event(1851, [['a', PROJECT], ['O', 'p1'], ['field', 'lists:sig1'], ['value', 'true'], ['h', 'team'], ['ts', '1700000100000'], ['o', 'sig1']]),
+    )
+    const [signal] = addedSignals(await readAddedSignals({ address: PROJECT }), { isPerson: () => true })
+    expect(signal).toMatchObject({ title: 'Should sharing ask first?', page: { title: 'UX review', address: `30852:${OWNER}:art1` } })
+    expect(signal!.pageHidden).toBeUndefined()
+  })
+
+  it('a signal whose id names another signal, not a page, opens nowhere', async () => {
+    held.push(event(30852, [['d', 'sig0'], ['k', 'osnova.highlight'], ['set', 'title', 'Not a page'], ['h', 'team']]))
+    expect(await highlightOnItsPage(addrToNaddr(`30852:${OWNER}:sig1`), 'sig0')).toBeUndefined()
   })
 })
 

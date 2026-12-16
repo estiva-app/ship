@@ -13,6 +13,7 @@ import { AgentStar, Avatar, Button, Card, EmptyState, IconButton, Link, MetaText
 import type { JournalEntry, JournalRead } from '@/api/useJournal'
 import type { AuthorShown } from '@/lib/authorShown'
 import { JournalWordChip } from '@/components/JournalWordChip'
+import { SourceName } from '@/components/SourceName'
 import { ago, agoOrDate, day } from '@/lib/time'
 import { linkTo, openedInPlace } from '@/router'
 
@@ -134,7 +135,9 @@ function JournalEntryRow({ entry, entries, isNew, selected, onOpen, nameOf, pict
         {/* Marked in a Leaf page and added here (HIGH-7; the story JournalHoldsTheDecision): where it was said. */}
         {entry.source?.page && (
           <span className="min-w-0 truncate">
-            <MetaText tone="muted">· Leaf · {entry.source.page.title || 'Untitled page'}</MetaText>
+            <MetaText tone="muted">
+              · Leaf · <SourceName page={entry.source.page} />
+            </MetaText>
           </span>
         )}
         {said && (
