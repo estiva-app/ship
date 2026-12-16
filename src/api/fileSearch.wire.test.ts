@@ -107,8 +107,11 @@ describe("[ finds a project by a word of its text, where the relay finds project
 
   it('asks for an Artifact by the words on its page beside highlights, once the relay finds both (6d75ae75)', async () => {
     searched = ['osnova.highlight', 'osnova.artifact']
-    await searchFiles('zephyrquartz')
+    const artifact = event(30852, [['d', 'art1'], ['k', 'osnova.artifact'], ['set', 'title', 'Probe review'], ['h', 'team']])
+    held.push(artifact, event(1851, [['a', `30852:${OWNER}:art1`], ['field', 'description'], ['value', 'The zephyrquartz rollout'], ['h', 'team']]))
+    const rows = await searchFiles('zephyrquartz')
     expect(asked.flat()).toContainEqual({ kinds: [30852], '#k': ['osnova.highlight', 'osnova.artifact'], search: 'zephyrquartz', limit: 20, fields: 'newest' })
+    expect(rows.map((row) => [row.id, row.title, row.namedType])).toEqual([[`30852:${OWNER}:art1`, 'Probe review', 'osnova.artifact']])
   })
 
   it('with no project search announced, searches by title alone and does not find it', async () => {

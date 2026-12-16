@@ -11,7 +11,13 @@ import { relayFileReadsOf, type RelayFileReads } from '@estiva-app/protocol'
 
 const NONE: RelayFileReads = { search: [] }
 
-/** The relay's NIP-11, read once per page; nothing searched when it cannot be read. */
-export function readFileReads(info: () => Promise<unknown>): Promise<RelayFileReads> {
-  return info().then(relayFileReadsOf, () => NONE)
+/**
+ * The relay's NIP-11, read once per page; nothing searched when it cannot be read, and `failed` told so that the next
+ * search asks again rather than finding nothing by its words until a reload (6d75ae75).
+ */
+export function readFileReads(info: () => Promise<unknown>, failed: () => void = () => {}): Promise<RelayFileReads> {
+  return info().then(relayFileReadsOf, () => {
+    failed()
+    return NONE
+  })
 }

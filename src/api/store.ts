@@ -158,7 +158,10 @@ wipeIfEnded()
 
 /** The relay's NIP-11, asked once, on the first read that needs it: which types it searches by their current words. */
 let fileReads: Promise<RelayFileReads> | undefined
-const fileReadsNow = (): Promise<RelayFileReads> => (fileReads ??= readFileReads(relayInfo))
+const fileReadsNow = (): Promise<RelayFileReads> =>
+  (fileReads ??= readFileReads(relayInfo, () => {
+    fileReads = undefined
+  }))
 
 /** The types the relay finds by the words of their current fields (`file_search.types`, ALO-6). */
 export const searchedTypes = async (): Promise<readonly string[]> => (await fileReadsNow()).search

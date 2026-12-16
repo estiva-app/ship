@@ -234,6 +234,16 @@ export async function highlightOnItsPage(naddr: string, pageId: string): Promise
   return url ? highlightLinkOn(url, naddr) : undefined
 }
 
+/**
+ * Where an Artifact opens: Leaf, the app that draws every file's whole page, never Ship, which lists it (6d75ae75).
+ * `undefined` when there is no such app, or its link is not one Ship may follow.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-artifact-is-shared-like-a-signal-and-the-document-app-draws-the-whole-page.md
+ */
+export async function artifactInLeaf(address: string): Promise<string | undefined> {
+  const object = await resolveForeign(address)
+  return object?.openUrl ? safeLink(object.openUrl) : undefined
+}
+
 export interface ResolveOptions {
   /**
    * A Folder's card: also read the files its `30890` lists that this reader

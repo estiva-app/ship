@@ -328,6 +328,17 @@ describe("Ship's ⌘K, search (KIN-6)", () => {
     expect(option('Board order after unarchive')?.textContent).toContain('Relay Migration')
     expect(option('Board order after unarchive')?.textContent).not.toContain('Opens in Leaf')
   })
+
+  it('lists an Artifact found by a word on its page, saying it opens in Leaf (6d75ae75)', async () => {
+    relay.hits = [
+      { type: 'document', kind: 30852, id: `30852:${ME}:art1`, uri: 'nostr:naddr1art', title: 'Probe review', caption: 'Artifact', namedType: 'osnova.artifact', matched: ['text'], tier: 2 },
+    ] as unknown as ReferenceCandidate[]
+    render(<Frame>{null}</Frame>)
+    await openBox()
+    fireEvent.change(field()!, { target: { value: 'zephyrquartz' } })
+    const row = await waitFor(() => option('Probe review') ?? expect.fail('no Probe review row'), { timeout: 3000 })
+    expect(row.textContent).toContain('Artifact · Opens in Leaf')
+  })
 })
 
 describe('where a file opens from ⌘K (KIN-6)', () => {

@@ -12,7 +12,7 @@
  */
 import type { ThreadsWanted, WorkspaceEvents } from '../nostr/store'
 import type { Directory } from '../nostr/profiles'
-import { RelayBusyError, addrToNaddr, naddrToAddr } from '@estiva-app/protocol'
+import { ARTIFACT_TYPE, RelayBusyError, addrToNaddr, naddrToAddr } from '@estiva-app/protocol'
 
 export type { Change, Issue, Project } from '../nostr/files'
 export type { Conversation, Message } from '../nostr/conversations'
@@ -114,7 +114,7 @@ export {
 export { clockProblem } from './clock'
 import { copyStore, signer, store } from './store'
 import { NotInCopy } from '../nostr/copyRelay'
-import { firstLoad, highlightOnItsPage, loadQuery } from './foreign'
+import { artifactInLeaf, firstLoad, highlightOnItsPage, loadQuery } from './foreign'
 import { openFile } from '@estiva-app/interop'
 import { HIGHLIGHT_KIND } from './useJournal'
 import { KIND } from '../nostr/kinds'
@@ -309,6 +309,15 @@ export async function resolveInbound(
   // A highlight (a Journal entry, a To-do) opens beside its project's Journal (THE-28; Miky, 29 Nov): what it is about
   // names that project.
   if (addr.startsWith(`${HIGHLIGHT_KIND}:`)) {
+    // An Artifact opens in Leaf, which draws its whole page; Ship lists it but never opens it (6d75ae75). Readable
+    // here, so never "you may not have access": with no link to it, the app says it cannot open it.
+    if (file?.root.tags.find((t) => t[0] === 'k')?.[1] === ARTIFACT_TYPE) {
+      const url = await artifactInLeaf(addr).catch((error: unknown) => {
+        if (error instanceof RelayBusyError) throw error
+        return undefined
+      })
+      return { addr, kind: 'elsewhere', ...(url ? { url } : {}) }
+    }
     const about = file?.fields.about?.value
     // A To-do opens beside the Issues tab, in Scope to decide (SCO-5); an entry beside the Journal.
     const word = file?.fields.word?.value ?? file?.root.tags.find((t) => t[0] === 'set' && t[1] === 'word')?.[2]
