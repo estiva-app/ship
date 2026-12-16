@@ -234,6 +234,16 @@ export async function highlightOnItsPage(naddr: string, pageId: string): Promise
   return url ? highlightLinkOn(url, naddr) : undefined
 }
 
+/**
+ * Where an Artifact opens: Leaf, the app that draws every file's whole page, never Ship, which lists it (6d75ae75).
+ * `undefined` when there is no such app, or its link is not one Ship may follow.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-artifact-is-shared-like-a-signal-and-the-document-app-draws-the-whole-page.md
+ */
+export async function artifactInLeaf(address: string): Promise<string | undefined> {
+  const object = await resolveForeign(address)
+  return object?.openUrl ? safeLink(object.openUrl) : undefined
+}
+
 export interface ResolveOptions {
   /**
    * A Folder's card: also read the files its `30890` lists that this reader
@@ -622,8 +632,11 @@ export async function readFolderListing(id: string, read: QueryFn = loadQuery())
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/search-finds-a-file-by-the-words-of-its-current-fields.md
  */
 export async function searchFiles(text: string): Promise<ReferenceCandidate[]> {
-  const kinds = (await searchedTypes()).flatMap((type) => (type in KIND_OF_TYPE ? [KIND_OF_TYPE[type]!] : []))
-  const byFields = kinds.length ? { kinds, query: (filters: Record<string, unknown>[]) => relay.queryWithMatches(filters as never) } : undefined
+  const listed = (await searchedTypes()).filter((type) => type in KIND_OF_TYPE)
+  const kinds = [...new Set(listed.map((type) => KIND_OF_TYPE[type]!))]
+  // `types`: highlights and Artifacts, each asked by its `#k` (SPEC §6.13), as Leaf's ⌘K asks them (6d75ae75).
+  const types = listed.filter((type) => KIND_OF_TYPE[type] === 30852)
+  const byFields = kinds.length ? { kinds, types, query: (filters: Record<string, unknown>[]) => relay.queryWithMatches(filters as never) } : undefined
   return searchFileReferences(text, query, { cache: manifests, ...(byFields ? { byFields } : {}) })
 }
 
@@ -635,6 +648,8 @@ const KIND_OF_TYPE: Readonly<Record<string, number>> = {
   [TOPIC_TYPE]: 30840,
   [DOCUMENT_TYPE]: 30842,
   'osnova.highlight': 30852,
+  // An Artifact, found by its title, summary and the words on its page (6d75ae75).
+  'osnova.artifact': 30852,
 }
 
 /** A topic as the Topics line draws it and a list entry names it (TOP-5). */

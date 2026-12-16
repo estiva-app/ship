@@ -13,7 +13,7 @@ import {
   type LauncherPerson,
   type LauncherWords,
 } from '@estiva-app/launcher'
-import { addrToNaddr, encodeNpub, KIND as WIRE } from '@estiva-app/protocol'
+import { addrToNaddr, ARTIFACT_TYPE, encodeNpub, KIND as WIRE } from '@estiva-app/protocol'
 import { LinkCard, thingKindOf } from '@estiva-app/ui'
 import { KIND } from '@/nostr/kinds'
 import { applyCreation, creatableUnder, resolveForeign, shipMaySign } from '@/api/foreign'
@@ -69,9 +69,11 @@ function useShipFileSearch(query: string): ReturnType<LauncherHost['useFileSearc
   useEffect(() => subscribeFileHits(answered), [])
   const typed = query.trim()
   if (typed.length < 2) return IDLE
-  const hits = fileHits(typed).map(({ id, title, summary, caption }) => {
-    // A Leaf page opens in Leaf: its row says so before the person leaves Ship.
-    const away = kindOf(id) === WIRE.DOCUMENT ? 'Opens in Leaf' : undefined
+  const hits = fileHits(typed).map(({ id, title, summary, caption, namedType }) => {
+    // A Leaf page opens in Leaf, and so does an Artifact, whose whole page Leaf draws: its row says so before the
+    // person leaves Ship (6d75ae75).
+    const inLeaf = kindOf(id) === WIRE.DOCUMENT || namedType === ARTIFACT_TYPE
+    const away = inLeaf ? 'Opens in Leaf' : undefined
     const where = [caption, away].filter(Boolean).join(' · ')
     return { id, title, ...(summary ? { summary } : {}), ...(where ? { caption: where } : {}) }
   })
