@@ -233,8 +233,9 @@ export async function highlightOnItsPage(naddr: string, pageId: string): Promise
   const pages = await loadQuery()([{ kinds: [LEAF_DOCUMENT, NAMED_FILE], '#d': [pageId], limit: 2 }])
   const page = pages.find((e) => e.kind === LEAF_DOCUMENT || (e.kind === NAMED_FILE && e.tags.some((t) => t[0] === 'k' && t[1] === ARTIFACT)))
   if (!page) return undefined
-  const address = `${page.kind}:${page.pubkey}:${pageId}`
-  const url = page.kind === NAMED_FILE ? await artifactInLeaf(address) : await resolveForeign(address).then((object) => (object?.openUrl ? safeLink(object.openUrl) : undefined))
+  // Its card's link: since interop 0.146 a card read picks an Artifact's app by its type, so it opens in Leaf too.
+  const object = await resolveForeign(`${page.kind}:${page.pubkey}:${pageId}`)
+  const url = object?.openUrl ? safeLink(object.openUrl) : undefined
   return url ? highlightLinkOn(url, naddr) : undefined
 }
 

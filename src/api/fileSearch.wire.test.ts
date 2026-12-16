@@ -153,6 +153,17 @@ describe('where an Artifact opens (6d75ae75)', () => {
     expect(signal!.pageHidden).toBeUndefined()
   })
 
+  it("a project's added signal whose page id names another signal reads its page as not available, never that signal", async () => {
+    held.push(
+      event(30852, [['d', 'sig0'], ['k', 'osnova.highlight'], ['set', 'title', 'Not a page'], ['h', 'team']]),
+      event(30852, [['d', 'sig1'], ['k', 'osnova.highlight'], ['o', 'sig0'], ['set', 'word', 'question'], ['set', 'title', 'Should sharing ask first?'], ['h', 'team']]),
+      event(1851, [['a', PROJECT], ['O', 'p1'], ['field', 'lists:sig1'], ['value', 'true'], ['h', 'team'], ['ts', '1700000100000'], ['o', 'sig1']]),
+    )
+    const [signal] = addedSignals(await readAddedSignals({ address: PROJECT }), { isPerson: () => true })
+    expect(signal).toMatchObject({ title: 'Should sharing ask first?', pageHidden: true })
+    expect(signal!.page).toBeUndefined()
+  })
+
   it('a signal whose id names another signal, not a page, opens nowhere', async () => {
     held.push(event(30852, [['d', 'sig0'], ['k', 'osnova.highlight'], ['set', 'title', 'Not a page'], ['h', 'team']]))
     expect(await highlightOnItsPage(addrToNaddr(`30852:${OWNER}:sig1`), 'sig0')).toBeUndefined()
