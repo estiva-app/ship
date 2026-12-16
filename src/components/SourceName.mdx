@@ -1,0 +1,34 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Projects/SourceName" />
+
+# SourceName
+
+The name of the page a signal was marked on, as a source line says it: its
+title, with an Artifact's icon before it.
+
+**Seen in** *Pages*: a signal's card on Insights or Risks & questions, its
+Journal row, "Marked in" when it is opened, Newly suggested, and an issue's
+"Made from" (CLAUD-7).
+
+## When
+
+- **The page a signal came from**, inside a line of metadata ("Leaf · …").
+
+## When not
+
+- **A link to a file in text** (a comment, a description): **LinkCard** and the
+  kit's chips draw it, with every kind's icon.
+- **A link of its own**: **PageLink** wraps this name in the page's link.
+
+## How
+
+```tsx
+<SourceName page={{ title: page.title, address: page.address }} />
+```
+
+## What it owns
+
+- "Untitled page" when the page has no title.
+- The Artifact icon before an Artifact's title; a Leaf document, the usual
+  page, keeps its title alone.
