@@ -14,7 +14,7 @@
  * is, the layer has failed and that belongs on PRO-7 rather than being worked
  * around here.
  */
-import { changeTypeOf, pointerToAddress, referenceToPointer, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
+import { addrToNaddr, changeTypeOf, pointerToAddress, referenceToPointer, type SignedEvent, type UnsignedEvent } from '@estiva-app/protocol'
 import type { CreatableKindRead, LauncherApplied, LauncherApply } from '@estiva-app/launcher'
 import type { AddressPointer } from '@estiva-app/protocol'
 import { failureReason } from './failureReason'
@@ -55,6 +55,8 @@ import {
   type ForeignObject,
   type QueryFn,
   type TimesFn,
+  resolveManifest as resolveFileManifest,
+  ARTIFACT_TYPE as ARTIFACT,
 } from '@estiva-app/interop'
 import { copyRelay } from '../nostr/copyRelay'
 import { copyWasKept } from '../nostr/deviceCopy'
@@ -240,8 +242,14 @@ export async function highlightOnItsPage(naddr: string, pageId: string): Promise
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-artifact-is-shared-like-a-signal-and-the-document-app-draws-the-whole-page.md
  */
 export async function artifactInLeaf(address: string): Promise<string | undefined> {
-  const object = await resolveForeign(address)
-  return object?.openUrl ? safeLink(object.openUrl) : undefined
+  // Its app by its type: a card's read picks the app before it has read the file's type, so an Artifact read as a
+  // card opens where a signal does, in Peek. Asked by type, the answer is the document app's link, the file's naddr
+  // in it, with no read of the file (6d75ae75).
+  const [kind, pubkey, ...d] = address.split(':')
+  const pointer: AddressPointer = { kind: Number(kind), pubkey: pubkey!, identifier: d.join(':'), relays: [] }
+  const opener = await resolveFileManifest(pointer, query, manifests, ARTIFACT)
+  const url = opener?.webTemplate?.replace('<bech32>', addrToNaddr(address))
+  return url ? safeLink(url) : undefined
 }
 
 export interface ResolveOptions {
