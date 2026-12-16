@@ -105,6 +105,12 @@ describe("[ finds a project by a word of its text, where the relay finds project
     expect(rows.map((row) => [row.id, row.title, row.summary])).toEqual([[PROJECT, 'Launch plan', '…First block. Third block mentions quoxalbit']])
   })
 
+  it('asks for an Artifact by the words on its page beside highlights, once the relay finds both (6d75ae75)', async () => {
+    searched = ['osnova.highlight', 'osnova.artifact']
+    await searchFiles('zephyrquartz')
+    expect(asked.flat()).toContainEqual({ kinds: [30852], '#k': ['osnova.highlight', 'osnova.artifact'], search: 'zephyrquartz', limit: 20, fields: 'newest' })
+  })
+
   it('with no project search announced, searches by title alone and does not find it', async () => {
     expect(await searchFiles('quox')).toEqual([])
     expect(asked.flat().some((f) => f.search !== undefined && f.fields === 'newest')).toBe(false)
