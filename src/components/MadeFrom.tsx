@@ -2,13 +2,12 @@ import { useEffect, useState } from 'react'
 import { Card, SectionHeader } from '@estiva-app/ui'
 import { listFiles, type FileFields } from '@estiva-app/interop'
 import { loadQuery } from '@/api/foreign'
-import { pagesById, quotesOf, titleOrWords, type SignalQuote } from '@/api/useSuggestedSignals'
+import { pagesById, quotesOf, sourcePages, titleOrWords, type SignalQuote } from '@/api/useSuggestedSignals'
 import { PageLink } from '@/components/PageLink'
 import { SignalQuotes } from '@/components/SignalSourceDetails'
 import type { FoldedFields } from '@/nostr/files'
 
 const HIGHLIGHT_KIND = 30852
-const DOCUMENT_KIND = 30842
 
 /** A To-do an issue was made from, as its page draws it. */
 export interface MadeFromTodo {
@@ -63,7 +62,8 @@ export function MadeFrom({ fields }: { fields: FoldedFields }) {
     listFiles(query, { kinds: [HIGHLIGHT_KIND], '#d': ids.split(',') })
       .then(async (signals) => {
         const pageDs = [...new Set(signals.map((f) => tagOf(f.root, 'o')).filter((d): d is string => !!d))]
-        const pages = pageDs.length ? await listFiles(query, { kinds: [DOCUMENT_KIND], '#d': pageDs }) : []
+        // A Leaf document or an Artifact (CLAUD-7).
+        const pages = await sourcePages(query, pageDs)
         if (live) setTodos({ ids, todos: madeFromOf(signals, pages) })
       })
       .catch((error: unknown) => console.warn('[made-from] could not read the To-dos', error))

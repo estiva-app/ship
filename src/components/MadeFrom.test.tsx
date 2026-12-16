@@ -54,6 +54,17 @@ describe('an issue made from a To-do', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Call about navigation, 3 Dec' })?.getAttribute('href')).toBe(LEAF_URL))
   })
 
+  it('names the Artifact a To-do was marked on as its page in Leaf (CLAUD-7)', async () => {
+    const artifact = ev({ kind: 30852, pubkey: CLAUDE, tags: [['d', 'page1'], ['k', 'osnova.artifact'], ['h', TEAM], ['set', 'title', 'UX review: navigation']] })
+    relay.splice(1, 1, artifact)
+    try {
+      render(<MadeFrom fields={issueFields('true')} />)
+      await waitFor(() => expect(screen.queryByRole('link', { name: 'UX review: navigation' })?.getAttribute('href')).toBe(LEAF_URL))
+    } finally {
+      relay.splice(1, 1, leafPage)
+    }
+  })
+
   it('shows nothing, and reads nothing, for an issue that lists no To-do or took it off', async () => {
     const { container, rerender } = render(<MadeFrom fields={issueFields(undefined)} />)
     rerender(<MadeFrom fields={issueFields('false')} />)
