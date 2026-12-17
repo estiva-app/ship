@@ -328,7 +328,7 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
       {archiving && (
         <ArchiveDialog
           {...ARCHIVE_WORDS}
-          {...(contents.private ? { getBack: PRIVATE_TEAM_GET_BACK } : {})}
+          {...(contents.front ? { getBack: PRIVATE_TEAM_GET_BACK } : {})}
           title={contents.name ?? 'Untitled team'}
           what="team"
           hides={archiving.hides.map((part) => `${part} only in it`)}
