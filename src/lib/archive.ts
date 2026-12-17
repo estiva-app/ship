@@ -110,7 +110,7 @@ export const ARCHIVE_WORDS: Pick<ArchiveDialogProps, 'apps' | 'getBack'> = {
  * The last line when archiving a private team, whose archive and its resolution everyone in the company reads (SPEC §3).
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/whether-a-private-team-is-archived-is-read-by-the-whole-company.md
  */
-export const PRIVATE_TEAM_GET_BACK = `${ARCHIVE_WORDS.getBack} Everyone in the company sees that it is archived, and the resolution.`
+export const PRIVATE_TEAM_GET_BACK = `${ARCHIVE_WORDS.getBack} Anyone can see it's archived, and the resolution.`
 
 /**
  * The kit's `ArchivedNotice`, said in Ship's words: who by name, when as Ship
