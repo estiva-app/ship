@@ -16,7 +16,7 @@
  * Generic over the shapes it reads, so this file knows no kinds.
  */
 import { archivedAncestorOf } from '@estiva-app/interop'
-import { listsFile } from './placement'
+import { placedIn } from './placement'
 import { archivedLine as sharedArchivedLine, type ArchiveDialogProps, type ArchivedNoticeProps } from '@estiva-app/ui'
 import { ago } from './time'
 import { ARCHIVED_OR_DELETED } from '../nostr/files'
@@ -53,6 +53,8 @@ interface FolderLike {
   id: string
   name?: string
   channel?: string
+  /** A private team's front (SPEC §3): its files are the team's. */
+  front?: string
   addresses?: readonly string[]
   ids?: readonly string[]
   archived?: { by: string; at: number; resolution?: string }
@@ -105,6 +107,12 @@ export const ARCHIVE_WORDS: Pick<ArchiveDialogProps, 'apps' | 'getBack'> = {
 }
 
 /**
+ * The last line when archiving a private team, whose archive and its resolution everyone in the company reads (SPEC §3).
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/whether-a-private-team-is-archived-is-read-by-the-whole-company.md
+ */
+export const PRIVATE_TEAM_GET_BACK = `${ARCHIVE_WORDS.getBack} Everyone in the company sees that it is archived, and the resolution.`
+
+/**
  * The kit's `ArchivedNotice`, said in Ship's words: who by name, when as Ship
  * says a time ("3h ago"), and what it is archived with by its kind, a team
  * by its noun (FOL-46, TEA-8).
@@ -147,9 +155,10 @@ export function archivesOf(
       projects.set(project.addr, own)
       continue
     }
-    // Placed as the sidebar places it: by the states that list it, then by its own Folder.
-    const listing = folders.filter((folder) => listsFile(folder, project.addr))
-    const placed = listing.length ? listing : folders.filter((folder) => folder.id === project.contentFolder)
+    // Placed as the sidebar places it (`placedIn`): by the states that list it, then by its own Folder, a private
+    // team's front being its team's, so a project filed on a front follows its team's archive for everyone.
+    // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/whether-a-private-team-is-archived-is-read-by-the-whole-company.md
+    const placed = placedIn({ addr: project.addr, folder: project.contentFolder }, folders)
     const archivedTeam = placed.length && placed.every((folder) => folder.archived) ? placed[0] : undefined
     projects.set(
       project.addr,

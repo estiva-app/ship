@@ -6,7 +6,7 @@ import { readPastLimit } from '@/api/waitedRead'
 import { isRelayBusy } from '@/lib/relayBudget'
 import { reloadTopics, useMuted, useTopicActivity, useTopicMembers, useTopics } from '@/api/topics'
 import { ArchiveDialog, ArchivedNotice, MembersDialog, type AvatarGroupMember } from '@estiva-app/ui'
-import { ARCHIVE_WORDS, archivedNoticeOf, type Archives } from '@/lib/archive'
+import { ARCHIVE_WORDS, PRIVATE_TEAM_GET_BACK, archivedNoticeOf, type Archives } from '@/lib/archive'
 import { dOf } from '@/lib/fileLinks'
 import { statusLabel } from '@/lib/issues'
 import { editedLabel } from '@/lib/time'
@@ -328,6 +328,7 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
       {archiving && (
         <ArchiveDialog
           {...ARCHIVE_WORDS}
+          {...(contents.private ? { getBack: PRIVATE_TEAM_GET_BACK } : {})}
           title={contents.name ?? 'Untitled team'}
           what="team"
           hides={archiving.hides.map((part) => `${part} only in it`)}
