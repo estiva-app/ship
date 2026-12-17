@@ -28,6 +28,8 @@ vi.mock('@/api/foreign', async (importOriginal) => ({
   readFolder: (id: string) => readFolder(id),
   readTeamMembers: (id: string) => readTeamMembers(id),
   loadQuery: () => async () => [],
+  // Nothing else goes with the team: the dialog's words are what is under test.
+  folderArchiveImpact: async () => ({ hides: [], staysVisible: [] }),
 }))
 
 /** The topics read every Ship page shares: what the team's initiatives come from. `failed`, or the read. */
@@ -212,6 +214,29 @@ describe('FolderPage', () => {
     // Archived: nothing more to archive from its ⋮.
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
     expect(screen.queryByRole('menuitem', { name: 'Archive…' })).not.toBeInTheDocument()
+  })
+
+  // A private team's archive is read company-wide once it has a public side (SPEC §3); before that it stays inside.
+  const anyone = /Anyone can see it's archived, and the resolution\./
+  const archiveDialog = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive…' }))
+    return screen.findByRole('dialog')
+  }
+
+  it('archiving a private team with a public side says anyone sees it archived, with the resolution', async () => {
+    readFolder.mockResolvedValue(folder({ channel: `39000:${'f'.repeat(64)}:f1`, private: true, front: 'front-of-f1' }))
+    // Its owner is inside it: only someone inside a private team gets its ⋮.
+    readTeamMembers.mockResolvedValue([{ pubkey: ME, since: 1 }])
+    render(<FolderPage id="f1" say={say} />)
+    expect(within(await archiveDialog()).getByText(anyone)).toBeInTheDocument()
+  })
+
+  it('archiving a private team with no public side yet, or an open team, says nothing of the kind', async () => {
+    readFolder.mockResolvedValue(folder({ channel: `39000:${'f'.repeat(64)}:f1`, private: true }))
+    readTeamMembers.mockResolvedValue([{ pubkey: ME, since: 1 }])
+    render(<FolderPage id="f1" say={say} />)
+    expect(within(await archiveDialog()).queryByText(anyone)).not.toBeInTheDocument()
   })
 })
 

@@ -90,6 +90,15 @@ describe('archivesOf — the cascade is read, never written', () => {
     const own = { id: 'own', archived: { by: A, at: 30 } }
     expect(archivesOf({ projects: [project(PROJECT)], issues: [], activity: [] }, [own]).ofProject(PROJECT)?.with?.id).toBe('own')
   })
+
+  it("a project filed on a private team's front, which no list an outsider reads names, is archived with its team", () => {
+    // The outsider reads the team (its front folded in) but not its inside list, so only the project's room places it.
+    const team = { id: 'leadership', name: 'Leadership', channel: '39000:r:leadership', front: 'front-of-leadership', archived: { by: A, at: 30 } }
+    const archives = archivesOf({ projects: [project(PROJECT, false, 'front-of-leadership')], issues: [], activity: [] }, [team])
+    expect(archives.ofProject(PROJECT)?.with).toEqual({ kind: 'folder', addr: '39000:r:leadership', id: 'leadership', title: 'Leadership' })
+    // Unarchived, it is back.
+    expect(archivesOf({ projects: [project(PROJECT, false, 'front-of-leadership')], issues: [], activity: [] }, [{ ...team, archived: undefined }]).ofProject(PROJECT)).toBeUndefined()
+  })
 })
 
 describe('archivedLine — the line in the comment box’s place, in every app’s words (PEEKM-2)', () => {
