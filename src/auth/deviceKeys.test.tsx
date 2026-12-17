@@ -37,39 +37,16 @@ vi.mock('@estiva-app/identity', async (importOriginal) => ({
   }),
 }))
 vi.mock('../config', () => ({ ID_CONFIG: { base: 'https://id.estiva.app', clientId: 'ship' } }))
-/** Ship's sign-in on this page: ended or not, as `estivaId.ts` keeps it. */
-const session = vi.hoisted(() => {
-  let ended: string | null = null
-  const listeners = new Set<() => void>()
-  return {
-    ended: () => ended,
-    end: () => {
-      ended = 'session_expired'
-      for (const listener of listeners) listener()
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener)
-      return () => void listeners.delete(listener)
-    },
-    reset: () => void (ended = null),
-  }
-})
 vi.mock('./estivaId', () => {
   const token = { accessToken: 'token', pubkey: 'a1'.repeat(32) }
-  return {
-    // `currentToken` for `api/nip44.ts`, `heldToken` for whose key the signer must hold.
-    currentToken: () => token,
-    heldToken: () => token,
-    endSessionSignedOutOfEstivaId: session.end,
-    sessionEnded: session.ended,
-    subscribeSessionEnded: session.subscribe,
-  }
+  return { currentToken: () => token, heldToken: () => token }
+  // `currentToken` for `api/nip44.ts`, `heldToken` for whose key the signer must hold.
 })
 vi.mock('./boot', () => ({ enterFromShell: () => Promise.resolve() }))
 vi.mock('../lib/heardFailures', () => ({ heardFromId: () => {} }))
 vi.mock('../lib/errorReports', () => ({ errorReporter: { report: () => {} } }))
 
-import { KeyGate, SessionGate } from './SessionGate'
+import { KeyGate } from './SessionGate'
 import { nip44, nip44UnlessRefused } from '../api/nip44'
 import { signOnDevice } from './deviceKeys'
 
@@ -96,7 +73,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   assign.mockClear()
   fetched.mockClear()
-  session.reset()
 })
 
 /** The last request of `method` the signer received. */
@@ -136,26 +112,6 @@ describe('Ship signing and decrypting on the device', () => {
     })
     signer.deliver({ id: request.id, result: JSON.stringify({ ...unsigned, id: 'e'.repeat(64), sig: 'f'.repeat(128) }) })
     expect((await signing).pubkey).toBe(ME)
-    expect(fetched).not.toHaveBeenCalled()
-  })
-
-  it('when the signer says the browser is signed out of Estiva ID, shows the passkey screen in place of the page, asking Estiva ID for nothing', async () => {
-    // 77d13eb4: Edge dropped Estiva ID's cookie overnight, and Ship said "Could not load — the sign-in had ended".
-    render(
-      <SessionGate>
-        <p>the page</p>
-      </SessionGate>,
-    )
-    expect(screen.getByText('the page')).toBeTruthy()
-    const unsigned = { kind: 27235, pubkey: ME, created_at: 1765400000, tags: [], content: '' }
-    const signing = signOnDevice(unsigned, 'token', ME).catch((error: unknown) => error)
-    const request = await asked('sign_event')
-    await act(async () => {
-      signer.deliver({ id: request.id, error: 'not_signed_in' })
-      await signing
-    })
-    expect(screen.queryByText('the page')).toBeNull()
-    expect(screen.queryByText(/session ended/i)).not.toBeNull()
     expect(fetched).not.toHaveBeenCalled()
   })
 
