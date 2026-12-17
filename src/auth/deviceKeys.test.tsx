@@ -150,10 +150,12 @@ describe('Ship signing and decrypting on the device', () => {
     const unsigned = { kind: 27235, pubkey: ME, created_at: 1765400000, tags: [], content: '' }
     const signing = signOnDevice(unsigned, 'token', ME).catch((error: unknown) => error)
     const request = await asked('sign_event')
-    act(() => signer.deliver({ id: request.id, error: 'not_signed_in' }))
-    await signing
-    expect(await screen.findByText(/session ended/i)).toBeTruthy()
+    await act(async () => {
+      signer.deliver({ id: request.id, error: 'not_signed_in' })
+      await signing
+    })
     expect(screen.queryByText('the page')).toBeNull()
+    expect(screen.queryByText(/session ended/i)).not.toBeNull()
     expect(fetched).not.toHaveBeenCalled()
   })
 
