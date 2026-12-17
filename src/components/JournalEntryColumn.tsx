@@ -333,6 +333,8 @@ export interface JournalEntryPanelProps {
    * (where it was found, Claude's suggestion once answered).
    */
   todo?: TodoStanding
+  /** CONCEPT (project documents, 17 Dec): sections a caller adds over History, such as a signal's Used in. */
+  sections?: ReactNode
 }
 
 /** A To-do's place in Scope to decide, as its opened column says it (the approved story's panel). */
@@ -455,7 +457,7 @@ export function TodoMadeAnIssue({
  * when on one line that wraps, where it stands, its text; then 24px apart its Details (the why), its History and
  * "Comments · n" on the kit's labelled divider, 8px over what each holds; the comments, and the box at the foot.
  */
-export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, journalOf, nameOf, authorOf, text, history, commentCount, conversation, onClose, todo, signalAnswer }: JournalEntryPanelProps) {
+export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people, journalOf, nameOf, authorOf, text, history, commentCount, conversation, onClose, todo, signalAnswer, sections }: JournalEntryPanelProps) {
   // Facts about the decision sit under Details with its why (Katerina, 1 December): who set its status, when someone
   // other than its writer did ("Accepted · Ravi Mehta · 22h ago"; a replaced or turned-down one says it in its notice),
   // and the decisions it replaces, each a link.
@@ -571,6 +573,7 @@ export function JournalEntryPanel({ entry, entries = [], hrefOf, actions, people
           )}
         </section>
       )}
+      {sections}
       <CollapsibleSection title="History" chevronAt="after" open={history.open} onOpenChange={history.onOpenChange} pending={history.pending} className="-mx-2" contentClassName="px-2 pt-2">
         <History entries={history.entries} />
       </CollapsibleSection>

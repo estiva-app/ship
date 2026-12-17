@@ -100,7 +100,7 @@ export function DocumentPage({ concept, startSignals = true }: { concept: Concep
           onClose={() => setSide(null)}
         />
       )}
-      {opened && <SignalColumn signal={opened} docs={docs} onClose={() => setSide('signals')} />}
+      {opened && <SignalColumn signal={opened} docs={docs} onClose={() => setSide('signals')} onOpenDoc={(id) => (setOpenDoc(id), setSide('signals'))} />}
     </>
   )
 }

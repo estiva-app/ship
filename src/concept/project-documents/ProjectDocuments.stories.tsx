@@ -57,7 +57,7 @@ function ProjectStory({ startTab = 'overview', startDoc, startSignals }: { start
           comments={{ ...side.comments, shown: false }}
           overview={side.overview}
           {...(signalsTab.selecting && tab === 'signals' ? {} : { onAddSignal: fn() })}
-          entryColumn={opened && !page ? <SignalColumn signal={opened} docs={concept.docs} onClose={() => setOpen(undefined)} /> : undefined}
+          entryColumn={opened && !page ? <SignalColumn signal={opened} docs={concept.docs} onClose={() => setOpen(undefined)} onOpenDoc={(id) => (concept.setOpenDoc(id), setOpen(undefined), setTab('documents'))} /> : undefined}
           journal={<ProjectJournal read={{ state: 'ready', entries: JOURNAL_ENTRIES }} onRetry={fn()} nameOf={JOURNAL_PEOPLE.nameOf} pictureOf={JOURNAL_PEOPLE.pictureOf} isNew={() => false} onOpen={fn()} onAnswer={fn()} />}
           concept={{
             blockers: <Important signals={concept.signals} onOpen={setOpen} />,
