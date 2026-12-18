@@ -22,6 +22,7 @@ import { holdsThreads, type ThreadsWanted as Wanted } from '../nostr/store'
 export { holdsThreads }
 import { foldWorkspace as foldEvents } from '../nostr/store'
 import { rememberFileTeams } from '@/lib/insideLinks'
+import { failedOnTheWay } from '@/lib/relayBudget'
 /**
  * The workspace folded from its events, each project's and issue's team remembered before anything draws it, so a link
  * to one inside a private team carries no title (PRI-5, SPEC §7.7).
@@ -120,6 +121,9 @@ import { HIGHLIGHT_KIND } from './useJournal'
 import { KIND } from '../nostr/kinds'
 import { foldThreads, personOfFrom, type EditFold, type PersonOf, type Reaction, type Resolution, type RootState } from '@estiva-app/conversation'
 import type { Imeta, SignedEvent } from '@estiva-app/protocol'
+
+/** A busy relay, or a read that failed on the way: neither says anything of the link being opened. */
+const notJudged = (error: unknown): boolean => error instanceof RelayBusyError || failedOnTheWay(error)
 
 
 /**
@@ -313,7 +317,7 @@ export async function resolveInbound(
     // here, so never "you may not have access": with no link to it, the app says it cannot open it.
     if (file?.root.tags.find((t) => t[0] === 'k')?.[1] === ARTIFACT_TYPE) {
       const url = await artifactInLeaf(addr).catch((error: unknown) => {
-        if (error instanceof RelayBusyError) throw error
+        if (notJudged(error)) throw error
         return undefined
       })
       return { addr, kind: 'elsewhere', ...(url ? { url } : {}) }
@@ -327,7 +331,7 @@ export async function resolveInbound(
     if (!page) return null
     // Readable here, so never "you may not have access": with no page or no link to it, the app says so (HIGH-4).
     const url = await highlightOnItsPage(addrToNaddr(linked), page).catch((error: unknown) => {
-      if (error instanceof RelayBusyError) throw error
+      if (notJudged(error)) throw error
       return undefined
     })
     return { addr, kind: 'elsewhere', ...(url ? { url } : {}) }

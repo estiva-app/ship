@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { refusalReason, type TeamMember } from '@estiva-app/conversation'
+import { COULD_NOT_LOAD, refusalReason, type TeamMember } from '@estiva-app/conversation'
 import { archiveFolder, me, renameFolder, type DirectoryView, type WorkspaceState } from '@/api'
 import { folderArchiveImpact, loadQuery, readFolder, readTeamMembers, type FolderContents, type FolderSummary } from '@/api/foreign'
 import { readPastLimit } from '@/api/waitedRead'
-import { isRelayBusy } from '@/lib/relayBudget'
+import { failedOnTheWay, isRelayBusy } from '@/lib/relayBudget'
+import { useStillLoading } from '@/lib/stillLoading'
 import { reloadTopics, useMuted, useTopicActivity, useTopicMembers, useTopics } from '@/api/topics'
 import { ArchiveDialog, ArchivedNotice, MembersDialog, type AvatarGroupMember } from '@estiva-app/ui'
 import { ARCHIVE_WORDS, PRIVATE_TEAM_GET_BACK, archivedNoticeOf, type Archives } from '@/lib/archive'
@@ -71,7 +72,9 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
   const profileOf = directory?.profileOf
   const [contents, setContents] = useState<FolderContents | null>(null)
   // Why its read did not land: `busy` when the server stayed busy through the wait, `failed` for anything else.
-  const [failed, setFailed] = useState<false | 'failed' | 'busy'>(false)
+  // `unread`: it failed on the way, so nothing was refused and asking again may help (PEEKS-26).
+  const [failed, setFailed] = useState<false | 'failed' | 'busy' | 'unread'>(false)
+  useStillLoading(!contents && !failed)
   useReportFailure(failed ? 'not-loaded' : undefined)
   // Bumped by "Try again": the team is read anew.
   const [attempt, setAttempt] = useState(0)
@@ -98,7 +101,7 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
         const next = await readPastLimit(() => readFolder(id), () => live)
         if (live) setContents(next)
       } catch (error) {
-        if (live) setFailed(isRelayBusy(error) ? 'busy' : 'failed')
+        if (live) setFailed(isRelayBusy(error) ? 'busy' : failedOnTheWay(error) ? 'unread' : 'failed')
       }
     })()
     return () => {
@@ -274,8 +277,8 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
       // The kit's empty state, as the hand-off and the sidebar say the same words (SHIPP-3 product review).
       <EmptyState
         scope="page"
-        message={failed === 'busy' ? 'Server busy. Try again in a moment.' : 'This team could not be read.'}
-        action={{ label: 'Try again', onClick: () => setAttempt((n) => n + 1) }}
+        message={failed === 'busy' ? 'Server busy. Try again in a moment.' : failed === 'unread' ? COULD_NOT_LOAD : 'This team could not be read.'}
+        {...(failed === 'failed' ? {} : { action: { label: 'Try again', onClick: () => setAttempt((n) => n + 1) } })}
       />
     )
   }

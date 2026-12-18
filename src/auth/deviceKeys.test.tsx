@@ -35,6 +35,7 @@ vi.mock('@estiva-app/identity', async (importOriginal) => ({
       signer.deliver = onReply
       return () => {}
     },
+    reload: async () => {},
     close: () => {},
   }),
 }))
@@ -75,7 +76,7 @@ vi.mock('../lib/errorReports', () => ({ errorReporter: { report: (error: Error) 
 
 import { KeyGate, SessionGate } from './SessionGate'
 import { nip44, nip44UnlessRefused } from '../api/nip44'
-import { signOnDevice } from './deviceKeys'
+import { signOnDevice, useSignerSilent } from './deviceKeys'
 
 const CHROME = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/161.0 Safari/537.36'
 const SAFARI =
@@ -236,6 +237,29 @@ describe('Ship when the signer on the device says nothing', () => {
       expect(screen.getByText('the page')).toBeTruthy()
       expect(fetched).not.toHaveBeenCalled()
       expect(reported).toEqual(['device signer did not answer'])
+    } finally {
+      signer.silent = false
+      vi.useRealTimers()
+    }
+  })
+
+  it('knows the wait while the signer is asked again, and that it ended once it gave up', async () => {
+    vi.useFakeTimers()
+    signer.silent = true
+    function Waits() {
+      return <p>{useSignerSilent() ? 'waiting' : 'not waiting'}</p>
+    }
+    try {
+      render(<Waits />)
+      const failed = nip44UnlessRefused.decrypt('ciphertext').catch((error: unknown) => error)
+      expect(screen.getByText('not waiting')).toBeTruthy()
+      // 30 s at most before it counts as silent: less on a page it never answered on.
+      let waited = 0
+      while (!screen.queryByText('waiting') && waited++ < 30) await act(() => vi.advanceTimersByTimeAsync(1_000))
+      expect(screen.getByText('waiting')).toBeTruthy()
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(await failed).toMatchObject({ name: 'SignerNoAnswer' })
+      expect(screen.getByText('not waiting')).toBeTruthy()
     } finally {
       signer.silent = false
       vi.useRealTimers()

@@ -28,13 +28,14 @@ vi.mock('@/api', async (importOriginal) => {
   }
 })
 
-/* A Folder is read through the projection layer, not the workspace: held
-   pending here, so the folder page stays in its own loading state. */
+/** Whether the signer on the device is being asked again; `auth/deviceKeys.test.tsx` holds the hook to the real signer. */
 const signer = vi.hoisted(() => ({ silent: false }))
 vi.mock('./auth/deviceKeys', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./auth/deviceKeys')>()),
   useSignerSilent: () => signer.silent,
 }))
+/* A Folder is read through the projection layer, not the workspace: held
+   pending here, so the folder page stays in its own loading state. */
 vi.mock('@/api/foreign', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/foreign')>()),
   readFolder: vi.fn(() => new Promise(() => {})),
@@ -329,12 +330,31 @@ describe('App — the shell around the route', () => {
       expect(location.pathname).toBe('/o/naddr1silent')
 
       vi.mocked(resolveInbound).mockResolvedValue({ addr: `30851:x:${D('12')}`, kind: 'issue' })
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(10_000)
-      })
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
       await waitFor(() => expect(location.pathname).toBe(`/issue/${D('12')}`))
+      expect(screen.queryByText('Could not load. Try again in a moment.')).toBeNull()
     } finally {
       vi.useRealTimers()
+    }
+  })
+
+  it('takes a link’s failure down when the person goes elsewhere (PEEKS-26)', async () => {
+    vi.mocked(resolveInbound).mockRejectedValue(Object.assign(new Error('Estiva ID did not answer. Try again.'), { name: 'SignerNoAnswer' }))
+    goTo('/o/naddr1silent')
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('Could not load. Try again in a moment.')).toBeInTheDocument())
+    act(() => goTo('/issues'))
+    expect(screen.queryByText('Could not load. Try again in a moment.')).toBeNull()
+  })
+
+  it('says to wait over a team page still loading while the signer is asked again, with the workspace drawn (PEEKS-26)', () => {
+    signer.silent = true
+    try {
+      goTo('/folder/f1')
+      render(<App />)
+      expect(screen.getByText('Wait a moment…')).toBeInTheDocument()
+    } finally {
+      signer.silent = false
     }
   })
 

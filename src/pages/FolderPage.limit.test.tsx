@@ -6,7 +6,7 @@
  * relay had only said wait (`rate-limited: quota exceeded; retry in 12s`). Now the page keeps loading, reads when the
  * wait is over, and draws the team with its members; anything else the relay refuses still says so at once.
  */
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RelayBusyError } from '@estiva-app/protocol'
 import { noteRateLimited, resetRelayBudget } from '@/lib/relayBudget'
@@ -78,6 +78,18 @@ afterEach(() => {
   show('visible')
   resetRelayBudget()
   vi.useRealTimers()
+})
+
+describe('FolderPage — a team whose read failed', () => {
+  it('when the signer did not answer says it could not load, and Try again draws the team (PEEKS-26)', async () => {
+    readFolder.mockRejectedValueOnce(Object.assign(new Error('Estiva ID did not answer. Try again.'), { name: 'SignerNoAnswer' })).mockResolvedValue(team())
+    render(<FolderPage id="f1" say={say} />)
+    await pass(0)
+    expect(screen.getByText('Could not load. Try again in a moment.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await pass(0)
+    expect(screen.getByRole('heading', { name: 'Onboarding' })).toBeInTheDocument()
+  })
 })
 
 describe('FolderPage — past the per-minute limit a team page waits (SHI-71)', () => {

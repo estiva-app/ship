@@ -13,6 +13,7 @@ import type { ProjectRowData } from '@/lib/projects'
 import type { TopicWorkRow as WorkRow } from '@/lib/topics'
 import { href, linkTo } from '@/router'
 import { useReportFailure } from '@/lib/failureReports'
+import { useStillLoading } from '@/lib/stillLoading'
 
 /**
  * A Leaf document on a topic's page, or another app's file (A10): its title, where it opens, who edited it last and
@@ -133,6 +134,7 @@ const fileRow = (file: TopicDocument): WorkItem => ({ ...documentRow(file), ...(
 
 export function TopicView({ topic, documents, files = [], onRetry, onRetryDocuments, topicsHref, members, comments, conversation, onCopyLink, peekUrl }: TopicViewProps) {
   useReportFailure(topic === 'failed' || documents === 'failed' || documents === 'busy' ? 'not-loaded' : undefined)
+  useStillLoading(topic === 'loading')
   if (topic === 'unavailable') return <NoAccessNotice what="initiative" />
   const loaded = typeof topic === 'object' ? topic : undefined
   const listed = documents === 'loading' || documents === 'failed' || documents === 'busy' ? undefined : documents
