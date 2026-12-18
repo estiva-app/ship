@@ -18,6 +18,7 @@
 import { archivedAncestorOf } from '@estiva-app/interop'
 import { placedIn } from './placement'
 import { archivedLine as sharedArchivedLine, type ArchiveDialogProps, type ArchivedNoticeProps } from '@estiva-app/ui'
+import { groupedBy } from './grouped'
 import { ago } from './time'
 import { ARCHIVED_OR_DELETED } from '../nostr/files'
 
@@ -60,13 +61,16 @@ interface FolderLike {
   archived?: { by: string; at: number; resolution?: string }
 }
 
+/** The changes that archived or restored a file, by that file. */
+const archivingOf = groupedBy<ChangeLike>((change) => (change.field === 'archived' ? [change.target] : []))
+
 /** The file's own archive, if the winning `archived` change archived it. */
 export function ownArchive(file: Archivable, activity: readonly ChangeLike[]): ArchiveState | undefined {
   const winner = file.fields.archived
   // Only `true`, as the fold and every manifest reader read it (SPEC §6.5, TES-2).
   if (winner?.value !== ARCHIVED_OR_DELETED) return undefined
   // The change that won, as the shared read counted it (MOV-4): its note is the resolution.
-  const change = activity.findLast((c) => c.id === winner.id && c.target === file.addr && c.field === 'archived')
+  const change = archivingOf(activity, file.addr).findLast((c) => c.id === winner.id)
   const note = change?.note.trim()
   return {
     by: winner.by,
