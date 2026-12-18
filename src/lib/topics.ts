@@ -3,6 +3,7 @@ import { topicAsDrawn } from '@/api/foreign'
 import { ISSUE_STATUSES, progressOf, projectStatus, type Stage } from '@/nostr/kinds'
 import { href } from '@/router'
 import type { Archives } from './archive'
+import { groupedBy } from './grouped'
 import { statusLabel } from './issues'
 import { dOf } from './fileLinks'
 import { topicHref, topicInPeek } from './topicLinks'
@@ -235,6 +236,9 @@ export interface TopicPageWork {
   issues: readonly { addr: string; id: string; title: string; status: string; stage?: Stage; projectAddr?: string; assignee?: string; author?: string; createdAt?: number; fields?: Record<string, { by: string; at: number }> }[]
 }
 
+/** The issues a project is the parent of, by its address. */
+const issuesUnder = groupedBy<TopicPageWork['issues'][number]>((issue) => (issue.projectAddr ? [issue.projectAddr] : []))
+
 /**
  * A topic's page (SHIPS-4, the approved story `TopicPage`): what it lists that
  * Ship holds as a project or an issue, projects first, split by archive; the
@@ -255,9 +259,9 @@ export function topicPageOf(topic: ReadTopic, work: TopicPageWork, archives: Arc
     const project = projects.get(address)
     const issue = issues.get(address)
     if (project) {
-      const of = work.issues.filter((i) => {
+      const of = issuesUnder(work.issues, project.addr).filter((i) => {
         const archive = archives.ofIssue(i)
-        return i.projectAddr === project.addr && (!archive || !!archive.with)
+        return !archive || !!archive.with
       })
       rows.push({
         archived: !!archives.ofProject(project.addr),

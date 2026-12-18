@@ -7,6 +7,7 @@
  */
 import { blockAnchorOf, quoteOf, type Quote, type SignedEvent } from '@estiva-app/protocol'
 import { foldThreads, isAbout } from '@estiva-app/conversation'
+import { groupedBy } from '../lib/grouped'
 import { KIND } from './kinds'
 
 /** First value of a tag, or undefined. Tags are `[name, value, …]`. */
@@ -296,10 +297,12 @@ export function threadOnPage(conversation: Conversation, address: string): Conve
   }
 }
 
+const byAddress = groupedBy<Conversation>((conversation) => conversation.about)
+
 /** Conversations that concern a particular object. */
 export function conversationsAbout(
   conversations: Conversation[],
   address: string,
 ): Conversation[] {
-  return conversations.filter((conversation) => conversation.about.includes(address))
+  return [...byAddress(conversations, address)]
 }
