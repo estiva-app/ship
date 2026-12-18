@@ -82,7 +82,7 @@ import { useSidebarTopics } from '@/api/useSidebarTopics'
 import { isTopicAddress } from '@/lib/topicLinks'
 import { ID_CONFIG, RELAY_URL } from './config'
 import { beginSignIn, beginSignOut, signInAvailable, signedIn } from './auth/estivaId'
-import { forgetKeyAnswered } from './auth/deviceKeys'
+import { forgetKeyAnswered, useSignerSilent } from './auth/deviceKeys'
 import { clearDeviceCopy } from './nostr/deviceCopy'
 import { type FolderSummary } from '@estiva-app/interop'
 import { loadLinkWords } from '@/api/fileLinks'
@@ -95,8 +95,8 @@ import { useSidebarFold } from '@/lib/sidebarFold'
 import { pageTitleOf, useTabTitle } from '@/lib/tabTitle'
 import { MentionPeopleProvider, WorkspacePeopleProvider, mentionPeople, workspacePeople } from '@/components/editing/mentionables'
 import { useRoster } from '@/api/useRoster'
-import { isRelayBusy } from '@/lib/relayBudget'
-import { loadFailure, refusalReason, refusalSentence, WAITING_LINE } from '@estiva-app/conversation'
+import { failedOnTheWay, isRelayBusy } from '@/lib/relayBudget'
+import { COULD_NOT_LOAD, loadFailure, refusalReason, refusalSentence, WAITING_LINE } from '@estiva-app/conversation'
 import { HOME, go, href, navigateTo, replace, useRoute, type Route } from './router'
 
 /**
@@ -128,6 +128,7 @@ export default function App() {
 function Shell() {
   const route = useRoute()
   const { state, partial, error, clock, loading, busy, refresh, wantThreads, fromCopy } = useWorkspace(openedBy(route))
+  const signerSilent = useSignerSilent()
   // The two banners drawn here rather than said: the workspace could not be read (PROD-5).
   useReportFailure(clock || error ? 'not-loaded' : undefined)
   const folders = useFolders()
@@ -279,14 +280,17 @@ function Shell() {
           <Banner tone="error">{clock}</Banner>
         ) : error ? (
           /* Never the server's own words ("query failed: NIP-98: replay detected", 1 Dec): those go to the console. */
-          <Banner tone="error">{loadFailure(error)}</Banner>
-        ) : busy ? (
+          <Banner tone="error" {...(loadFailure(error) === COULD_NOT_LOAD ? { action: { label: 'Try again', onClick: () => void refresh() } } : {})}>
+            {loadFailure(error)}
+          </Banner>
+        ) : busy || (signerSilent && !state) ? (
           /*
             The one case where a quota refusal is worth saying — SHI-12's rule
             is right whenever there is a workspace on screen and wrong before
             there is one. Without this the page is simply empty: no projects,
             no issues, no explanation, and nothing to distinguish it from an
-            app that has stopped.
+            app that has stopped. A signer being asked again is the same wait
+            (PEEKS-26).
           */
           <Banner tone="info">{WAITING_LINE}</Banner>
         ) : banner ? (
@@ -601,10 +605,11 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
           A relay that stayed busy through protocol's quiet retries has not
           judged the address (APP-9): keep the route, say so once, and ask
           again. Declaring a good link invalid would send the person to the
-          issue list with a false reason.
+          issue list with a false reason. A read that failed on the way has
+          not judged it either (PEEKS-26).
         */
-        if (isRelayBusy(reason)) {
-          if (saidBusyFor.current !== naddr) say(refusalSentence(reason), 'error', 'not-loaded')
+        if (isRelayBusy(reason) || failedOnTheWay(reason)) {
+          if (saidBusyFor.current !== naddr) say(loadFailure(reason), 'error', 'not-loaded')
           saidBusyFor.current = naddr
           retry = setTimeout(() => setAttempt({ naddr, n: n + 1 }), INBOUND_BUSY_RETRY_MS)
           return

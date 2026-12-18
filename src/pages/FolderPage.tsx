@@ -73,6 +73,8 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
   // Why its read did not land: `busy` when the server stayed busy through the wait, `failed` for anything else.
   const [failed, setFailed] = useState<false | 'failed' | 'busy'>(false)
   useReportFailure(failed ? 'not-loaded' : undefined)
+  // Bumped by "Try again": the team is read anew.
+  const [attempt, setAttempt] = useState(0)
   const [archiving, setArchiving] = useState<{ hides: string[]; staysVisible: string[] } | null>(null)
   const [renaming, setRenaming] = useState(false)
   // What Active and a last change count back from: when the page opened.
@@ -102,7 +104,7 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
     return () => {
       live = false
     }
-  }, [id])
+  }, [id, attempt])
 
   // Its roster, once per team (D6): who is in it, never who follows it (§11.8).
   useEffect(() => {
@@ -270,7 +272,11 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
   if (failed) {
     return (
       // The kit's empty state, as the hand-off and the sidebar say the same words (SHIPP-3 product review).
-      <EmptyState scope="page" message={failed === 'busy' ? 'Server busy. Try again in a moment.' : 'This team could not be read.'} />
+      <EmptyState
+        scope="page"
+        message={failed === 'busy' ? 'Server busy. Try again in a moment.' : 'This team could not be read.'}
+        action={{ label: 'Try again', onClick: () => setAttempt((n) => n + 1) }}
+      />
     )
   }
 

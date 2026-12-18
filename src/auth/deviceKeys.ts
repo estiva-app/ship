@@ -75,11 +75,20 @@ const keys = (): DeviceKeys =>
     // A wait on Estiva ID in the page-open timing: only the requests that go there, never the device's.
     waiting: () => waitingOn('id'),
     onLost: report,
-    // The signer did not answer, or this page signs through Estiva ID: once per page each, never unseen (PEEKS-26).
+    // The signer did not answer, or this page signs through Estiva ID: never unseen (PEEKS-26).
     onSignerReport: report,
     // Signed out of Estiva ID on this browser: Ship's own sign-in ends now, and its passkey screen shows (77d13eb4).
     onSignedOut: () => endSessionSignedOutOfEstivaId(),
   }))
+
+/** Whether a read waits on a signer that has not answered yet, which is being asked again (PEEKS-26). */
+export function useSignerSilent(): boolean {
+  return useSyncExternalStore(
+    (listener) => keys().subscribe(listener),
+    () => keys().signerSilent(),
+    () => false,
+  )
+}
 
 /** The Continue card's address while no key is open on this browser; `null` otherwise. */
 export function useLockedKeyUrl(): string | null {

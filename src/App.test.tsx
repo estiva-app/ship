@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { WorkspaceState } from '@/api'
 import { RelayBusyError, addrToNaddr } from '@estiva-app/protocol'
 
@@ -30,6 +30,11 @@ vi.mock('@/api', async (importOriginal) => {
 
 /* A Folder is read through the projection layer, not the workspace: held
    pending here, so the folder page stays in its own loading state. */
+const signer = vi.hoisted(() => ({ silent: false }))
+vi.mock('./auth/deviceKeys', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./auth/deviceKeys')>()),
+  useSignerSilent: () => signer.silent,
+}))
 vi.mock('@/api/foreign', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/foreign')>()),
   readFolder: vi.fn(() => new Promise(() => {})),
@@ -194,6 +199,28 @@ describe('App — the shell around the route', () => {
     expect(document.querySelector('[data-loading="workspace"]')).toHaveAttribute('data-shape', 'issue')
   })
 
+  it('says to wait while a page that never drew waits on a silent signer, and nothing over one that did (PEEKS-26)', () => {
+    signer.silent = true
+    onTestFinished(() => void (signer.silent = false))
+    vi.mocked(useWorkspace).mockReturnValue({ state: null, partial: false, error: null, clock: null, loading: true, busy: false, refresh, wantThreads: () => {}, live: false })
+    const { unmount } = render(<App />)
+    expect(screen.getByText('Wait a moment…')).toBeInTheDocument()
+    unmount()
+
+    vi.mocked(useWorkspace).mockReturnValue({ state: STATE, partial: false, error: null, clock: null, loading: false, busy: false, refresh, wantThreads: () => {}, live: false })
+    render(<App />)
+    expect(screen.queryByText('Wait a moment…')).toBeNull()
+  })
+
+  it('offers Try again when the page could not load, and reads it anew (PEEKS-26)', async () => {
+    const again = vi.fn(async () => {})
+    vi.mocked(useWorkspace).mockReturnValue({ state: null, partial: false, error: 'Estiva ID did not answer. Try again.', clock: null, loading: true, busy: false, refresh: again, wantThreads: () => {}, live: false })
+    render(<App />)
+    expect(screen.getByText('Could not load. Try again in a moment.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(again).toHaveBeenCalledWith()
+  })
+
   it('says the clock sentence, not the read error, when a wrong clock is why the read failed (SHI-53)', () => {
     const sentence = "This computer's clock is 20 minutes ahead of the relay's — the relay would refuse anything signed now. Set the clock and try again."
     vi.mocked(useWorkspace).mockReturnValue({ state: STATE, partial: false, error: 'NIP-98 created_at out of range (delta: 1200s)', clock: sentence, loading: false, busy: false, refresh: async () => {}, wantThreads: () => {}, live: false })
@@ -286,6 +313,26 @@ describe('App — the shell around the route', () => {
       await waitFor(() => expect(location.pathname).toBe(`/issue/${D('12')}`))
       // The relay answered, so the busy words come down: no red over a correct page (SHI-12).
       expect(screen.queryByText('Server busy. Try again in a moment.')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps an inbound reference when the signer did not answer, and never calls it invalid (PEEKS-26)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.mocked(resolveInbound).mockRejectedValue(Object.assign(new Error('Estiva ID did not answer. Try again.'), { name: 'SignerNoAnswer' }))
+      goTo('/o/naddr1silent')
+      render(<App />)
+      await waitFor(() => expect(screen.getByText('Could not load. Try again in a moment.')).toBeInTheDocument())
+      expect(screen.queryByText(/not a valid nostr address/)).toBeNull()
+      expect(location.pathname).toBe('/o/naddr1silent')
+
+      vi.mocked(resolveInbound).mockResolvedValue({ addr: `30851:x:${D('12')}`, kind: 'issue' })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+      await waitFor(() => expect(location.pathname).toBe(`/issue/${D('12')}`))
     } finally {
       vi.useRealTimers()
     }
