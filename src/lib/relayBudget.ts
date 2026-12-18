@@ -37,7 +37,7 @@
  * file keeps the binding — the package holds none — and the names every caller
  * here already imports.
  */
-import { createRelayBudget } from '@estiva-app/platform'
+import { createRelayBudget, failureReasonOf } from '@estiva-app/platform'
 import { RELAY_BUSY_MESSAGE, RelayBusyError } from '@estiva-app/protocol'
 
 export { DEFAULT_BACKOFF_MS, isRateLimited, retryHintMs } from '@estiva-app/platform'
@@ -55,6 +55,13 @@ export function isRelayBusy(reason: unknown): boolean {
   const text = reason instanceof Error ? reason.message : String(reason)
   return text.includes(RELAY_BUSY_MESSAGE)
 }
+
+/**
+ * A read that failed on the way: the server was not reached, or the signer on the device did not answer (PEEKS-26).
+ * It says nothing about what was read, or about who may read it: the page keeps what it shows, and asks again.
+ */
+export const failedOnTheWay = (reason: unknown): boolean =>
+  failureReasonOf(reason) === 'not-reached' || (reason instanceof Error && reason.name === 'SignerNoAnswer')
 
 /** This tab's budget. */
 export const relayBudget = createRelayBudget()

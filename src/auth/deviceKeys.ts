@@ -53,6 +53,10 @@ const storage = () => {
   }
 }
 
+/** Loaded here, not at the top: the reporter reads the page and the sign-in when it loads. */
+const report = (error: Error): void =>
+  void import('../lib/errorReports').then(({ errorReporter }) => errorReporter.report(error, 'error')).catch(() => {})
+
 let made: DeviceKeys | undefined
 /** Made on first use, so importing this reads no configuration. */
 const keys = (): DeviceKeys =>
@@ -70,12 +74,21 @@ const keys = (): DeviceKeys =>
     signViaEstivaId: (unsigned, token, expectedPubkey) => legacySign(unsigned, token, expectedPubkey),
     // A wait on Estiva ID in the page-open timing: only the requests that go there, never the device's.
     waiting: () => waitingOn('id'),
-    // Loaded here, not at the top: the reporter reads the page and the sign-in when it loads.
-    onLost: (lost) =>
-      void import('../lib/errorReports').then(({ errorReporter }) => errorReporter.report(lost, 'error')).catch(() => {}),
+    onLost: report,
+    // The signer did not answer, or this page signs through Estiva ID: never unseen (PEEKS-26).
+    onSignerReport: report,
     // Signed out of Estiva ID on this browser: Ship's own sign-in ends now, and its passkey screen shows (77d13eb4).
     onSignedOut: () => endSessionSignedOutOfEstivaId(),
   }))
+
+/** Whether a read waits on a signer that has not answered yet, which is being asked again (PEEKS-26). */
+export function useSignerSilent(): boolean {
+  return useSyncExternalStore(
+    (listener) => keys().subscribe(listener),
+    () => keys().signerSilent(),
+    () => false,
+  )
+}
 
 /** The Continue card's address while no key is open on this browser; `null` otherwise. */
 export function useLockedKeyUrl(): string | null {

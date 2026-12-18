@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { failureReasonOf } from '@estiva-app/platform'
 import type { WorkspaceEvents, WorkspaceState } from '../nostr/store'
 import { useRefresh } from '../lib/useRefresh'
-import { isRateLimited, isRelayBusy, pausedForMs, relayBudget } from '../lib/relayBudget'
+import { failedOnTheWay, isRateLimited, isRelayBusy, pausedForMs, relayBudget } from '../lib/relayBudget'
 import { forgetClockSkew, readClockProblem } from './clock'
 import { useLiveWorkspace } from './liveWorkspace'
 import { subscribeCaughtUpLater } from './caughtUpLater'
@@ -231,9 +230,10 @@ export function useWorkspace(opened?: Opened): Workspace {
           it shows, says nothing, and reads again until a read lands (SHI-72; Miky,
           1 Dec). Katerina's open topic page got the red banner on 24 Nov, and it
           stayed after the connection was back: with the socket live, nothing
-          polled. A page that never drew still says it could not load.
+          polled. A page that never drew still says it could not load. A signer that
+          did not answer is the same wait (PEEKS-26).
         */
-        if (drawn.current && failureReasonOf(reason) === 'not-reached') {
+        if (drawn.current && failedOnTheWay(reason)) {
           setBehind(true)
           return
         }
@@ -313,7 +313,11 @@ export function useWorkspace(opened?: Opened): Workspace {
    */
   const reread = useCallback(
     (folders?: string[]): Promise<void> => {
-      if (!folders) return read()
+      if (!folders) {
+        // Asked anew, by "Try again" or after a write: the last read's failure is not this one's.
+        setError(null)
+        return read()
+      }
       const next = scoped.current.then(async () => {
         // A write on the opened page before the whole read lands (APP-4): let
         // that read land rather than start a second, then re-read this Folder on it.

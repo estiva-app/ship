@@ -76,6 +76,40 @@ describe('useWorkspace — the server not reached for a moment (SHI-72)', () => 
     expect(result.current.error).toBeNull()
   })
 
+  it('keeps a drawn page as it was when the signer on the device did not answer (PEEKS-26)', async () => {
+    vi.mocked(loadAllEvents)
+      .mockResolvedValueOnce(workspace(1) as never)
+      .mockRejectedValueOnce(Object.assign(new Error('Estiva ID did not answer. Try again.'), { name: 'SignerNoAnswer' }))
+      .mockResolvedValue(workspace(2) as never)
+
+    const { result } = renderHook(() => useWorkspace())
+    await tick(0)
+    await act(async () => {
+      await result.current.refresh()
+    })
+    expect(result.current.error).toBeNull()
+    expect(result.current.state?.projects).toHaveLength(1)
+
+    await tick(REFRESH_MS + 100)
+    expect(result.current.state?.projects).toHaveLength(2)
+  })
+
+  it('takes the failure down while "Try again" reads a page that never drew (PEEKS-26)', async () => {
+    let land: (read: unknown) => void = () => {}
+    vi.mocked(loadAllEvents)
+      .mockRejectedValueOnce(Object.assign(new Error('Estiva ID did not answer. Try again.'), { name: 'SignerNoAnswer' }))
+      .mockImplementation(() => new Promise((resolve) => (land = resolve as never)))
+
+    const { result } = renderHook(() => useWorkspace())
+    await tick(0)
+    expect(result.current.error).not.toBeNull()
+
+    act(() => void result.current.refresh())
+    expect(result.current.error).toBeNull()
+    await act(async () => land(workspace(1)))
+    expect(result.current.state?.projects).toHaveLength(1)
+  })
+
   it('asks at once when the browser says it is back online', async () => {
     vi.mocked(loadAllEvents)
       .mockResolvedValueOnce(workspace(1) as never)

@@ -82,7 +82,7 @@ import { useSidebarTopics } from '@/api/useSidebarTopics'
 import { isTopicAddress } from '@/lib/topicLinks'
 import { ID_CONFIG, RELAY_URL } from './config'
 import { beginSignIn, beginSignOut, signInAvailable, signedIn } from './auth/estivaId'
-import { forgetKeyAnswered } from './auth/deviceKeys'
+import { forgetKeyAnswered, useSignerSilent } from './auth/deviceKeys'
 import { clearDeviceCopy } from './nostr/deviceCopy'
 import { type FolderSummary } from '@estiva-app/interop'
 import { loadLinkWords } from '@/api/fileLinks'
@@ -95,8 +95,9 @@ import { useSidebarFold } from '@/lib/sidebarFold'
 import { pageTitleOf, useTabTitle } from '@/lib/tabTitle'
 import { MentionPeopleProvider, WorkspacePeopleProvider, mentionPeople, workspacePeople } from '@/components/editing/mentionables'
 import { useRoster } from '@/api/useRoster'
-import { isRelayBusy } from '@/lib/relayBudget'
-import { loadFailure, refusalReason, refusalSentence, WAITING_LINE } from '@estiva-app/conversation'
+import { failedOnTheWay, isRelayBusy } from '@/lib/relayBudget'
+import { useAnyStillLoading } from '@/lib/stillLoading'
+import { COULD_NOT_LOAD, loadFailure, refusalReason, refusalSentence, WAITING_LINE } from '@estiva-app/conversation'
 import { HOME, go, href, navigateTo, replace, useRoute, type Route } from './router'
 
 /**
@@ -128,6 +129,8 @@ export default function App() {
 function Shell() {
   const route = useRoute()
   const { state, partial, error, clock, loading, busy, refresh, wantThreads, fromCopy } = useWorkspace(openedBy(route))
+  const signerSilent = useSignerSilent()
+  const stillLoading = useAnyStillLoading()
   // The two banners drawn here rather than said: the workspace could not be read (PROD-5).
   useReportFailure(clock || error ? 'not-loaded' : undefined)
   const folders = useFolders()
@@ -196,7 +199,7 @@ function Shell() {
 
   useCanonicalPath(route)
   // Whole: the relay's own read of every team, not the device's copy nor the opened page's read alone.
-  useInbound(route, say, clear, state, !!state && !partial && !fromCopy)
+  const inbound = useInbound(route, say, state, !!state && !partial && !fromCopy)
   /* Read markers are debounced, so the last few of a session would be lost when
      the tab goes away. `visibilitychange` is the one mobile browsers reliably
      fire when a tab is backgrounded or killed (CRO-8). */
@@ -279,14 +282,23 @@ function Shell() {
           <Banner tone="error">{clock}</Banner>
         ) : error ? (
           /* Never the server's own words ("query failed: NIP-98: replay detected", 1 Dec): those go to the console. */
-          <Banner tone="error">{loadFailure(error)}</Banner>
-        ) : busy ? (
+          <LoadFailed
+            line={loadFailure(error)}
+            onRetry={() => {
+              inbound.retry()
+              void refresh()
+            }}
+          />
+        ) : inbound.failed ? (
+          <LoadFailed line={inbound.failed} onRetry={inbound.retry} />
+        ) : busy || (signerSilent && (!state || stillLoading || route.name === 'inbound')) ? (
           /*
             The one case where a quota refusal is worth saying — SHI-12's rule
             is right whenever there is a workspace on screen and wrong before
             there is one. Without this the page is simply empty: no projects,
             no issues, no explanation, and nothing to distinguish it from an
-            app that has stopped.
+            app that has stopped. A signer being asked again is the same wait
+            (PEEKS-26).
           */
           <Banner tone="info">{WAITING_LINE}</Banner>
         ) : banner ? (
@@ -549,15 +561,22 @@ function useCanonicalPath(route: Route) {
  * right surface, or on the issue list with a reason. `replace`, not `go`:
  * Back should not bounce off a route that immediately redirects again.
  */
-function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceState | null, whole: boolean) {
+function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole: boolean): { failed?: string; retry: () => void } {
   const [pendingEntry, setPendingEntry] = useState<{ naddr: string; about: string; d: string; todo?: true }>()
   /* Bumped to ask a busy relay again. Tied to the link it is for, so another
      link starts at 0 without a reset that would run the read twice. */
   const [attempt, setAttempt] = useState<{ naddr: string; n: number } | null>(null)
   const naddr = route.name === 'inbound' ? route.naddr : null
   const n = attempt && attempt.naddr === naddr ? attempt.n : 0
-  // The link the busy banner was said for, so it is said once and taken down when that link lands.
-  const saidBusyFor = useRef<string | null>(null)
+  // The link that did not load and its line: drawn while that link is still the page, so it goes when the person does.
+  const [failure, setFailure] = useState<{ naddr: string; line: string } | null>(null)
+  const failed = failure && failure.naddr === naddr ? failure.line : undefined
+  useReportFailure(failed ? 'not-loaded' : undefined)
+  const retry = useCallback(() => {
+    if (naddr === null) return
+    setFailure(null)
+    setAttempt((was) => ({ naddr, n: (was?.naddr === naddr ? was.n : 0) + 1 }))
+  }, [naddr])
   useEffect(() => {
     if (naddr === null) return
     // A topic has its page here (SHIPS-4): it reads the topic itself, and says when the reader cannot.
@@ -568,11 +587,8 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
     resolveInbound(naddr)
       .then((found) => {
         if (cancelled) return
-        // The relay answered: the busy banner is no longer true (SHI-12 — no red over a correct page).
-        if (saidBusyFor.current === naddr) {
-          saidBusyFor.current = null
-          clear()
-        }
+        // The relay answered: the line is no longer true (SHI-12 — no red over a correct page).
+        setFailure(null)
         if (!found) {
           say('Could not resolve that reference — you may not have access to its team.', 'error', 'not-resolved')
           return replace(HOME)
@@ -601,15 +617,15 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
           A relay that stayed busy through protocol's quiet retries has not
           judged the address (APP-9): keep the route, say so once, and ask
           again. Declaring a good link invalid would send the person to the
-          issue list with a false reason.
+          issue list with a false reason. A read that failed on the way has
+          not judged it either (PEEKS-26).
         */
-        if (isRelayBusy(reason)) {
-          if (saidBusyFor.current !== naddr) say(refusalSentence(reason), 'error', 'not-loaded')
-          saidBusyFor.current = naddr
+        if (isRelayBusy(reason) || failedOnTheWay(reason)) {
+          setFailure({ naddr, line: loadFailure(reason) })
           retry = setTimeout(() => setAttempt({ naddr, n: n + 1 }), INBOUND_BUSY_RETRY_MS)
           return
         }
-        if (saidBusyFor.current === naddr) saidBusyFor.current = null
+        setFailure(null)
         say('That reference is not a valid nostr address.', 'error', 'link-not-valid')
         replace(HOME)
       })
@@ -621,7 +637,7 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
       cancelled = true
       clearTimeout(retry)
     }
-  }, [naddr, say, clear, n])
+  }, [naddr, say, n])
   useEffect(() => {
     /* Only while its own link is still the page (SHI-85): once it has landed, or the person has gone elsewhere, a
        later change to the workspace would otherwise send them back to the entry. */
@@ -641,6 +657,16 @@ function useInbound(route: Route, say: Say, clear: () => void, state: WorkspaceS
     }
     dispatchEvent(new HashChangeEvent('hashchange'))
   }, [pendingEntry, naddr, state, whole, say])
+  return { failed, retry }
+}
+
+/** The banner of a read that gave up: "Try again" beside it when asking again may help, so not for a wrong clock or a spent minute. */
+function LoadFailed({ line, onRetry }: { line: string; onRetry: () => void }) {
+  return (
+    <Banner tone="error" {...(line === COULD_NOT_LOAD ? { action: { label: 'Try again', onClick: onRetry } } : {})}>
+      {line}
+    </Banner>
+  )
 }
 
 /** The `d` of the topic an inbound `/o/<naddr>` names, or undefined for any other file or a malformed link. */
