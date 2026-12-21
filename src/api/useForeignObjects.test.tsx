@@ -13,6 +13,7 @@ const copyCardOnceLive = (object: ForeignObject) => ((object as unknown as { tit
 vi.mock('@/api/foreign', () => ({ resolveForeign: (r: string) => resolveForeign(r), cardsFromCopy: (refs: readonly string[]) => cardsFromCopy(refs), copyCardOnceLive: (o: ForeignObject) => copyCardOnceLive(o) }))
 
 const { useForeignObjects } = await import('./useForeignObjects')
+const { heard, setHeard } = await import('./heard')
 
 const card = (ref: string, title: string) => ({ ref, title }) as unknown as ForeignObject
 
@@ -107,6 +108,102 @@ describe('useForeignObjects — a refresh never puts a card back to its skeleton
 })
 
 const titles = (objects: (ForeignObject | null | undefined)[] | undefined) => objects?.map((o) => (o ? (o as unknown as { title: string }).title : o))
+
+describe('useForeignObjects — a Ship card the live socket watches reads when its team changes, not on the tick (cdd9cdb8)', () => {
+  const PK = 'b'.repeat(64)
+  const project = `30850:${PK}:project-1`
+  const leafPage = `30842:${PK}:page-1`
+  const asked = () => resolveForeign.mock.calls.map(([r]) => r)
+
+  afterEach(() => setHeard(false, new Map()))
+
+  it('re-reads only the other app’s card on the tick, and the project’s when the socket says its team changed', async () => {
+    setHeard(true, new Map([[project, ['team-p']]]))
+    let round = 'first'
+    resolveForeign.mockImplementation(async (r) => card(r, `${r} ${round}`))
+    const { result } = renderHook(() => useForeignObjects([project, leafPage]))
+    await settle()
+    expect(asked()).toEqual([project, leafPage])
+
+    resolveForeign.mockClear()
+    round = 'tick'
+    for (let tick = 0; tick < 3; tick++) {
+      await act(async () => {
+        vi.advanceTimersByTime(REFRESH_MS)
+      })
+    }
+    expect(asked()).toEqual([leafPage, leafPage, leafPage])
+
+    resolveForeign.mockClear()
+    await act(async () => heard(['team-other']))
+    expect(asked()).toEqual([])
+
+    round = 'changed'
+    await act(async () => heard(['team-p']))
+    expect(asked()).toEqual([project])
+    expect(titles(result.current)).toEqual([`${project} changed`, `${leafPage} tick`])
+  })
+
+  it('reads a link added after a refresh of some of the others, whether the socket covers it or not', async () => {
+    const issue = `30851:${PK}:issue-1`
+    setHeard(true, new Map([[project, ['team-p']], [issue, ['team-p']]]))
+    resolveForeign.mockImplementation(async (r) => card(r, r))
+    const { result, rerender } = renderHook(({ refs }) => useForeignObjects(refs), { initialProps: { refs: [project, leafPage] } })
+    await settle()
+    await act(async () => {
+      vi.advanceTimersByTime(REFRESH_MS)
+    })
+    resolveForeign.mockClear()
+    rerender({ refs: [project, leafPage, issue] })
+    await settle()
+    expect(asked()).toContain(issue)
+    expect(titles(result.current)).toEqual([project, leafPage, issue])
+  })
+
+  it('never puts back an older answer once a newer read has answered for the same link', async () => {
+    setHeard(true, new Map([[project, ['team-p']]]))
+    resolveForeign.mockImplementation(async (r) => card(r, 'first'))
+    const { result } = renderHook(() => useForeignObjects([project]))
+    await settle()
+    // The socket asks; that read hangs. The team changes again; the second read answers first.
+    let slow!: () => void
+    resolveForeign.mockImplementationOnce((r) => new Promise((done) => (slow = () => done(card(r, 'older')))))
+    await act(async () => heard(['team-p']))
+    resolveForeign.mockImplementationOnce(async (r) => card(r, 'newer'))
+    await act(async () => heard(['team-p']))
+    expect(titles(result.current)).toEqual(['newer'])
+    await act(async () => slow())
+    expect(titles(result.current)).toEqual(['newer'])
+  })
+
+  it('re-reads every card on the tick while the socket is down', async () => {
+    setHeard(false, new Map([[project, ['team-p']]]))
+    resolveForeign.mockImplementation(async (r) => card(r, r))
+    renderHook(() => useForeignObjects([project, leafPage]))
+    await settle()
+    resolveForeign.mockClear()
+    await act(async () => {
+      vi.advanceTimersByTime(REFRESH_MS)
+    })
+    expect(asked()).toEqual([project, leafPage])
+  })
+
+  it('re-reads every card when a hidden tab is looked at again, since its socket may have had no frames', async () => {
+    setHeard(true, new Map([[project, ['team-p']]]))
+    resolveForeign.mockImplementation(async (r) => card(r, r))
+    renderHook(() => useForeignObjects([project, leafPage]))
+    await settle()
+    resolveForeign.mockClear()
+    await act(async () => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.advanceTimersByTime(1500)
+    })
+    expect(asked()).toEqual([project, leafPage])
+  })
+})
 /** Rendered while the screen is drawn from the copy (a reopen, before the relay's first whole read), or after it. */
 const drawn = (fromCopy: boolean) => ({ wrapper: ({ children }: { children: ReactNode }) => <DrawnFromCopy.Provider value={fromCopy}>{children}</DrawnFromCopy.Provider> })
 

@@ -4,6 +4,7 @@ import { useRefresh } from '../lib/useRefresh'
 import { failedOnTheWay, isRateLimited, isRelayBusy, pausedForMs, relayBudget } from '../lib/relayBudget'
 import { forgetClockSkew, readClockProblem } from './clock'
 import { useLiveWorkspace } from './liveWorkspace'
+import { cardTeams, setHeard } from './heard'
 import { subscribeCaughtUpLater } from './caughtUpLater'
 import { foldWorkspace, holdsThreads, keepsCopy, loadAllEvents, loadFromCopy, loadOpened, readThreads, readThreadsFromCopy, reloadFolders, rememberScreen, screenAt, type ThreadsWanted } from './index'
 
@@ -506,6 +507,13 @@ export function useWorkspace(opened?: Opened): Workspace {
     return () => document.removeEventListener('visibilitychange', forget)
   }, [])
   const owe = useRefresh(catchUp, { interval: !live || !state?.folders.length || behind || fromCopy })
+  // The link cards of Ship's own files stand down from the tick under the same socket, and read when it signals their
+  // teams (cdd9cdb8): only while it watches the whole workspace, as the workspace's own poll does.
+  const heardNow = live && !partial && !behind && !fromCopy && !!state?.folders.length
+  useEffect(() => {
+    setHeard(heardNow, heardNow && state ? cardTeams(state) : new Map())
+  }, [heardNow, state])
+  useEffect(() => () => setHeard(false, new Map()), [])
   useEffect(() => {
     oweRead.current = owe
   }, [owe])

@@ -188,6 +188,36 @@ describe('a pushed event', () => {
     expect(onChange).toHaveBeenLastCalledWith([FOLDER_A])
   })
 
+  it('tells a Ship card its team changed, once per burst, and never for a chat message or comment (cdd9cdb8)', async () => {
+    const { onHeard, setHeard } = await import('./heard')
+    const PK = 'c'.repeat(64)
+    const inB = `30850:${PK}:in-b`
+    const movedTo = `30850:${PK}:moved-to`
+    setHeard(true, new Map([[inB, [FOLDER_B]]]))
+    const told: string[][] = []
+    const stop = onHeard((touches) => told.push([inB, movedTo].filter(touches)))
+    renderHook(() => useLiveWorkspace([FOLDER_A, FOLDER_B], vi.fn()))
+    const notify = watchFolders.mock.calls[0][1] as (folder: string, event?: { kind: number; tags: string[][] }) => void
+
+    act(() => notify(FOLDER_B, { kind: 1111, tags: [['A', inB]] }))
+    act(() => vi.advanceTimersByTime(400))
+    expect(told).toEqual([])
+
+    act(() => {
+      notify(FOLDER_B, { kind: 1851, tags: [] })
+      notify(FOLDER_B, { kind: 1851, tags: [] })
+    })
+    act(() => vi.advanceTimersByTime(400))
+    expect(told).toEqual([[inB]])
+
+    // An issue moved in from a team neither card is heard in names the project it moves to.
+    act(() => notify(FOLDER_A, { kind: 1851, tags: [['value', movedTo]] }))
+    act(() => vi.advanceTimersByTime(400))
+    expect(told.at(-1)).toEqual([movedTo])
+    stop()
+    setHeard(false, new Map())
+  })
+
   it('drops a pending re-read on unmount rather than reading into a dead component', () => {
     const onChange = vi.fn()
     const { unmount } = renderHook(() => useLiveWorkspace([FOLDER_A], onChange))
