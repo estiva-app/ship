@@ -144,6 +144,38 @@ describe('useForeignObjects — a Ship card the live socket watches reads when i
     expect(titles(result.current)).toEqual([`${project} changed`, `${leafPage} tick`])
   })
 
+  it('reads a link added after a refresh of some of the others, whether the socket covers it or not', async () => {
+    const issue = `30851:${PK}:issue-1`
+    setHeard(true, new Map([[project, ['team-p']], [issue, ['team-p']]]))
+    resolveForeign.mockImplementation(async (r) => card(r, r))
+    const { result, rerender } = renderHook(({ refs }) => useForeignObjects(refs), { initialProps: { refs: [project, leafPage] } })
+    await settle()
+    await act(async () => {
+      vi.advanceTimersByTime(REFRESH_MS)
+    })
+    resolveForeign.mockClear()
+    rerender({ refs: [project, leafPage, issue] })
+    await settle()
+    expect(asked()).toContain(issue)
+    expect(titles(result.current)).toEqual([project, leafPage, issue])
+  })
+
+  it('never puts back an older answer once a newer read has answered for the same link', async () => {
+    setHeard(true, new Map([[project, ['team-p']]]))
+    resolveForeign.mockImplementation(async (r) => card(r, 'first'))
+    const { result } = renderHook(() => useForeignObjects([project]))
+    await settle()
+    // The socket asks; that read hangs. The team changes again; the second read answers first.
+    let slow!: () => void
+    resolveForeign.mockImplementationOnce((r) => new Promise((done) => (slow = () => done(card(r, 'older')))))
+    await act(async () => heard(['team-p']))
+    resolveForeign.mockImplementationOnce(async (r) => card(r, 'newer'))
+    await act(async () => heard(['team-p']))
+    expect(titles(result.current)).toEqual(['newer'])
+    await act(async () => slow())
+    expect(titles(result.current)).toEqual(['newer'])
+  })
+
   it('re-reads every card on the tick while the socket is down', async () => {
     setHeard(false, new Map([[project, ['team-p']]]))
     resolveForeign.mockImplementation(async (r) => card(r, r))

@@ -47,7 +47,7 @@ import type { RelayState } from '@estiva-app/protocol'
 import { ID_CONFIG, RELAY_URL } from '../config'
 import { currentToken } from '../auth/estivaId'
 import { signOnDevice } from '../auth/deviceKeys'
-import { heard } from './heard'
+import { CARD_KINDS, heard, namedAddresses } from './heard'
 
 /**
  * The tab's one binding.
@@ -198,21 +198,31 @@ export function useLiveWorkspace(
     let timer: ReturnType<typeof setTimeout> | undefined
     // The Folders signalled since the last call — what the re-read is scoped to (PER-17).
     let changed = new Set<string>()
+    // What the link cards of Ship's own files are told (cdd9cdb8): the teams a card's kind landed in, and the
+    // addresses those events name. A message or a comment wakes the workspace, never a card.
+    let cardTeamsChanged = new Set<string>()
+    let named = new Set<string>()
     const from = readStart.current
     const watch = client.watchFolders(
       key.split(','),
-      (folder) => {
+      (folder, event) => {
         // Debounced: one gesture in another app can be several events — a
         // status change is a `kind:1851` and a comment is a `kind:1111`, and a
         // re-link is both — and each would otherwise be its own re-read.
         changed.add(folder)
+        if (!event || CARD_KINDS.has(event.kind)) {
+          cardTeamsChanged.add(folder)
+          if (event) for (const address of namedAddresses(event)) named.add(address)
+        }
         if (timer !== undefined) clearTimeout(timer)
         timer = setTimeout(() => {
           const folders = [...changed]
+          const cards = { teams: [...cardTeamsChanged], named: [...named] }
           changed = new Set()
+          cardTeamsChanged = new Set()
+          named = new Set()
           latest.current(folders)
-          // The link cards of Ship's own files in these teams read again (cdd9cdb8), as the workspace does.
-          heard(folders)
+          heard(cards.teams, cards.named)
         }, DEBOUNCE_MS)
       },
       {

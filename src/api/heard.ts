@@ -20,7 +20,16 @@ interface Watch {
 }
 
 let watch: Watch = { live: false, teamsOf: new Map() }
-const listeners = new Set<(teams: ReadonlySet<string>) => void>()
+/** Each listener is given whether a link's card is touched by what the socket just heard. */
+const listeners = new Set<(touches: (reference: string) => boolean) => void>()
+
+/** The kinds a Ship card draws from: a root, a change to it (a move included), a deletion. Chat and comments wake the workspace, never a card. */
+export const CARD_KINDS: ReadonlySet<number> = new Set([30850, 30851, 1851, 5])
+
+/** Every address an event names in its tags: a move's `value` names the project an issue goes to. */
+export function namedAddresses(event: { tags: string[][] }): string[] {
+  return event.tags.flatMap((tag) => tag.slice(1).filter((value) => /^\d+:[0-9a-f]{64}:./.test(value)))
+}
 
 /**
  * The teams whose writes change each Ship file's card, for the files whose every such team is watched: a project's
@@ -50,7 +59,11 @@ export function cardTeams(state: Pick<WorkspaceState, 'projects' | 'issues' | 'f
 
 /** What the workspace's socket covers now: called by the workspace on every read and every change of the socket. */
 export function setHeard(live: boolean, teamsOf: ReadonlyMap<string, readonly string[]>): void {
+  // A card the socket stops covering reads at once, not at the next tick: a team the person was taken out of, or the
+  // socket going down, answers now (ship#596's security review).
+  const dropped = watch.live ? [...watch.teamsOf.keys()].filter((address) => !live || !teamsOf.has(address)) : []
   watch = { live, teamsOf }
+  if (dropped.length) heard([], dropped)
 }
 
 function addressOf(reference: string): string | undefined {
@@ -68,14 +81,24 @@ export function heardTeams(reference: string): readonly string[] | undefined {
   return address ? watch.teamsOf.get(address) : undefined
 }
 
-/** The socket said these teams changed. */
-export function heard(teams: readonly string[]): void {
-  if (!teams.length) return
-  const set = new Set(teams)
-  for (const listener of listeners) listener(set)
+/**
+ * The socket heard a card's kind in these teams, naming these addresses. A card is touched when it is heard in one of
+ * the teams, or when the event names it: an issue moved in from a team none of the project's issues are in names the
+ * project it moves to.
+ */
+export function heard(teams: readonly string[], named: readonly string[] = []): void {
+  if (!teams.length && !named.length) return
+  const changed = new Set(teams)
+  const names = new Set(named)
+  const touches = (reference: string) => {
+    const address = addressOf(reference)
+    if (!address) return false
+    return names.has(address) || (heardTeams(reference)?.some((team) => changed.has(team)) ?? false)
+  }
+  for (const listener of listeners) listener(touches)
 }
 
-export function onHeard(listener: (teams: ReadonlySet<string>) => void): () => void {
+export function onHeard(listener: (touches: (reference: string) => boolean) => void): () => void {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)

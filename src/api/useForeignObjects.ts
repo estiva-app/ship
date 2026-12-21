@@ -71,6 +71,8 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   const key = references.join(',')
   // The set a read's answers belong to: one that lands after the set changed is dropped.
   const keyNow = useRef(key)
+  const asks = useRef(0)
+  const newestAsk = useRef(new Map<string, number>())
   const drawnFromCopy = useRef(false)
   const fromCopyNow = useContext(DrawnFromCopy)
   drawnFromCopy.current = fromCopyNow
@@ -87,6 +89,11 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
     // the others, or the tick's read could lose its answers to the socket's.
     const mine = key
     const stale = () => keyNow.current !== mine
+    // Each link's answer is taken only from the newest read that asked for it: an older, slower read never puts back
+    // what a newer one replaced.
+    const seq = ++asks.current
+    for (const r of asking) newestAsk.current.set(r, seq)
+    const newest = (r: string) => newestAsk.current.get(r) === seq
     let landed = false
     // A reference with no answer yet draws as the copy on the device last saw it, until the relay's answer below
     // replaces it (8f26f67d): on a reopen, a conversation's chips and cards are there with the rest of the screen.
@@ -138,6 +145,7 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
       // so one dropped request does not take a correct card off the page.
       found.forEach((f, i) => {
         const r = asking[i]
+        if (!newest(r)) return
         if (f !== FAILED) failedNow.delete(r)
         else if (!answers.current.has(r)) failedNow.add(r)
         answers.current.set(r, f === FAILED ? (answers.current.get(r) ?? null) : f)
@@ -175,10 +183,16 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
+  // A new set reads every link in it; a refresh asked for some of them reads those.
   useEffect(
-    () => resolve(ask.only),
+    () => resolve(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, ask],
+    [key],
+  )
+  useEffect(
+    () => (ask.only ? resolve(ask.only) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ask],
   )
 
   /*
@@ -204,8 +218,8 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   })
   useEffect(
     () =>
-      onHeard((teams) => {
-        const changed = latest.current.filter((r) => heardTeams(r)?.some((team) => teams.has(team)))
+      onHeard((touches) => {
+        const changed = latest.current.filter(touches)
         if (changed.length) setAsk({ only: changed })
       }),
     [],
