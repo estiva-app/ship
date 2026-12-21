@@ -3,29 +3,25 @@
  *
  * Since SPD-5 a screen opened before is drawn from the copy on the device, and the relay was then asked everything
  * again over HTTP: 8.7–19 MB on every reopen as Miky (3 Dec). Now each question the copy holds is brought up to date
- * the way Peek's are, by the shared package: who is in which team compared in full first, so a team the person left
- * drops at once; every other question asked only for what is newer than its last whole answer; and the full
- * comparison after, in the background, which drops what was deleted while Ship was closed.
+ * by the shared package's `createCopyReads` (e52a0229), which Leaf and Peek use too: who is in which team compared in
+ * full first, every other question asked only for what is newer than its last whole answer, and the full comparison
+ * after, in the background. What stays here is Ship's own: its share of the socket and how long after it compares.
  *
  * The comparisons (NIP-77) go over the tab's socket, Ship's share of the person's allowance. What is new, and what a
- * comparison finds missing, is asked over HTTP as every other Ship read is. A first open, an open after a sign-out,
- * and a relay that does not speak NIP-77 or refuses read as before.
+ * comparison finds missing, is asked over HTTP as every other Ship read is.
  *
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-copy-on-the-device-catches-up-with-nip-77.md
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-reopen-asks-what-is-new-first-and-compares-in-full-after.md
  */
 import {
+  createCopyReads,
   createRelayBudget,
   createSocketReader,
   DEFAULT_BACKOFF_MS,
-  quickable,
   type BudgetChannel,
-  type EventSnapshot,
   type LanedSocketReader,
-  type SnapshotFilter,
   type SocketReaderPacing,
 } from '@estiva-app/platform'
-import type { SignedEvent } from '@estiva-app/protocol'
 import { relayBudget } from '@/lib/relayBudget'
 import { currentToken } from '../auth/estivaId'
 import { copyToCatchUp, keepRelayAnswer } from '../nostr/deviceCopy'
@@ -69,74 +65,23 @@ function socketReader(): LanedSocketReader {
   }))
 }
 
-type Plain = (filters: Record<string, unknown>[]) => Promise<SignedEvent[]>
+const reads = createCopyReads({
+  copy: { toCatchUp: copyToCatchUp, keep: keepRelayAnswer },
+  catchUp: copyCatchUp,
+  caughtUpAt,
+  reader: socketReader,
+  me: () => currentToken()?.pubkey,
+  speaksNip77,
+  // The screen drew the quick answer: it reads again only when the comparison after changed it.
+  changedLater: caughtUpLater,
+  compareAfterMs: COMPARE_AFTER_MS,
+})
 
 /**
  * `filters` brought up to date from the copy, or `null` to ask the relay as before: an open that found the copy empty,
  * no sign-in, a socket that cannot compare now, or questions the copy holds too little of.
  */
-export async function catchUpFromCopy(relayUrl: string, filters: Record<string, unknown>[], plain: Plain): Promise<SignedEvent[] | null> {
-  const me = currentToken()?.pubkey
-  if (!me) return null
-  const copy = await copyToCatchUp(relayUrl, me)
-  // A relay that cannot compare is asked as before: asked only what is new, nothing would ever find what went away.
-  if (!copy || !(await speaksNip77(relayUrl)) || !(socketReader().canReconcile?.(relayUrl, me) ?? true)) return null
-  return caughtUp(relayUrl, copy, filters, plain, me, 'click')
-}
-
-/**
- * The full comparison after a quick answer, in the background: what it finds deleted, or no longer readable, leaves
- * the copy and the next read. One that cannot compare now asks the question whole, as before, and keeps that.
- */
-async function compareAfter(relayUrl: string, copy: EventSnapshot, filters: Record<string, unknown>[], plain: Plain, me: string): Promise<void> {
-  const before = new Set((copy.answer(filters as SnapshotFilter[]) ?? []).map((event) => event.id))
-  let after = await caughtUp(relayUrl, copy, filters, plain, me, 'ahead')
-  if (!after) {
-    after = await plain(filters)
-    keepRelayAnswer(filters, after)
-    noteAnswered(relayUrl, me, filters)
-  }
-  // The screen drew the quick answer: it reads again only when the comparison changed it.
-  if (after.length !== before.size || after.some((event) => !before.has(event.id))) caughtUpLater()
-}
-
-async function caughtUp(
-  relayUrl: string,
-  copy: EventSnapshot,
-  filters: Record<string, unknown>[],
-  plain: Plain,
-  me: string,
-  lane: 'click' | 'ahead',
-): Promise<SignedEvent[] | null> {
-  const askedAt = Math.floor(Date.now() / 1000)
-  // What HTTP threw, so a read that fails fails as it did before: a busy relay or a spent minute keeps its own error.
-  let failure: unknown
-  const answer = await copyCatchUp.catchUpFromCopy(copy, filters, {
-    relayUrl,
-    reconcile: (filter, held) => socketReader().reconcile!(relayUrl, filter, held, me, { lane }),
-    ask: async (asking) => {
-      try {
-        return { ok: true, events: await plain(asking) }
-      } catch (error) {
-        failure = error
-        return { ok: false, events: [], reason: error instanceof Error ? error.message : String(error) }
-      }
-    },
-    keep: keepRelayAnswer,
-    member: me,
-    // The first time this page load asks a question the copy holds: only what is newer (`undefined` after).
-    quickSince: lane === 'click' ? (filter) => caughtUpAt.lastCaughtUp(relayUrl, me, filter) : undefined,
-    later: (answered) => void setTimeout(() => void compareAfter(relayUrl, copy, answered, plain, me).catch(() => {}), COMPARE_AFTER_MS),
-  })
-  if (!answer) return null
-  if (!answer.ok) throw failure ?? new Error(`query failed: ${answer.reason ?? 'refused'}`)
-  noteAnswered(relayUrl, me, filters, askedAt)
-  return answer.events
-}
+export const catchUpFromCopy = reads.catchUpFromCopy
 
 /** A whole answer, from the relay or a catch-up: the next reopen asks these questions only what is newer. */
-export function noteAnswered(relayUrl: string, pubkey: string, filters: Record<string, unknown>[], at = Math.floor(Date.now() / 1000)): void {
-  // Only what can be asked quickly (a team's lists, a person's profile): a search or a read by id is never noted.
-  const quick = filters.filter(quickable)
-  if (quick.length) caughtUpAt.noteCaughtUp(relayUrl, pubkey, quick, at)
-}
+export const noteAnswered = reads.noteAnswered
