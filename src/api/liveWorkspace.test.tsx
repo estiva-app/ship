@@ -188,6 +188,22 @@ describe('a pushed event', () => {
     expect(onChange).toHaveBeenLastCalledWith([FOLDER_A])
   })
 
+  it('tells the link cards which teams changed, once per burst, so a Ship card reads again (cdd9cdb8)', async () => {
+    const { onHeard } = await import('./heard')
+    const told: string[][] = []
+    const stop = onHeard((teams) => told.push([...teams]))
+    renderHook(() => useLiveWorkspace([FOLDER_A, FOLDER_B], vi.fn()))
+    const notify = watchFolders.mock.calls[0][1] as (folder: string) => void
+    act(() => {
+      notify(FOLDER_B)
+      notify(FOLDER_B)
+    })
+    expect(told).toEqual([])
+    act(() => vi.advanceTimersByTime(400))
+    expect(told).toEqual([[FOLDER_B]])
+    stop()
+  })
+
   it('drops a pending re-read on unmount rather than reading into a dead component', () => {
     const onChange = vi.fn()
     const { unmount } = renderHook(() => useLiveWorkspace([FOLDER_A], onChange))

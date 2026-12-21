@@ -47,6 +47,7 @@ import type { RelayState } from '@estiva-app/protocol'
 import { ID_CONFIG, RELAY_URL } from '../config'
 import { currentToken } from '../auth/estivaId'
 import { signOnDevice } from '../auth/deviceKeys'
+import { heard } from './heard'
 
 /**
  * The tab's one binding.
@@ -210,6 +211,8 @@ export function useLiveWorkspace(
           const folders = [...changed]
           changed = new Set()
           latest.current(folders)
+          // The link cards of Ship's own files in these teams read again (cdd9cdb8), as the workspace does.
+          heard(folders)
         }, DEBOUNCE_MS)
       },
       {

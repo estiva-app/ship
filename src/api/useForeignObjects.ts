@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { cardsFromCopy, copyCardOnceLive, resolveForeign, type ForeignObject } from '@/api/foreign'
 import { DrawnFromCopy, TeamsYouAreIn } from '@/pages/useHeldPick'
 import { useRefresh } from '@/lib/useRefresh'
+import { heardTeams, onHeard } from '@/api/heard'
 
 /** A resolve that threw — not an answer, unlike `null`. */
 const FAILED: unique symbol = Symbol('failed')
@@ -41,13 +42,20 @@ export function resolveFailed(reference: string): boolean {
  * hidden tab), so a reference is exactly as fresh as the page around it. A
  * refresh never blanks what is on screen — see the effects below.
  *
+ * Except a Ship project or issue in a team the live socket watches (cdd9cdb8,
+ * `heard.ts`): it is as fresh as the page around it by the same socket the
+ * workspace stays current by, and re-reads when that socket says its team
+ * changed. On the tick, a project's card re-read its issue list every time,
+ * 192 KB for two projects every ten seconds as Miky, with nothing changed.
+ *
  * @returns `undefined` while the first resolve is in flight, then one entry per
  *   reference — `null` where nothing resolved, which is a real answer and not
  *   an error, and `undefined` for a reference added since, until it resolves.
  */
 export function useForeignObjects(references: readonly string[]): (ForeignObject | null | undefined)[] | undefined {
   const [objects, setObjects] = useState<(ForeignObject | null | undefined)[] | undefined>(undefined)
-  const [nonce, setNonce] = useState(0)
+  // A refresh asked: every reference, or `only` these (cdd9cdb8: the tick leaves out the cards the socket keeps current).
+  const [ask, setAsk] = useState<{ only?: readonly string[] }>({})
   // The last answer for each reference drawn, by reference, so a new set keeps what it shares with the old one.
   const answers = useRef(new Map<string, ForeignObject | null>())
   // A card drawn from the copy, by reference, until the relay answers for it: never an answer itself, so a refresh's
@@ -61,28 +69,35 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   // The joined string rather than the array: a new array every render would
   // re-resolve on every keystroke in the editor above.
   const key = references.join(',')
+  // The set a read's answers belong to: one that lands after the set changed is dropped.
+  const keyNow = useRef(key)
   const drawnFromCopy = useRef(false)
   const fromCopyNow = useContext(DrawnFromCopy)
   drawnFromCopy.current = fromCopyNow
   const teamsYouAreIn = useContext(TeamsYouAreIn)
 
-  const resolve = useCallback(() => {
+  const resolve = useCallback((only?: readonly string[]) => {
     if (references.length === 0) {
       setObjects([])
       return undefined
     }
-    let cancelled = false
+    const asking = only ? references.filter((r) => only.includes(r)) : references
+    if (asking.length === 0) return undefined
+    // Only a new set of references drops what this read brings: a refresh of some of them never cancels a read of
+    // the others, or the tick's read could lose its answers to the socket's.
+    const mine = key
+    const stale = () => keyNow.current !== mine
     let landed = false
     // A reference with no answer yet draws as the copy on the device last saw it, until the relay's answer below
     // replaces it (8f26f67d): on a reopen, a conversation's chips and cards are there with the rest of the screen.
     // Only while the screen itself is drawn from the copy, before the relay's first whole read: after that, lost
     // access is not delayed and a left team's files drop at once (the record below), so a link waits for the relay.
     // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/ship-shows-a-reopened-screen-as-it-was-last-seen-while-the-sign-in-can-still-be-used.md
-    const waiting = drawnFromCopy.current ? references.filter((r) => !answers.current.has(r) && !held.current.has(r)) : []
+    const waiting = drawnFromCopy.current ? asking.filter((r) => !answers.current.has(r) && !held.current.has(r)) : []
     if (waiting.length) {
       void cardsFromCopy(waiting).then(
         (fromCopy) => {
-          if (cancelled || landed || fromCopy.size === 0) return
+          if (stale() || landed || fromCopy.size === 0) return
           fromCopy.forEach((object, r) => {
             if (!answers.current.has(r)) held.current.set(r, object)
           })
@@ -105,7 +120,7 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
       }
       setObjects(latest.current.map(drawnNow))
     }
-    const asked = references.map((r) =>
+    const asked = asking.map((r) =>
       resolveForeign(r)
         .catch((): typeof FAILED => FAILED)
         .then((f) => {
@@ -117,24 +132,20 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
       landed = true
       // The body can change while this is in flight, and a late answer about a
       // reference that is no longer there would be worse than none.
-      if (cancelled) return
+      if (stale()) return
       // A throw is not an answer. On the first resolve it draws as `null`, as
       // it always has; on a refresh it keeps the card that is already there,
       // so one dropped request does not take a correct card off the page.
       found.forEach((f, i) => {
-        if (f !== FAILED) failedNow.delete(references[i])
-        else if (!answers.current.has(references[i])) failedNow.add(references[i])
+        const r = asking[i]
+        if (f !== FAILED) failedNow.delete(r)
+        else if (!answers.current.has(r)) failedNow.add(r)
+        answers.current.set(r, f === FAILED ? (answers.current.get(r) ?? null) : f)
+        held.current.delete(r)
       })
-      const next = found.map((f, i) => (f === FAILED ? (answers.current.get(references[i]) ?? null) : f))
-      next.forEach((object, i) => {
-        answers.current.set(references[i], object)
-        held.current.delete(references[i])
-      })
-      setObjects(next)
+      setObjects(references.map(drawnNow))
     })
-    return () => {
-      cancelled = true
-    }
+    return undefined
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
@@ -157,6 +168,7 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
     const kept = new Map(references.flatMap((r) => (answers.current.has(r) ? [[r, answers.current.get(r) ?? null] as const] : [])))
     answers.current = kept
     latest.current = references
+    keyNow.current = key
     // A card from the copy stays for a reference still in the set, until the relay's answer for it replaces it.
     held.current = new Map(references.flatMap((r) => (held.current.has(r) ? [[r, held.current.get(r)!] as const] : [])))
     setObjects(kept.size > 0 || held.current.size > 0 ? references.map(drawnNow) : undefined)
@@ -164,12 +176,40 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   }, [key])
 
   useEffect(
-    () => resolve(),
+    () => resolve(ask.only),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, nonce],
+    [key, ask],
   )
 
-  useRefresh(() => setNonce((n) => n + 1))
+  /*
+    The tick, a return to the tab and focus read again every card the live
+    socket does not keep current (cdd9cdb8): another app's file, or any card
+    while the socket is down. A Ship project or issue in a watched team reads
+    when the socket says its team changed, below. A tab that was hidden may
+    have had no frames, so its return reads every card, as the workspace does.
+  */
+  const wasHidden = useRef(false)
+  useEffect(() => {
+    const hidden = (): void => {
+      if (document.visibilityState !== 'visible') wasHidden.current = true
+    }
+    document.addEventListener('visibilitychange', hidden)
+    return () => document.removeEventListener('visibilitychange', hidden)
+  }, [])
+  useRefresh(() => {
+    const everything = wasHidden.current
+    wasHidden.current = false
+    const ticked = everything ? latest.current : latest.current.filter((r) => !heardTeams(r))
+    if (ticked.length) setAsk({ only: ticked })
+  })
+  useEffect(
+    () =>
+      onHeard((teams) => {
+        const changed = latest.current.filter((r) => heardTeams(r)?.some((team) => teams.has(team)))
+        if (changed.length) setAsk({ only: changed })
+      }),
+    [],
+  )
 
   // Once the screen is live, a card from the copy in a team the person has left drops at once (Miky, 7 Dec): its link
   // waits for the relay. Every other card from the copy stays until the relay answers for its link.
