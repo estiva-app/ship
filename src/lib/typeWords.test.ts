@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fileShapesOf, typeWordOf, wordCollisions } from './typeWords'
+import { fileShapesOf, fromAddedApps, typeWordOf, wordCollisions } from './typeWords'
 
 // `urls` count only on the manifest's own `web` origin (SPEC §7.7).
 const SHIP = {
@@ -60,5 +60,20 @@ describe('wordCollisions — §7.7 rule 1', () => {
   it('allows the same word for the same kind — a second app handling it', () => {
     const handling = { tags: [...SHIP.tags, ['urls', 'https://ship.estiva.app/topic/<slug>-<d>', '30840']] }
     expect(wordCollisions(handling, [PEEK])).toEqual([])
+  })
+})
+
+describe('fromAddedApps — SPEC §2.1', () => {
+  const [APP, REMOVED, PERSON] = ['a', 'b', 'c'].map((c) => c.repeat(64))
+  const manifests = [APP, REMOVED, PERSON].map((pubkey) => ({ pubkey, tags: [] }))
+  const list = { tags: [['-'], ['member', APP, 'app', 'service'], ['member', PERSON, 'admin']] }
+
+  it('counts only a manifest whose signer is on the list as an app', () => {
+    expect(fromAddedApps(manifests, list)?.map((m) => m.pubkey)).toEqual([APP])
+  })
+
+  it('counts none when no app is added, and cannot tell without a list', () => {
+    expect(fromAddedApps(manifests, { tags: [['member', PERSON, 'admin']] })).toEqual([])
+    expect(fromAddedApps(manifests, undefined)).toBeNull()
   })
 })

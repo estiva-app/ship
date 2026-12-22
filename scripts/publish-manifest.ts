@@ -17,8 +17,8 @@
  * republishing replaces the live addressable event rather than creating a
  * second competing manifest. It never writes the key or the address.
  *
- * **Before anything is signed it reads every other `kind:31990`** and refuses
- * if one declares one of Ship's type words for a different kind — RFC 0.5
+ * **Before anything is signed it reads every other added app's `kind:31990`**
+ * (SPEC §2.1) and refuses if one declares one of Ship's type words for a different kind — RFC 0.5
  * §7.7 rule 1, PRO-22. Two apps naming different kinds `note` breaks every
  * link with that word on every host, and this is the one moment somebody is
  * looking.
@@ -30,8 +30,6 @@
  * the pubkey comes from the committed `manifest-address.ts`.
  * `--try-urls` adds a shape to the built manifest first — how a new word is
  * checked against the relay before it goes into `manifest.ts`.
- * `--allow-collision` publishes anyway, printing what collides — for when
- * another member's manifest is the cause and Ship's fix cannot wait.
  */
 import { Relay } from '@estiva-app/protocol'
 import { secretKeySigner } from '../src/nostr/signer'
@@ -48,9 +46,10 @@ import {
 import { Store } from '../src/nostr/store'
 import { buildDeletion as buildEventDeletion } from '@estiva-app/protocol'
 import { KIND } from '../src/nostr/kinds'
+import { KIND_MEMBERSHIP_LIST } from '@estiva-app/conversation'
 import { widgetChainProblem, CLOSED_WIDGETS } from '@estiva-app/interop'
 import { MANIFEST_ADDRESS } from '../src/nostr/manifest-address'
-import { wordCollisions } from '../src/lib/typeWords'
+import { fromAddedApps, wordCollisions } from '../src/lib/typeWords'
 import { readManifestKey, type ManifestKey } from './manifest-key'
 
 const RELAY_URL = process.env.RELAY_URL ?? 'http://localhost:3000'
@@ -169,26 +168,23 @@ async function checkListSlot(
 
 /**
  * Refuse a type word another manifest declares for a different kind — §7.7
- * rule 1. Every `kind:31990` on the relay except the one this run replaces.
+ * rule 1. Every added app's `kind:31990` except the one this run replaces;
+ * without the workspace's list there is no telling which those are, so it stops.
  */
 async function assertNoWordCollision(relay: Relay, own: { pubkey: string; tags: string[][] }): Promise<void> {
-  const all = await relay.query([{ kinds: [31990], limit: 500 }])
-  const others = all
+  const [all, [list]] = await Promise.all([
+    relay.query([{ kinds: [31990], limit: 500 }]),
+    relay.query([{ kinds: [KIND_MEMBERSHIP_LIST], limit: 1 }]),
+  ])
+  const counted = fromAddedApps(all, list)
+  if (!counted) {
+    console.error("\n✋ Refusing to publish. The relay gave no list of the workspace's apps, so a type word another app holds cannot be ruled out.\n")
+    process.exit(1)
+  }
+  const others = counted
     .filter((e) => !(e.pubkey === own.pubkey && e.tags.some((t) => t[0] === 'd' && t[1] === MANIFEST_D_TAG)))
     .map((e) => ({ ...e, name: `31990:${e.pubkey.slice(0, 8)}…:${e.tags.find((t) => t[0] === 'd')?.[1] ?? ''}` }))
   const collisions = wordCollisions(own, others)
-  /*
-    The override (Miky, 2026-10-01). Any relay member can publish a 31990, so
-    without it a stranger's manifest claiming `issue` for another kind would
-    hold up an urgent fix to Ship's own. Refusing stays the default, and the
-    collisions are still printed: overriding is a decision somebody made while
-    looking at them, which is the moment the rule exists for. Who may own a
-    word at all is a protocol question still open.
-  */
-  if (collisions.length && process.argv.includes('--allow-collision')) {
-    console.warn(`\n⚠ Publishing over a type-word collision (--allow-collision):\n${collisions.map((c) => `   ${c}`).join('\n')}\n`)
-    return
-  }
   if (collisions.length) {
     console.error(`\n✋ Refusing to publish. A type word names one kind on every host (RFC 0.5 §7.7):\n${collisions.map((c) => `   ${c}`).join('\n')}\n`)
     process.exit(1)
