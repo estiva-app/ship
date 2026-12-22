@@ -109,6 +109,12 @@ function isChildList(filter: Record<string, unknown>): boolean {
   return filter.fields === 'newest' && Array.isArray(filter['#a']) && typeof filter.limit === 'number' && Object.keys(filter).every((key) => ['fields', 'kinds', '#a', 'limit'].includes(key))
 }
 
+/**
+ * The most such lists compared in one read. Each is a question of its own on the socket, which takes 30 in six seconds
+ * (`SHIP_PACING`), and a topic of many documents asks each one's pages at once: more than this go in one request.
+ */
+const COMPARED_CHILD_LISTS = 4
+
 async function readChildLists(lists: Record<string, unknown>[]): Promise<SignedEvent[]> {
   const events: SignedEvent[] = await relay.queryAll(lists.map(({ limit: _limit, ...whole }) => whole) as never)
   // The newest `limit` files, as the relay would have cut each list, and none of the others' changes.
@@ -116,7 +122,7 @@ async function readChildLists(lists: Record<string, unknown>[]): Promise<SignedE
   for (const { kinds, '#a': parents, limit } of lists as { kinds?: number[]; '#a': string[]; limit: number }[]) {
     const files = events.filter((event) => (!kinds || kinds.includes(event.kind)) && event.tags.some(([name, value]) => name === 'a' && parents.includes(value)))
     if (files.length <= limit) continue
-    for (const file of files.sort((a, b) => b.created_at - a.created_at).slice(limit)) over.add(addressOf(file))
+    for (const file of files.sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : 1)).slice(limit)) over.add(addressOf(file))
   }
   return over.size ? events.filter((event) => !over.has(addressOf(event)) && !event.tags.some(([name, value]) => name === 'a' && over.has(value))) : events
 }
@@ -126,10 +132,11 @@ const addressOf = (event: SignedEvent): string => `${event.kind}:${event.pubkey}
 const query = caughtUp(
   withTimes(
     async (filters: Record<string, unknown>[]): Promise<SignedEvent[]> => {
-      const lists = signer.kind === 'estiva-id' ? filters.filter(isChildList) : []
+      const children = signer.kind === 'estiva-id' ? filters.filter(isChildList) : []
+      const lists = children.length <= COMPARED_CHILD_LISTS ? children : []
       const rest = filters.filter((filter) => !lists.includes(filter))
-      const [events, children] = await Promise.all([rest.length ? relay.query(rest as never) : [], lists.length ? readChildLists(lists) : []])
-      return [...new Map([...events, ...children].map((event) => [event.id, event])).values()]
+      const [events, listed] = await Promise.all([rest.length ? relay.query(rest as never) : [], lists.length ? readChildLists(lists) : []])
+      return [...new Map([...events, ...listed].map((event) => [event.id, event])).values()]
     },
     // The same reader's times read: a file the list read leaves out, a deleted one, is read by its current changes and
     // still says who deleted it, never by every change it ever had (aa0ddf0c).

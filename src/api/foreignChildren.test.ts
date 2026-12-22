@@ -11,7 +11,7 @@ vi.mock('./store', () => ({
   relay: { query: (filters: unknown[]) => query(filters), queryAll: (filters: unknown[]) => queryAll(filters) },
 }))
 
-import { resolveForeign } from './foreign'
+import { readTopicDocuments, resolveForeign } from './foreign'
 
 const WRITER = 'e'.repeat(64)
 const PROJECT = 30850
@@ -46,6 +46,7 @@ const issues = ['Oldest', 'Middle', 'Newest'].map((title, i) => event(ISSUE, [['
 const renamed = event(CHANGE, [['a', `${ISSUE}:${WRITER}:i0`], ['field', 'title'], ['value', 'Oldest, renamed']])
 const world = [drawnBy, event(PROJECT, [['d', 'board'], ['title', 'A board']]), ...issues]
 
+const lists = (calls: unknown[][]) => calls.flatMap(([filters]) => filters as Record<string, unknown>[]).filter(isIssueList)
 const isIssueList = (filter: Record<string, unknown>) => !!filter['#a'] && (filter.kinds as number[]).includes(ISSUE)
 const answer = async (filters: Record<string, unknown>[]) => [
   ...world.filter((e) =>
@@ -66,8 +67,16 @@ beforeEach(() => {
 
 it('a project’s card asks for its issues with no limit, so the copy can compare them, and draws the newest the limit allows', async () => {
   const card = await resolveForeign(BOARD)
-  const lists = (calls: unknown[][]) => calls.flatMap(([filters]) => filters as Record<string, unknown>[]).filter(isIssueList)
   expect(lists(queryAll.mock.calls)).toEqual([{ fields: 'newest', kinds: [ISSUE], '#a': [BOARD] }])
   expect(lists(query.mock.calls)).toEqual([])
   expect(card?.children?.map((child) => child.slots.title?.value).sort()).toEqual(['Middle', 'Newest'])
+})
+
+it('many files’ lists asked at once stay one request, never a socket question each', async () => {
+  const many = Array.from({ length: 12 }, (_, i) => `${PROJECT}:${WRITER}:many${i}`)
+  await readTopicDocuments(many)
+  expect(queryAll).not.toHaveBeenCalled()
+  const asking = query.mock.calls.filter((call) => lists([call]).length)
+  expect(asking).toHaveLength(1)
+  expect(lists(asking).map((f) => (f['#a'] as string[])[0]).sort()).toEqual([...many].sort())
 })
