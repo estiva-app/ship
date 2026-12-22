@@ -59,6 +59,7 @@
  */
 import { createEstivaId, type Renewal, type ShellReason, type StoredToken } from '@estiva-app/identity'
 import { waitingOn } from '@estiva-app/platform'
+import { forgetHeldSends, leavingToSignIn } from '@estiva-app/ui'
 import { ID_CONFIG } from '../config'
 import { forgetHeldTyping, holdTyping, holdTypingFor } from './heldTyping'
 
@@ -137,6 +138,9 @@ const client = ID_CONFIG
           } catch {
             // A timer that fails only loses this one timing.
           }
+        // To sign in, a comment sent and not yet signed goes out once the tab is back (PEEKS-18); a sign-out forgets it.
+        if (new URL(url).pathname.startsWith('/logout')) forgetHeldSends()
+        else leavingToSignIn()
         navigateTo(url)
       },
     })
@@ -290,6 +294,8 @@ export function followOtherTabs(): () => void {
     const token = client.storedToken()
     // Gone because that tab signed out, or because its renewal was refused: the second is this sign-in ending too,
     // and what was typed here is held for it.
+    // Signed out in another tab: what this tab held to send again is forgotten too (PEEKS-18).
+    if (token === null && (event.key === null || signedOutJustNow())) forgetHeldSends()
     if (token === null) endSession(event.key === null || signedOutJustNow() ? 'no_session' : 'session_expired')
     else if (ended || token.pubkey !== person) window.location.reload()
   }

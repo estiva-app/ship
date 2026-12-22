@@ -6,6 +6,7 @@ import { referenceOfLink, type EditorDocument, type Embed, type Imeta } from '@e
 import { Kbd } from '@estiva-app/ui'
 import { CommentBox, commentBoxRows, LinkChips, type BoxFile, type BoxSentUnder, type BoxUnder, type ReferenceViewProps, type SendAnswer, type UploadAnswer } from '@estiva-app/ui/editor'
 import type { ForeignObject } from '@/api/foreign'
+import { signer } from '@/api/store'
 import { askLinkValues, isWebLink, knownBlockOf, knownLinkValue, linksChanged, useLinkNames } from '@/api/linkCards'
 import { subscribeReferences, type ReferenceSection } from '@/api/references'
 import { uploadAttachment } from '@/api/blobs'
@@ -228,6 +229,7 @@ export function ConversationBox({ kind, onSend, references, captions, nameOf, re
         referenceView={BoxReference}
         insert={INSERT}
         draft={draft}
+        sendKey={editing || !draftKey ? undefined : `${signer.pubkey}:${draftKey}`}
         edit={edit}
         extensions={extensions}
         upload={uploadOne}
