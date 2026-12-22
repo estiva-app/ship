@@ -388,6 +388,19 @@ describe("Ship's Topics (Explore initiatives)", () => {
     await waitFor(() => expect(titles()).toEqual(['Moved topic']))
   })
 
+  it('a topic an old listing left on two teams’ lists is under one of them, the one its row names', async () => {
+    held.push(shipManifest(), topic('t-twice', 'Listed twice'), topic('t-stays', 'Stays'))
+    const teams = [
+      { id: DESIGN, name: 'Design', hasState: true, addresses: [address('t-twice')] } as never,
+      { id: TEAM, name: 'Product', hasState: true, addresses: [address('t-twice'), address('t-stays')] } as never,
+    ]
+    const view = render(page(undefined, teams))
+    await waitFor(() => expect(titles()).toEqual(['Listed twice', 'Stays']))
+    expect(within(rowOf('Listed twice')).getByText('Design')).toBeTruthy()
+    view.rerender(page(TEAM, teams))
+    await waitFor(() => expect(titles()).toEqual(['Stays']))
+  })
+
   it("a Folder's Topics shows only the topics filed in that Folder, under its name", async () => {
     held.push(shipManifest())
     held.push(topic('t-team', 'Team topic'), joined('t-team'))

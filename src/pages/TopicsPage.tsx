@@ -17,7 +17,7 @@ import { href, openedInPlace } from '@/router'
  * opening on All, as Peek's does: Miky decided All in every app (10 Nov, Peek
  * #637; Katerina, 2 December: "if yes, we will do it"). Your topics are newest
  * first, as the sidebar orders them. `folder`
- * keeps only the topics filed in that Folder (record
+ * keeps only the topics that team's list names (record
  * a-topic-lives-in-exactly-one-team).
  *
  * Your topics' order waits for their activity, read once with the sidebar's;

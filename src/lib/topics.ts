@@ -78,10 +78,11 @@ export function topicsByTab(read: TopicsRead, facts: TopicFacts = {}, folder?: s
 
   for (const topic of read.topics) {
     if (topic.space) continue
-    const teams = placedIn({ addr: topic.address, folder: topic.folder }, facts.folders ?? [])
-    if (folder && !teams.some((team) => team.id === folder)) continue
+    // One team only: a topic an old double listing left on two lists is never under both.
+    const [placed] = placedIn({ addr: topic.address, folder: topic.folder }, facts.folders ?? [])
+    if (folder && placed?.id !== folder) continue
     const drawn = topicAsDrawn(topic.address, topic.folder, topic.object)
-    const team = teams[0] && (teams[0].name ?? 'Untitled team')
+    const team = placed && (placed.name ?? 'Untitled team')
     const people = facts.members?.get(topic.address)
     const active = facts.at?.get(topic.address)
     const yours = isYours(topic, drawn.archived, muted)
