@@ -15,6 +15,7 @@
  * mounted under the Continue screen, hidden, as Peek's `KeyGate`.
  */
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { leavingToSignIn } from '@estiva-app/ui'
 import { AuthShell } from './AuthShell'
 import { enterFromShell } from './boot'
 import { sessionEnded, subscribeSessionEnded } from './estivaId'
@@ -37,6 +38,12 @@ export function SignedOutShell({ reason }: { reason: NonNullable<ReturnType<type
 
 /** When this tab last went to the Continue card, so a return still locked shows the screen, not another trip. */
 const CARD_KEY = 'estiva.ship.cardAt'
+
+/** The tab goes to the Continue card: a comment sent and not yet signed goes out once it is back (PEEKS-18). */
+function toSignIn(url: string) {
+  leavingToSignIn()
+  window.location.assign(url)
+}
 
 /** The Continue card, told where to send the person once the key is open. */
 const cardUrl = (locked: string) =>
@@ -65,7 +72,7 @@ export function KeyGate({ children }: { children: ReactNode }) {
     } catch {
       return
     }
-    window.location.assign(toCard)
+    toSignIn(toCard)
   }, [toCard])
   // The app stays mounted under the screen, so a draft or scroll position survives a lock that opens again.
   return (
@@ -74,7 +81,7 @@ export function KeyGate({ children }: { children: ReactNode }) {
       {lockedUrl && (
         <AuthShell
           state={{ phase: 'authenticating', reason: 'no_session' }}
-          onContinue={() => window.location.assign(cardUrl(lockedUrl))}
+          onContinue={() => toSignIn(cardUrl(lockedUrl))}
           {...(keyOpensInFrame() ? { tapFrameSrc: tapFrameUrl() } : {})}
         />
       )}
