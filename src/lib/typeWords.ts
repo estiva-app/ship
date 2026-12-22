@@ -78,3 +78,16 @@ export function wordCollisions(own: Manifest, others: readonly (Manifest & { nam
   }
   return [...new Set(found)]
 }
+
+/**
+ * The manifests that count: those signed by an app on the workspace's list
+ * (`kind:13534`, SPEC §2.1). A removed app's manifest stays stored and holds no
+ * word. `null` when there is no list: who may hold a word is then unknown,
+ * which is not the same as nobody holding it.
+ */
+// why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-counts-only-once-the-workspace-adds-it.md
+export function fromAddedApps<M extends { pubkey: string }>(manifests: readonly M[], list: { tags: string[][] } | undefined): M[] | null {
+  if (!list) return null
+  const apps = new Set(list.tags.filter((t) => t[0] === 'member' && t[2] === 'app').map((t) => t[1]))
+  return manifests.filter((m) => apps.has(m.pubkey))
+}
