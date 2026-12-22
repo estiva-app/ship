@@ -372,6 +372,22 @@ describe("Ship's Topics (Explore initiatives)", () => {
     expect(within(rowOf('Muted')).getByRole('button', { name: 'Join' })).toBeTruthy()
   })
 
+  it('a topic moved to another team is under the team that lists it now, on Explore and on each team’s own list', async () => {
+    held.push(shipManifest(), topic('t-moved', 'Moved topic'), topic('t-stays', 'Stays'))
+    const teams = [
+      { id: TEAM, name: 'Product', hasState: true, addresses: [address('t-stays')] } as never,
+      { id: DESIGN, name: 'Design', hasState: true, addresses: [address('t-moved')] } as never,
+    ]
+    const view = render(page(undefined, teams))
+    await waitFor(() => expect(titles()).toEqual(['Moved topic', 'Stays']))
+    expect(within(rowOf('Moved topic')).getByText('Design')).toBeTruthy()
+    expect(within(rowOf('Stays')).getByText('Product')).toBeTruthy()
+    view.rerender(page(TEAM, teams))
+    await waitFor(() => expect(titles()).toEqual(['Stays']))
+    view.rerender(page(DESIGN, teams))
+    await waitFor(() => expect(titles()).toEqual(['Moved topic']))
+  })
+
   it("a Folder's Topics shows only the topics filed in that Folder, under its name", async () => {
     held.push(shipManifest())
     held.push(topic('t-team', 'Team topic'), joined('t-team'))

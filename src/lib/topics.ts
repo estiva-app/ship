@@ -1,4 +1,4 @@
-import { byActivity, type ReadTopic, type TopicsRead } from '@estiva-app/interop'
+import { byActivity, type FolderSummary, type ReadTopic, type TopicsRead } from '@estiva-app/interop'
 import { topicAsDrawn } from '@/api/foreign'
 import { ISSUE_STATUSES, progressOf, projectStatus, type Stage } from '@/nostr/kinds'
 import { href } from '@/router'
@@ -6,6 +6,7 @@ import type { Archives } from './archive'
 import { groupedBy } from './grouped'
 import { statusLabel } from './issues'
 import { dOf } from './fileLinks'
+import { placedIn } from './placement'
 import { topicHref, topicInPeek } from './topicLinks'
 
 /** One row on Ship's Topics, which is Explore topics (TOPI-9): the same columns in every app. */
@@ -37,8 +38,8 @@ export interface TopicFacts {
   at?: ReadonlyMap<string, number>
   /** Who each topic lists, by key; `undefined` for a topic whose people could not be judged. */
   members?: ReadonlyMap<string, readonly string[] | undefined>
-  /** A team's name, by its id. */
-  teamName?: (id: string) => string | undefined
+  /** The teams, each with the list it keeps: which team a topic is in ({@link placedIn}), for its row and for `folder`. */
+  folders?: readonly FolderSummary[]
 }
 
 const byTitle = (a: TopicRowData, b: TopicRowData) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
@@ -60,7 +61,12 @@ const isYours = (topic: ReadTopic, archived: boolean, muted?: ReadonlySet<string
  * (TOPI-9; Miky, 6 Nov — also those listing no project or issue), never a
  * space: Ship is project management, conversation is Peek's. It is under
  * Archived when it is archived in Peek, and only then. `folder` keeps only the
- * topics filed in it.
+ * topics in that team.
+ *
+ * A topic is in the team whose list names it, as Peek shows it, never the one
+ * it was made in: a move changes the list, and its record keeps the old team
+ * (PEE-103).
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-topic-lives-in-exactly-one-team.md
  *
  * Your topics come newest activity first, the order of the sidebar's five and
  * of Peek's list (`byActivity`); All, Other topics and Archived A to Z. Your
@@ -71,9 +77,11 @@ export function topicsByTab(read: TopicsRead, facts: TopicFacts = {}, folder?: s
   const lists: Record<TopicsTab, TopicRowData[]> = { all: [], yours: [], others: [], archived: [] }
 
   for (const topic of read.topics) {
-    if (topic.space || (folder && topic.folder !== folder)) continue
+    if (topic.space) continue
+    const teams = placedIn({ addr: topic.address, folder: topic.folder }, facts.folders ?? [])
+    if (folder && !teams.some((team) => team.id === folder)) continue
     const drawn = topicAsDrawn(topic.address, topic.folder, topic.object)
-    const team = facts.teamName?.(topic.folder)
+    const team = teams[0] && (teams[0].name ?? 'Untitled team')
     const people = facts.members?.get(topic.address)
     const active = facts.at?.get(topic.address)
     const yours = isYours(topic, drawn.archived, muted)
