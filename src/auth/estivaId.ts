@@ -294,6 +294,8 @@ export function followOtherTabs(): () => void {
     const token = client.storedToken()
     // Gone because that tab signed out, or because its renewal was refused: the second is this sign-in ending too,
     // and what was typed here is held for it.
+    // Signed out in another tab: what this tab held to send again is forgotten too (PEEKS-18).
+    if (token === null && (event.key === null || signedOutJustNow())) forgetHeldSends()
     if (token === null) endSession(event.key === null || signedOutJustNow() ? 'no_session' : 'session_expired')
     else if (ended || token.pubkey !== person) window.location.reload()
   }
