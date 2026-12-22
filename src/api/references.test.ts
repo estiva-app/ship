@@ -1,8 +1,34 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { render, renderHook, waitFor } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { addrToNaddr, encodeNpub } from '@estiva-app/protocol'
 import type { ThreadData } from '@/components/ConversationThread'
-import { REFERENCE_COPY, referenceCaptions, referenceSections, type MessageScope } from './references'
+
+/** Every topic the reader can open, as the relay's one read of them answers. */
+const relay = vi.hoisted(() => ({
+  topics: [] as { address: string; space: boolean; object: { title: string; archived?: object } }[],
+  /** Why the relay refuses the read, when it does. */
+  refused: '',
+  found: [] as unknown[],
+}))
+vi.mock('./foreign', async () => ({
+  ...(await vi.importActual<Record<string, unknown>>('./foreign')),
+  readAllTopics: async () => {
+    if (relay.refused) throw new Error(relay.refused)
+    return { me: 'c'.repeat(64), topics: relay.topics, membership: {} }
+  },
+  // Relay search finds nothing unless a test says so: what is offered here comes from the topics.
+  searchFiles: async () => relay.found,
+  fileCandidatesOf: async (files: { title: string }[], tier: number) =>
+    files.map((file) => {
+      const id = relay.topics.find((topic) => topic.object === file)!.address
+      return { id, uri: `nostr:${id}`, type: 'topic', kind: 30840, title: file.title, caption: '', tier }
+    }),
+}))
+
+import { REFERENCE_COPY, fileSections, referenceCaptions, referenceSections, subscribeReferences, useReferencePage, type MessageScope } from './references'
+import { resetTopicsForTests } from './topics'
 import { short } from './people'
 
 const QA2 = '3bb30d683788016b85c83604dd5660e4e172e95d46d4e3ebab623ff5847b1f71'
@@ -48,5 +74,75 @@ describe("`[`'s sections", () => {
     const scope = { here: [thread('e'.repeat(64), 'see https://ship.estiva.app/issue/zebra-plan-0212db6d about the launch')], parent: [] }
     expect(messagesOf(scope, 'zebra').items).toHaveLength(0)
     expect(messagesOf(scope, 'launch').items).toHaveLength(1)
+  })
+})
+
+// Katerina, 19 Dec: #Bugs could not be referenced, and a topic showed an initiative's icon.
+describe("`[` offers every topic you can open (PEE-118, PEE-119)", () => {
+  afterEach(() => {
+    resetTopicsForTests()
+    relay.refused = ''
+    relay.found = []
+    vi.useRealTimers()
+  })
+  const bugs = (title: string, archived?: object) => ({ address: `30840:${STRANGER}:bugs`, space: true, object: { title, archived } })
+  const offered = (typed: string) => fileSections(typed)[0].items.map((item) => item.label)
+
+  it('by the name it was given since the tab read it', async () => {
+    relay.topics = [bugs('Bugs')]
+    const close = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual(['Bugs']))
+    relay.found = [{ id: relay.topics[0].address, uri: 'nostr:x', type: 'topic', kind: 30840, title: 'Defects', caption: '', tier: 2 }]
+    await waitFor(() => expect(offered('defects')).toEqual(['Defects']))
+    close()
+  })
+
+  it('not one archived since, once the list is opened again a while later', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    relay.topics = [bugs('Bugs')]
+    const close = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual(['Bugs']))
+    close()
+
+    relay.topics = [bugs('Bugs', { at: 1 })]
+    vi.setSystemTime(Date.now() + 6 * 60_000)
+    const closeAgain = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual([]))
+    closeAgain()
+  })
+
+  it('none once the relay says you are no longer a member', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    relay.topics = [bugs('Bugs')]
+    const close = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual(['Bugs']))
+    close()
+
+    relay.refused = 'query failed: relay_membership_required'
+    vi.setSystemTime(Date.now() + 6 * 60_000)
+    const closeAgain = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual([]))
+    closeAgain()
+  })
+
+  it("one somebody else made, by its name, with the # when it is a team's; never an archived one", async () => {
+    const topic = (d: string, title: string, space: boolean, archived?: object) => ({ address: `30840:${STRANGER}:${d}`, space, object: { title, archived } })
+    relay.topics = [topic('bugs', 'Bugs', true), topic('launch', 'Bug bash', false), topic('old', 'Bugs of 2025', true, { at: 1 })]
+    const close = subscribeReferences(() => {})
+
+    const found = () => fileSections('bug')[0].items
+    await waitFor(() => expect(found().map((item) => item.label).sort()).toEqual(['Bug bash', 'Bugs']))
+    const icon = (label: string) => found().find((item) => item.label === label)!.icon as ReactElement | undefined
+    expect(render(icon('Bugs')!).container.innerHTML).toContain('tabler-icon-hash')
+    // An initiative keeps the list's own icon for it.
+    expect(icon('Bug bash')).toBeUndefined()
+    // From inside #Bugs too, once its name is typed (Miky, 22 Dec).
+    const page = renderHook(() => useReferencePage({ address: relay.topics[0].address, folder: undefined, readState: {} }))
+    expect(found().map((item) => item.label)).toContain('Bugs')
+    expect(referenceSections({ here: [], parent: [] }, 'bug')[0].items.map((item) => item.label)).toContain('Bugs')
+    page.unmount()
+    // With nothing typed, the list stays this Folder's files and the ones you read lately.
+    expect(fileSections('')[0].items).toEqual([])
+    close()
   })
 })
