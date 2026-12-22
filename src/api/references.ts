@@ -11,7 +11,9 @@
  *   parent's (an issue's project, Miky 2026-10-03). See {@link messageScope}.
  * - **Files:** this Folder's — the listing the Related section already reads —
  *   then the files you read recently (your read markers), then, once you type,
- *   relay search. The page you are on is never offered.
+ *   every topic and initiative you can open, by its title, and relay search
+ *   (PEE-118). The page you are on is
+ *   offered once its name is typed.
  *
  * The editor asks synchronously on every keystroke, so the tiers are held here
  * and kept fresh by the page ({@link useReferencePage}); a search or tier
@@ -19,7 +21,9 @@
  * Ship's signed-in identity is fixed for the page's life (`me`), so nothing
  * here can be answered for one person and shown to another.
  */
-import { useEffect } from 'react'
+import { createElement, useEffect } from 'react'
+import { IconHash } from '@tabler/icons-react'
+import type { TopicsRead } from '@estiva-app/interop'
 import {
   FILE_TIER,
   MESSAGE_TIER,
@@ -33,10 +37,12 @@ import {
 import { decodeNevent } from '@estiva-app/protocol'
 import type { CaptionedItem, ReferenceTriggerOptions } from '@estiva-app/ui/editor'
 import type { MessageData, ThreadData } from '@/components/ConversationThread'
+import { isKnownSpace } from '@/lib/topicLinks'
 import { KIND } from '@/nostr/kinds'
 import { fileCandidatesOf, searchFiles, type ForeignObject } from './foreign'
 import { knownLinkValue, links, linksChanged } from './linkCards'
 import { short } from './people'
+import { everyTopic } from './topics'
 
 /**
  * A person's name for the package's captions. Ship's `nameOf` answers a key it
@@ -68,11 +74,35 @@ const EVENT_ID = /^[0-9a-f]{64}$/
 let folderFiles: ReferenceCandidate[] = []
 let recentFiles: ReferenceCandidate[] = []
 let openFile: string | null = null
+/** The file you are in is left out until its name is typed: its messages are listed already (Miky, 3 Oct and 22 Dec, PEE-119). */
+const leftOut = (typed: string): string[] => (openFile && !typed.trim() ? [openFile] : [])
 let parentThreads: readonly ThreadData[] = []
 const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((listener) => listener())
 
 const search = referenceSearch({ search: searchFiles })
+
+/** Every topic and initiative you can open, whoever made it, and the read they are from (PEE-118). */
+let topicFiles: ReferenceCandidate[] = []
+let topicsFrom: TopicsRead | undefined
+
+/** Builds their rows from the read the tab holds, once per read. */
+function offerTopics(): void {
+  const read = everyTopic.now()
+  if (!read || read === topicsFrom) return
+  topicsFrom = read
+  const open = read.topics.map((topic) => topic.object).filter((file) => !file.archived)
+  // The search tier: offered once something is typed, as relay search's own answers are.
+  fileCandidatesOf(open, FILE_TIER.search)
+    .then((rows) => {
+      if (topicsFrom !== read) return
+      topicFiles = rows
+      notify()
+    })
+    .catch(() => {
+      if (topicsFrom === read) topicsFrom = undefined
+    })
+}
 
 /** Called while `[`'s list is open; told when a tier, a search answer or a link's answer changes. */
 export function subscribeReferences(listener: () => void): () => void {
@@ -80,10 +110,14 @@ export function subscribeReferences(listener: () => void): () => void {
   const unsubscribe = search.subscribe(listener)
   // A link's answer changes how a message's caption reads it.
   const unlink = linksChanged(listener)
+  const untopics = everyTopic.subscribe(offerTopics)
+  everyTopic.ask()
+  offerTopics()
   return () => {
     listeners.delete(listener)
     unsubscribe()
     unlink()
+    untopics()
   }
 }
 
@@ -119,6 +153,8 @@ function itemOf(candidate: ReferenceCandidate): CaptionedItem {
     uri: candidate.uri,
     description: candidate.caption || undefined,
     summary: candidate.summary,
+    // A team's topic draws the #, as everywhere else; an initiative its own icon (Katerina, 19 Dec).
+    ...(isKnownSpace(candidate.id) ? { icon: createElement(IconHash, { size: 16, stroke: 1.5, 'aria-hidden': true }) } : {}),
   }
 }
 
@@ -142,10 +178,10 @@ export function referenceSections(scope: MessageScope, query: string, nameOf?: (
   const parent = scope.parent === 'page-parent' ? parentThreads : scope.parent
   const ranked = rankReferences({
     messages: [...messagesOf(scope.here, MESSAGE_TIER.here, nameOf), ...messagesOf(parent, MESSAGE_TIER.parent, nameOf)],
-    files: [...folderFiles, ...recentFiles, ...search.hits(query)],
+    files: [...folderFiles, ...recentFiles, ...topicFiles, ...search.hits(query)],
     query,
     ownKinds: [KIND.PROJECT, KIND.ISSUE],
-    exclude: openFile ? [openFile] : [],
+    exclude: leftOut(query),
   })
   // Files, then Messages: the package's order, the same in every app.
   return referenceSectionsOf(ranked).map(({ name, items }) => ({ label: REFERENCE_COPY[name], items: items.map(itemOf) }))
@@ -159,10 +195,10 @@ export function referenceSections(scope: MessageScope, query: string, nameOf?: (
 export function fileSections(query: string): ReferenceSection[] {
   const ranked = rankReferences({
     messages: [],
-    files: [...folderFiles, ...recentFiles, ...search.hits(query)],
+    files: [...folderFiles, ...recentFiles, ...topicFiles, ...search.hits(query)],
     query,
     ownKinds: [KIND.PROJECT, KIND.ISSUE],
-    exclude: openFile ? [openFile] : [],
+    exclude: leftOut(query),
   })
   return [{ label: REFERENCE_COPY.files, items: ranked.files.map(itemOf) }]
 }
@@ -207,7 +243,7 @@ export function referenceCaptions(scope: MessageScope, nameOf?: (pubkey: string)
 
 /**
  * Publishes what the page knows as `[`'s tiers, and takes it back when the
- * page goes: the file on screen (never offered under Files — its messages lead
+ * page goes: the file on screen (offered under Files only once its name is typed — its messages lead
  * Messages), its parent's threads (an issue's project), this Folder's files
  * (the Related read's whole listing), and your read markers, of which the
  * newest file addresses become the recently-read tier.

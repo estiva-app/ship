@@ -84,6 +84,16 @@ held.subscribe(() => {
   if (read) knowSpaces(read)
 })
 
+/**
+ * Every topic as this tab holds it, for `[`'s list (PEE-118): asked for when
+ * that list opens, never by a page's load, and read only when none is held.
+ */
+export const everyTopic = {
+  subscribe: held.subscribe,
+  now: (): TopicsRead | undefined => held.snapshot().value,
+  ask: () => void held.ensure(readEvery),
+}
+
 /** Every topic, read now or joining a read on the way; rejects while there is none to give. */
 async function topicsFresh(): Promise<TopicsRead> {
   await held.reload(readEvery)
