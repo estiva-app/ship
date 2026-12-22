@@ -17,7 +17,7 @@ import { href, openedInPlace } from '@/router'
  * opening on All, as Peek's does: Miky decided All in every app (10 Nov, Peek
  * #637; Katerina, 2 December: "if yes, we will do it"). Your topics are newest
  * first, as the sidebar orders them. `folder`
- * keeps only the topics filed in that Folder (record
+ * keeps only the topics that team's list names (record
  * a-topic-lives-in-exactly-one-team).
  *
  * Your topics' order waits for their activity, read once with the sidebar's;
@@ -36,24 +36,22 @@ export function TopicsPage({ folders, folder, say, directory }: { folders: Folde
   const { muted } = useMuted()
   const yours = useMemo(() => (held ? yourTopics(held, muted) : undefined), [held, muted])
   const order = useTopicActivity(held, yours)
-  const teamName = useMemo(() => {
-    const names = new Map((folders ?? []).map((summary) => [summary.id, summary.name ?? 'Untitled team']))
-    return (id: string) => names.get(id)
-  }, [folders])
+  // One team's topics wait for the team lists, which say what is in it: before them, none would be a lie.
+  const placed = folder && !folders ? undefined : held
   // Which topics the shown tab draws: theirs are the Members and Active read.
-  const shownTab = useMemo(() => (held ? topicsByTab(held, {}, folder, muted)[tab].map((row) => row.address) : undefined), [held, folder, muted, tab])
+  const shownTab = useMemo(() => (placed ? topicsByTab(placed, { folders }, folder, muted)[tab].map((row) => row.address) : undefined), [placed, folders, folder, muted, tab])
   const active = useTopicActivity(held, shownTab)
   const members = useTopicMembers(held, shownTab)
   const lists = useMemo(() => {
-    if (!held || (!order.values && !order.failed)) return undefined
-    const drawn = topicsByTab(held, { at: active.values ?? order.values, members: members.values, teamName }, folder, muted)
+    if (!placed || (!order.values && !order.failed)) return undefined
+    const drawn = topicsByTab(placed, { at: active.values ?? order.values, members: members.values, folders }, folder, muted)
     if (joined.size === 0) return drawn
     // You, counted once: one more member while the people read does not list you yet (a muted topic you follow already
     // does), before and after the topics are read again.
     const withJoined = (row: TopicRowData): TopicRowData =>
       joined.has(row.address) ? { ...row, yours: true, ...(row.people && !row.people.includes(me) ? { members: row.people.length + 1 } : {}) } : row
     return joinedToYours(Object.fromEntries(Object.entries(drawn).map(([id, rows]) => [id, rows.map(withJoined)])) as typeof drawn, joined, active.values ?? order.values)
-  }, [held, order.values, order.failed, active.values, members.values, teamName, folder, muted, joined])
+  }, [placed, order.values, order.failed, active.values, members.values, folders, folder, muted, joined])
   // A row's faces: who Ship knows by profile, a dash for anyone it does not, as Peek's Explore draws them (Katerina, 18 November).
   const profileOf = directory?.profileOf
   const faceOf = useCallback(

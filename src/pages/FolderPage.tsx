@@ -132,17 +132,18 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
     [profileOf],
   )
 
-  // Its initiatives: the topics filed in this team, never a space (Ship never shows one), not archived — as Explore lists them.
+  // Its initiatives: the topics this team lists, as Peek's team page draws them (PEE-103), never a space (Ship never shows
+  // one), not archived — as Explore lists them. The sidebar's team lists say which, so they are waited for.
   const read = useTopics()
   const held = read === 'failed' ? undefined : read
   const { muted } = useMuted()
-  const teamTopics = useMemo(() => (held ? topicsByTab(held, {}, id, muted).all.map((row) => row.address) : undefined), [held, id, muted])
+  const teamTopics = useMemo(() => (held && folders ? topicsByTab(held, { folders }, id, muted).all.map((row) => row.address) : undefined), [held, folders, id, muted])
   const active = useTopicActivity(held, teamTopics)
   const topicPeople = useTopicMembers(held, teamTopics)
   const initiatives = useMemo((): TeamInitiativeRow[] | 'loading' | 'failed' => {
     if (read === 'failed') return 'failed'
-    if (!held) return 'loading'
-    return topicsByTab(held, { at: active.values, members: topicPeople.values }, id, muted).all.map((row) => ({
+    if (!held || !folders) return 'loading'
+    return topicsByTab(held, { at: active.values, members: topicPeople.values, folders }, id, muted).all.map((row) => ({
       address: row.address,
       title: row.title,
       href: row.href,
@@ -150,7 +151,7 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
       ...(row.members !== undefined ? { members: row.members, people: [...(row.people ?? [])] } : {}),
       ...(row.active ? { active: row.active } : {}),
     }))
-  }, [read, held, active.values, topicPeople.values, id, muted])
+  }, [read, held, folders, active.values, topicPeople.values, id, muted])
 
   /*
     Ship's own files the team lists, in its order: each a row at once, from the

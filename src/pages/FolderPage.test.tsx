@@ -6,6 +6,7 @@
  * list, counted — a kind nobody here has heard of is "not mine" with no list of kinds in the rule, and a team of only
  * such files never reads as empty. Who is in it, and the rename at the wire, are FolderPage.team.wire.test.
  */
+import type { FolderSummary } from '@/api/foreign'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FolderPage } from './FolderPage'
@@ -80,6 +81,11 @@ const topic = (d: string, title: string, team = 'f1', space = false) => ({
   object: { slots: { title: { value: title } } },
 })
 const topics = (...list: ReturnType<typeof topic>[]) => ({ me: ME, topics: list })
+/** The team lists read, naming no topic: a page still waiting for them says loading. */
+const NO_LISTS: FolderSummary[] = []
+/** The sidebar's teams, each with the topics its list names. */
+const teams = (lists: Record<string, string[]>) =>
+  Object.entries(lists).map(([id, ds]) => ({ id, name: id, hasState: true, addresses: ds.map((d) => `30840:${ANA}:${d}`), ids: [] as string[] })) as unknown as (FolderSummary & { ids: string[] })[]
 
 /** A kind's rows: the kit's `ItemList` under its heading, named "<team>’s <kind>s", its rows past the hidden headings. */
 const LIST_OF: Record<string, RegExp> = { topic: /’s initiatives$/, project: /’s projects$/, issue: /’s issues$/ }
@@ -101,13 +107,13 @@ describe('FolderPage', () => {
   it('a team that cannot be read says so', async () => {
     // Rejects on a later tick: an already-rejected promise settles before React runs the effect that awaits it.
     readFolder.mockImplementation(() => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('nope')), 0)))
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     await waitFor(() => expect(screen.getByText('This team could not be read.')).toBeInTheDocument())
   })
 
   it('names the team in the browser tab from its own read, so a rename made elsewhere shows (SFX-2)', async () => {
     readFolder.mockResolvedValue(folder({ name: 'Renamed in Peek' }))
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     await waitFor(() => expect(document.title).toBe('Renamed in Peek – Ship'))
   })
 
@@ -162,7 +168,7 @@ describe('FolderPage', () => {
       }),
     )
     // No `state` yet: the page draws from the team's own read while Ship's workspace is still read.
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     await waitFor(() => expect(titles('project')).toEqual(['Onboarding work']))
     // A project has a status, a lead, progress and a last change: four dashes. An issue has no progress: three, and an empty cell.
     expect(within(work('project')[0]!).getAllByText('–')).toHaveLength(4)
@@ -172,15 +178,35 @@ describe('FolderPage', () => {
   it('lists the initiatives filed in this team as Explore does: never a space, never another team’s', async () => {
     readFolder.mockResolvedValue(folder({ files: [] }))
     topicsNow.value = topics(topic('t1', 'Onboarding guide'), topic('t2', 'Elsewhere', 'f2'), topic('t3', 'A room', 'f1', true))
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={teams({ f1: ['t1', 't3'], f2: ['t2'] })} say={say} />)
     await waitFor(() => expect(titles('topic')).toEqual(['Onboarding guide']))
     expect(screen.getByText('Initiatives')).toBeInTheDocument()
+  })
+
+  it('an initiative moved to another team is under the team that lists it now, and gone from the one it was made in', async () => {
+    readFolder.mockResolvedValue(folder({ files: [] }))
+    topicsNow.value = topics(topic('t1', 'Moved in', 'f2'), topic('t2', 'Moved out', 'f1'), topic('t4', 'Moved in, by its id', 'f2'))
+    const lists = teams({ f1: ['t1'], f2: ['t2'] })
+    lists[0].ids = ['t4']
+    render(<FolderPage id="f1" folders={lists} say={say} />)
+    await waitFor(() => expect(titles('topic')).toEqual(['Moved in', 'Moved in, by its id']))
+  })
+
+  it('does not say a team has no initiatives, nor list a moved one, before the team lists are read', async () => {
+    readFolder.mockResolvedValue(folder({ files: [] }))
+    topicsNow.value = topics(topic('t2', 'Moved out', 'f1'), topic('t1', 'Stays', 'f1'))
+    const view = render(<FolderPage id="f1" say={say} />)
+    await screen.findAllByText('Onboarding')
+    expect(screen.queryByText('Moved out')).toBeNull()
+    expect(screen.queryByText('Nothing in this team yet.')).toBeNull()
+    view.rerender(<FolderPage id="f1" folders={teams({ f1: ['t1'], f2: ['t2'] })} say={say} />)
+    await waitFor(() => expect(titles('topic')).toEqual(['Stays']))
   })
 
   it('initiatives that cannot be read say so, with Try again', async () => {
     readFolder.mockResolvedValue(folder())
     topicsNow.value = 'failed'
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByText('Its initiatives didn’t load.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(reloadTopics).toHaveBeenCalledTimes(1)
@@ -189,7 +215,7 @@ describe('FolderPage', () => {
   it('a team holding only other apps’ files says how many, and never reads as empty', async () => {
     // Four topics that are none of its initiatives (Peek's rooms, another's): counted, not listed. A blank list here would be a lie.
     readFolder.mockResolvedValue(folder({ files: [1, 2, 3, 4].map((n) => file({ ref: `t${n}`, address: `30840:${ANA}:t${n}`, kind: 30840, appName: 'Peek', slots: { title: { value: `Topic ${n}` } } })) }))
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByText('4 other files, listed in Peek')).toBeInTheDocument()
     expect(screen.queryByText('Nothing in this team yet.')).not.toBeInTheDocument()
   })
@@ -197,19 +223,19 @@ describe('FolderPage', () => {
   it('says so when the list came from channel containment rather than its own list', async () => {
     // The visible symptom of the approximation is a short list; without this line nothing on screen would say why.
     readFolder.mockResolvedValue(folder({ hasState: false, source: 'channel', files: [] }))
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByText(/has no list of its own yet/)).toBeInTheDocument()
   })
 
   it('an empty team says so rather than rendering nothing', async () => {
     readFolder.mockResolvedValue(folder({ files: [] }))
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByText('Nothing in this team yet.')).toBeInTheDocument()
   })
 
   it('an archived team shows the kit’s archived notice first, with Unarchive for its owners and admins', async () => {
     readFolder.mockResolvedValue(folder({ channel: `39000:${'f'.repeat(64)}:f1`, archived: { by: ANA, at: 1_700_000_000 } }))
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByRole('button', { name: 'Unarchive' })).toBeInTheDocument()
     // Archived: nothing more to archive from its ⋮.
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
@@ -228,14 +254,14 @@ describe('FolderPage', () => {
     readFolder.mockResolvedValue(folder({ channel: `39000:${'f'.repeat(64)}:f1`, private: true, front: 'front-of-f1' }))
     // Its owner is inside it: only someone inside a private team gets its ⋮.
     readTeamMembers.mockResolvedValue([{ pubkey: ME, since: 1 }])
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(within(await archiveDialog()).getByText(anyone)).toBeInTheDocument()
   })
 
   it('archiving a private team with no public side yet, or an open team, says nothing of the kind', async () => {
     readFolder.mockResolvedValue(folder({ channel: `39000:${'f'.repeat(64)}:f1`, private: true }))
     readTeamMembers.mockResolvedValue([{ pubkey: ME, since: 1 }])
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(within(await archiveDialog()).queryByText(anyone)).not.toBeInTheDocument()
   })
 })
@@ -252,7 +278,7 @@ describe('FolderPage renames its team from its ⋮ (FOL-8, D6)', () => {
   it('writes the new name, then shows what the relay holds', async () => {
     readFolder.mockResolvedValueOnce(folder()).mockResolvedValueOnce(folder({ name: 'Onboarding 2' }))
     renameFolder.mockResolvedValue({ ok: true })
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByRole('heading', { name: 'Onboarding' })).toBeInTheDocument()
     const dialog = await rename('Onboarding 2')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rename' }))
@@ -267,7 +293,7 @@ describe('FolderPage renames its team from its ⋮ (FOL-8, D6)', () => {
   it('an accepted rename that cannot be read back says so rather than showing the old name as though nothing happened', async () => {
     readFolder.mockResolvedValueOnce(folder()).mockImplementationOnce(() => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('rate-limited')), 0)))
     renameFolder.mockResolvedValue({ ok: true })
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     const dialog = await rename('Onboarding 2')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rename' }))
     await waitFor(() => expect(say).toHaveBeenCalledWith('Renamed to Onboarding 2, but the team could not be read back — reload to see it.', 'error', 'not-loaded'))
@@ -276,7 +302,7 @@ describe('FolderPage renames its team from its ⋮ (FOL-8, D6)', () => {
   it('a refusal is said with its reason, the dialog stays open, and nothing is re-read', async () => {
     readFolder.mockResolvedValue(folder())
     renameFolder.mockResolvedValue({ ok: false, reason: 'restricted: not an admin' })
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     const dialog = await rename('Nope')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rename' }))
     await waitFor(() => expect(say).toHaveBeenCalledWith('Rename rejected — restricted: not an admin', 'error', 'not-renamed'))
@@ -286,7 +312,7 @@ describe('FolderPage renames its team from its ⋮ (FOL-8, D6)', () => {
 
   it('an empty name, or the name it has, is nothing to send', async () => {
     readFolder.mockResolvedValue(folder())
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     const dialog = await rename('   ')
     expect(within(dialog).getByRole('button', { name: 'Rename' })).toBeDisabled()
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Team name' }), { target: { value: 'Onboarding' } })
@@ -301,14 +327,14 @@ describe('FolderPage offers its ⋮ only to the team’s owners and admins', () 
 
   it('not to a member', async () => {
     readFolder.mockResolvedValue(folder({ channel, admins: [ANA] }))
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByRole('heading', { name: 'Onboarding' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()
   })
 
   it('to an admin: Rename and Archive…, Peek’s words (review of 23 November, B4)', async () => {
     readFolder.mockResolvedValue(folder({ channel, admins: [ME] }))
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     fireEvent.click(await screen.findByRole('button', { name: 'More actions' }))
     expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Archive…' })).toBeInTheDocument()
@@ -317,7 +343,7 @@ describe('FolderPage offers its ⋮ only to the team’s owners and admins', () 
   it('on a private team, not to a workspace admin outside it, though interop names them on a team nobody owns (PRI-5)', async () => {
     readFolder.mockResolvedValue(folder({ channel, admins: [ME], private: true }))
     readTeamMembers.mockResolvedValue([{ pubkey: ANA, since: 1 }])
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     // Its roster read, so whether you are in it is known: the members pill opens for someone outside.
     await screen.findByRole('button', { name: /member/i })
     expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()
@@ -326,7 +352,7 @@ describe('FolderPage offers its ⋮ only to the team’s owners and admins', () 
   it('on a private team, to its member who owns it', async () => {
     readFolder.mockResolvedValue(folder({ channel, admins: [ME], private: true }))
     readTeamMembers.mockResolvedValue([{ pubkey: ME, since: 1 }])
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     fireEvent.click(await screen.findByRole('button', { name: 'More actions' }))
     expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
   })
@@ -337,14 +363,14 @@ describe('FolderPage, a private team from outside (PRI-5)', () => {
   it('heads the page with the lock, which says what it means', async () => {
     readFolder.mockResolvedValue(folder({ private: true, files: [] }))
     readTeamMembers.mockResolvedValue([{ pubkey: ANA, since: 1 }])
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByLabelText('Private team')).toBeInTheDocument()
   })
 
   it('its members open as a list with whom to ask, and no Join or Add', async () => {
     readFolder.mockResolvedValue(folder({ private: true, admins: [ANA], files: [] }))
     readTeamMembers.mockResolvedValue([{ pubkey: ANA, since: 1 }])
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     fireEvent.click(await screen.findByRole('button', { name: /member/i }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Ask a member to add you.')).toBeInTheDocument()
@@ -355,21 +381,21 @@ describe('FolderPage, a private team from outside (PRI-5)', () => {
   it('a front that shares nothing reads “Nothing shared yet.”', async () => {
     readFolder.mockResolvedValue(folder({ private: true, files: [] }))
     readTeamMembers.mockResolvedValue([{ pubkey: ANA, since: 1 }])
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByText('Nothing shared yet.')).toBeInTheDocument()
   })
 
   it('a private front reads “Nothing shared yet.” when its members could not be read, never “Nothing in this team yet.”', async () => {
     readFolder.mockResolvedValue(folder({ private: true, files: [] }))
     readTeamMembers.mockRejectedValue(new Error('busy'))
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByText(/^Nothing (shared|in this team) yet\.$/)).toHaveTextContent('Nothing shared yet.')
   })
 
   it('a member’s pill stays nothing to press, and an open team keeps its people icon', async () => {
     readFolder.mockResolvedValue(folder({ files: [] }))
     readTeamMembers.mockResolvedValue([{ pubkey: ME, since: 1 }])
-    render(<FolderPage id="f1" say={say} />)
+    render(<FolderPage id="f1" folders={NO_LISTS} say={say} />)
     expect(await screen.findByText('Nothing in this team yet.')).toBeInTheDocument()
     await waitFor(() => expect(readTeamMembers).toHaveBeenCalled())
     expect(screen.queryByRole('button', { name: /member/i })).not.toBeInTheDocument()
