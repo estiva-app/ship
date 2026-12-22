@@ -6,12 +6,20 @@ import { addrToNaddr, encodeNpub } from '@estiva-app/protocol'
 import type { ThreadData } from '@/components/ConversationThread'
 
 /** Every topic the reader can open, as the relay's one read of them answers. */
-const relay = vi.hoisted(() => ({ topics: [] as { address: string; space: boolean; object: { title: string; archived?: object } }[] }))
+const relay = vi.hoisted(() => ({
+  topics: [] as { address: string; space: boolean; object: { title: string; archived?: object } }[],
+  /** Why the relay refuses the read, when it does. */
+  refused: '',
+  found: [] as unknown[],
+}))
 vi.mock('./foreign', async () => ({
   ...(await vi.importActual<Record<string, unknown>>('./foreign')),
-  readAllTopics: async () => ({ me: 'c'.repeat(64), topics: relay.topics, membership: {} }),
-  // Relay search finds nothing: what is offered here comes from the topics alone.
-  searchFiles: async () => [],
+  readAllTopics: async () => {
+    if (relay.refused) throw new Error(relay.refused)
+    return { me: 'c'.repeat(64), topics: relay.topics, membership: {} }
+  },
+  // Relay search finds nothing unless a test says so: what is offered here comes from the topics.
+  searchFiles: async () => relay.found,
   fileCandidatesOf: async (files: { title: string }[], tier: number) =>
     files.map((file) => {
       const id = relay.topics.find((topic) => topic.object === file)!.address
@@ -71,7 +79,51 @@ describe("`[`'s sections", () => {
 
 // Katerina, 19 Dec: #Bugs could not be referenced, and a topic showed an initiative's icon.
 describe("`[` offers every topic you can open (PEE-118, PEE-119)", () => {
-  afterEach(() => resetTopicsForTests())
+  afterEach(() => {
+    resetTopicsForTests()
+    relay.refused = ''
+    relay.found = []
+    vi.useRealTimers()
+  })
+  const bugs = (title: string, archived?: object) => ({ address: `30840:${STRANGER}:bugs`, space: true, object: { title, archived } })
+  const offered = (typed: string) => fileSections(typed)[0].items.map((item) => item.label)
+
+  it('by the name it was given since the tab read it', async () => {
+    relay.topics = [bugs('Bugs')]
+    const close = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual(['Bugs']))
+    relay.found = [{ id: relay.topics[0].address, uri: 'nostr:x', type: 'topic', kind: 30840, title: 'Defects', caption: '', tier: 2 }]
+    await waitFor(() => expect(offered('defects')).toEqual(['Defects']))
+    close()
+  })
+
+  it('not one archived since, once the list is opened again a while later', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    relay.topics = [bugs('Bugs')]
+    const close = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual(['Bugs']))
+    close()
+
+    relay.topics = [bugs('Bugs', { at: 1 })]
+    vi.setSystemTime(Date.now() + 6 * 60_000)
+    const closeAgain = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual([]))
+    closeAgain()
+  })
+
+  it('none once the relay says you are no longer a member', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    relay.topics = [bugs('Bugs')]
+    const close = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual(['Bugs']))
+    close()
+
+    relay.refused = 'query failed: relay_membership_required'
+    vi.setSystemTime(Date.now() + 6 * 60_000)
+    const closeAgain = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual([]))
+    closeAgain()
+  })
 
   it("one somebody else made, by its name, with the # when it is a team's; never an archived one", async () => {
     const topic = (d: string, title: string, space: boolean, archived?: object) => ({ address: `30840:${STRANGER}:${d}`, space, object: { title, archived } })

@@ -86,11 +86,16 @@ const search = referenceSearch({ search: searchFiles })
 let topicFiles: ReferenceCandidate[] = []
 let topicsFrom: TopicsRead | undefined
 
-/** Builds their rows from the read the tab holds, once per read. */
+/** Builds their rows from the read the tab holds, once per read; none are left once access has ended. */
 function offerTopics(): void {
   const read = everyTopic.now()
-  if (!read || read === topicsFrom) return
+  if (read ? read === topicsFrom : !topicFiles.length) return
   topicsFrom = read
+  if (!read) {
+    topicFiles = []
+    notify()
+    return
+  }
   const open = read.topics.map((topic) => topic.object).filter((file) => !file.archived)
   // The search tier: offered once something is typed, as relay search's own answers are.
   fileCandidatesOf(open, FILE_TIER.search)
@@ -178,7 +183,8 @@ export function referenceSections(scope: MessageScope, query: string, nameOf?: (
   const parent = scope.parent === 'page-parent' ? parentThreads : scope.parent
   const ranked = rankReferences({
     messages: [...messagesOf(scope.here, MESSAGE_TIER.here, nameOf), ...messagesOf(parent, MESSAGE_TIER.parent, nameOf)],
-    files: [...folderFiles, ...recentFiles, ...topicFiles, ...search.hits(query)],
+    // Search before the topics held: its answer has the title a topic was renamed to since.
+    files: [...folderFiles, ...recentFiles, ...search.hits(query), ...topicFiles],
     query,
     ownKinds: [KIND.PROJECT, KIND.ISSUE],
     exclude: leftOut(query),
@@ -195,7 +201,8 @@ export function referenceSections(scope: MessageScope, query: string, nameOf?: (
 export function fileSections(query: string): ReferenceSection[] {
   const ranked = rankReferences({
     messages: [],
-    files: [...folderFiles, ...recentFiles, ...topicFiles, ...search.hits(query)],
+    // Search before the topics held: its answer has the title a topic was renamed to since.
+    files: [...folderFiles, ...recentFiles, ...search.hits(query), ...topicFiles],
     query,
     ownKinds: [KIND.PROJECT, KIND.ISSUE],
     exclude: leftOut(query),
