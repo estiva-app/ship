@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { addedApps } from '@/test/addedApps'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FolderState } from '@/api'
 import { relayAnswer, timesAnswer } from '@/test/listRead'
@@ -137,6 +138,7 @@ beforeEach(() => {
   forgetInside()
   assumeTeamsOpenForTests()
   held.length = 0
+  held.push(addedApps(OWNER))
   asked.length = 0
   down = false
   refuseDocuments = false

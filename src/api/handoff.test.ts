@@ -1,16 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { addrToNaddr } from '@estiva-app/protocol'
 
 const query = vi.fn()
 const resolveForeign = vi.fn()
 vi.mock('./store', () => ({ relay: { query: (filters: unknown) => query(filters) } }))
-vi.mock('./foreign', () => ({ resolveForeign: (reference: string, options?: unknown) => resolveForeign(reference, options) }))
+vi.mock('./foreign', async () => {
+  const { readAllManifests } = await import('@estiva-app/interop')
+  return {
+    resolveForeign: (reference: string, options?: unknown) => resolveForeign(reference, options),
+    readManifests: () => readAllManifests(query as never),
+  }
+})
 
-const { resolveHandoff } = await import('./handoff')
+const { resolveHandoff, forgetDeclaredManifestsForTests } = await import('./handoff')
 
 const D = '2a48e88d-d999-4ebf-a1de-1668880a8cdc'
 const PK = 'f'.repeat(64)
 const PEEK = {
+  id: 'peek',
+  pubkey: 'a'.repeat(64),
+  created_at: 1,
   kind: 31990,
   content: JSON.stringify({ name: 'Peek' }),
   tags: [
@@ -20,8 +30,11 @@ const PEEK = {
     ['urls', 'https://peek.estiva.app/topic/<slug>-<d>?thread=<id>', '1111'],
   ],
 }
-const SHIP = { kind: 31990, tags: [['urls', 'https://ship.estiva.app/issue/<slug>-<d>', '30851']] }
+const SHIP = { id: 'ship', pubkey: 'b'.repeat(64), created_at: 1, content: '{}', kind: 31990, tags: [['urls', 'https://ship.estiva.app/issue/<slug>-<d>', '30851']] }
 const LEAF = {
+  id: 'leaf',
+  pubkey: 'c'.repeat(64),
+  created_at: 1,
   kind: 31990,
   content: JSON.stringify({ name: 'Leaf' }),
   tags: [
@@ -32,7 +45,7 @@ const LEAF = {
 
 /** The relay: manifests for a 31990 read, `files` for anything else. */
 function relayWith(files: { kind: number; pubkey: string; id: string; created_at: number }[]) {
-  query.mockImplementation(async (filters: { kinds?: number[] }[]) => (filters[0].kinds?.includes(31990) ? [PEEK, SHIP, LEAF] : files))
+  query.mockImplementation(async (filters: { kinds?: number[] }[]) => (filters[0].kinds?.includes(31990) ? withAddedApps([PEEK, SHIP, LEAF]) : files))
 }
 
 beforeEach(() => {
@@ -73,6 +86,16 @@ describe('resolveHandoff', () => {
     expect(await resolveHandoff('document', D)).toEqual({ state: 'found', object: expect.anything(), openUrl: 'https://elsewhere.example/x' })
     resolveForeign.mockResolvedValue({ ref: 'r', appName: 'File', openUrl: 'intent://leaf.estiva.app/o/naddr1x' })
     expect(await resolveHandoff('document', D)).toEqual({ state: 'found', object: expect.anything() })
+  })
+
+  it('names no app for a file whose app the workspace removed, though its manifest is still stored', async () => {
+    forgetDeclaredManifestsForTests()
+    query.mockImplementation(async (filters: { kinds?: number[] }[]) => (filters[0].kinds?.includes(31990) ? [LEAF, ...withAddedApps([PEEK, SHIP])] : [{ kind: 30842, pubkey: PK, id: 'e1', created_at: 1 }]))
+    resolveForeign.mockResolvedValue({ ref: 'r', appName: 'File', openUrl: `https://leaf.estiva.app/o/${addrToNaddr(`30842:${PK}:${D}`)}` })
+    const handoff = await resolveHandoff('document', `plan-${D}`)
+    forgetDeclaredManifestsForTests()
+    expect(handoff).not.toHaveProperty('app')
+    expect(JSON.stringify(handoff)).not.toContain('/document/')
   })
 
   it('says a file of Ship’s own is Ship’s, for the page to open it here (rule 4)', async () => {

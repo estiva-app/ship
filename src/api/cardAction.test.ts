@@ -4,6 +4,7 @@
  * to accept, built from the file's own manifest, signed by the reader.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { addrToNaddr, type SignedEvent } from '@estiva-app/protocol'
 import { buildManifest } from '../nostr/manifest'
 
@@ -52,7 +53,7 @@ vi.mock('./store', () => ({
   relay: {
     query: async (filters: { kinds?: number[]; fields?: string }[]) => {
       const kinds = filters.flatMap((f) => f.kinds ?? [])
-      if (kinds.includes(31990)) return [manifest]
+      if (kinds.includes(31990)) return withAddedApps([manifest])
       // The open read (`fields`) answers the record and each field's current change.
       const opened = filters.some((f) => f.fields)
       return [...(kinds.includes(30851) ? [root] : []), ...(kinds.includes(30850) ? [projectRoot] : []), ...(kinds.includes(1851) || opened ? changes : [])]

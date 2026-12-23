@@ -4,7 +4,7 @@ import { KIND_BARE_FILE } from '@estiva-app/interop'
 import { appNameOf, lookupFor, manifestOfLink, safeLink, samePathOn } from '@/lib/handoff'
 import { isOwnKind } from '@/lib/ownKinds'
 import { isRelayBusy } from '@/lib/relayBudget'
-import { resolveForeign, type ForeignObject } from './foreign'
+import { readManifests, resolveForeign, type ForeignObject } from './foreign'
 import { relay } from './store'
 import { readPastLimit } from './waitedRead'
 
@@ -36,7 +36,8 @@ export type Handoff =
   | { state: 'missing' }
 
 /**
- * Every manifest on the relay, once per tab.
+ * The manifest of every app the workspace added, once per tab, from the
+ * read Ship's cards share.
  *
  * A manifest changes when an app republishes it, which is rare and never
  * mid-visit; the hand-off is the only reader. A failed read is forgotten, and
@@ -44,9 +45,9 @@ export type Handoff =
  * none means the read did not really answer, and keeping it would make every
  * hand-off in the tab say "Nothing found" until a reload.
  */
-let manifests: Promise<SignedEvent[]> | null = null
-export function declaredManifests(): Promise<SignedEvent[]> {
-  manifests ??= relay.query([{ kinds: [31990], limit: 500 }] as never).then(
+let manifests: Promise<readonly SignedEvent[]> | null = null
+export function declaredManifests(): Promise<readonly SignedEvent[]> {
+  manifests ??= readManifests().then(
     (found) => {
       if (found.length === 0) manifests = null
       return found

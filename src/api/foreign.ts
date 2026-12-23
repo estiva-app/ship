@@ -31,6 +31,9 @@ import {
   createPeopleCache,
   createProjectionCache,
   peopleViaRelay,
+  readAllManifests,
+  ADDED_APPS_FILTER,
+  fromAddedApps,
   listFolders,
   topLevelFolders,
   nestingOf,
@@ -213,8 +216,15 @@ export function firstLoad(reader: 'workspace' | 'listing'): QueryFn | undefined 
  * re-read on every tick, which is what keeps the widget live.
  */
 const manifests = createProjectionCache()
-/** Manifests as the copy on the device holds them, for `cardsFromCopy` only: never the relay's cache above. */
+/**
+ * Manifests as the copy on the device holds them, for every read from the copy: never the relay's cache above. The copy
+ * can still list an app the workspace removed since, and one cached above would count for every read after it (SPEC §2.1).
+ */
 const copyManifests = createProjectionCache()
+
+/** The manifests of the apps the workspace added, from the sweep every card here already reads (SPEC §2.1). */
+// why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-counts-only-once-the-workspace-adds-it.md
+export const readManifests = () => readAllManifests(query, manifests)
 
 /** Forgets the tab's manifests, for a test that publishes its own: the cache keeps a whole sweep (interop 0.118). */
 export function forgetManifestsForTests(): void {
@@ -748,7 +758,7 @@ export async function readFileTopics(file: string): Promise<TopicOfFile[]> {
 export async function readAllTopics(from: 'relay' | 'copy' = 'relay'): Promise<TopicsRead> {
   const read =
     from === 'copy'
-      ? await readTopics(withTimes(fromCopy.queryAll, fromCopy.times), signer.pubkey, { cache: manifests })
+      ? await readTopics(withTimes(fromCopy.queryAll, fromCopy.times), signer.pubkey, { cache: copyManifests })
       : // The parents walked for an archive include a deleted one, read by the times read (aa0ddf0c).
         await readTopics(withTimes((filters) => relay.queryAll(filters as never), (filters) => times(filters)), signer.pubkey, { cache: manifests })
   return withTopicTeams(read)
@@ -783,7 +793,7 @@ export const fromCopy = {
  * to one goes to Peek on every page; the sidebar leaves them out itself.
  */
 export async function readSidebarTopics(decrypt: (ciphertext: string) => Promise<string | undefined>, from: 'relay' | 'copy' = 'relay'): Promise<YourTopicsRead> {
-  if (from === 'copy') return withTopicTeams(await readYourTopics(fromCopy.query, signer.pubkey, { cache: manifests, decrypt, spaces: true, times: fromCopy.times }))
+  if (from === 'copy') return withTopicTeams(await readYourTopics(fromCopy.query, signer.pubkey, { cache: copyManifests, decrypt, spaces: true, times: fromCopy.times }))
   return withTopicTeams(await readYourTopics(query, signer.pubkey, { cache: manifests, decrypt, spaces: true, times }))
 }
 
@@ -1172,11 +1182,11 @@ export async function applyCreation(args: LauncherApply): Promise<LauncherApplie
   let textManifest = resolved.manifest
   let textAction = textOf(textManifest)
   if (text && !textAction) {
-    // The declaring manifest whole, read by its own address: the newest manifest for the kind could be any key's until
-    // WOR-2, and one planted there must not stop the text (KIN-9 security review).
+    // The declaring manifest whole, read by its own address: the newest manifest for the kind may be another app's,
+    // which must not stop the text (KIN-9 security review). It counts by the workspace's list, as every manifest does.
     const [, author, d] = resolved.address.split(':')
-    const events = await query([{ kinds: [31990], authors: [author], '#d': [d] }]).catch(() => [] as SignedEvent[])
-    const newest = events.filter((e) => e.pubkey === author).sort((a, b) => b.created_at - a.created_at)[0]
+    const events = await query([{ kinds: [31990], authors: [author], '#d': [d] }, ADDED_APPS_FILTER]).catch(() => [] as SignedEvent[])
+    const newest = (fromAddedApps(events) ?? []).filter((e) => e.pubkey === author).sort((a, b) => b.created_at - a.created_at)[0]
     let whole: typeof resolved.manifest | null = null
     try {
       whole = newest ? (JSON.parse(newest.content) as typeof resolved.manifest) : null

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { addedApps } from '@/test/addedApps'
 
 /*
   The relay is the seam under test: `foreign.ts` hands the runtime a query
@@ -68,7 +69,7 @@ const manifest = event({
 const object = event({ kind: KIND, tags: [['d', 'p1'], ['title', 'A project'], ['lead', AUTHOR]] })
 const profile = event({ kind: 0, content: JSON.stringify({ name: 'Ada' }) })
 
-const world = [manifest, object, profile]
+const world = [manifest, object, profile, addedApps(AUTHOR)]
 
 beforeEach(() => {
   query.mockReset()

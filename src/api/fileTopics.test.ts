@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { addedApps } from '@/test/addedApps'
 
 /*
   TOP-5: a file's topics and Add to topic's choices, read through a fake relay
@@ -64,6 +65,7 @@ const added = (d: string, person: string) => event(1851, [['a', address(d)], ['O
 
 beforeEach(() => {
   held.length = 0
+  held.push(addedApps(OWNER))
   resetTopicsForTests()
 })
 
