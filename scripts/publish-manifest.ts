@@ -20,7 +20,7 @@
  * **That key signs and publishes the manifest, and nothing else.** Every read
  * here, and the test project the slots are checked against, is QA-1's
  * (`test-person.ts`): an app's own key may do no more than publish the app's
- * description, and the relay refuses it anything else.
+ * description.
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-apps-own-key-may-only-publish-its-description.md
  *
  * **Before anything is signed it reads every other added app's `kind:31990`**
@@ -58,6 +58,8 @@ import { readManifestKey, type ManifestKey } from './manifest-key'
 import { testPerson } from './test-person'
 
 const RELAY_URL = process.env.RELAY_URL ?? 'http://localhost:3000'
+/** The standing QA Folder, where the fixtures are made: a team that has held a file can never be deleted, so a team per run would pile up. */
+const TEST_TEAM = 'a78e60b1-a41f-48c9-bcb0-6ceacdee8c69'
 const KEY_FILE = process.env.MANIFEST_KEY_FILE ?? new URL('../.manifest-key', import.meta.url).pathname
 const DRY_RUN = process.argv.includes('--dry-run')
 
@@ -342,18 +344,16 @@ async function main() {
 
   // ── The check that matters: can the projections be satisfied? ─────────────
   const store = new Store(relay, person)
-  // A project is filed into a team (FOL-2); a bare channel stands in for one here.
-  const team = crypto.randomUUID()
-  const teamCreated = await store.ensureFolder(team, `team-${team.slice(0, 8)}`)
-  if (!teamCreated.ok) throw new Error(`the relay refused the fixture Folder team-${team.slice(0, 8)}: ${teamCreated.reason ?? 'no reason given'} — nothing else was published`)
-  // Taken back whatever the checks did: a run that stopped halfway used to leave its team in everyone's list.
+  // A local relay has no QA Folder until this run; one it already has is refused, and used.
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)/.test(RELAY_URL)) await store.ensureFolder(TEST_TEAM, 'QA Folder')
+  // Taken back whatever the checks did.
   const made: string[] = []
   try {
-    await checkSlots(store, relay, person.pubkey, manifest, team, made)
+    await checkSlots(store, relay, person.pubkey, manifest, made)
   } catch (error) {
     check('a real project and issue could be made and read', false, (error as Error).message)
   }
-  await removeFixtures(store, team, made)
+  await removeFixtures(store, made)
 
   console.log(
     failures === 0
@@ -368,12 +368,14 @@ async function main() {
  * resolve every declared slot against the actual events. Each file goes on
  * `made` as soon as it exists.
  */
-async function checkSlots(store: Store, relay: Relay, person: string, manifest: ManifestContent, team: string, made: string[]): Promise<void> {
-  const project = await store.createProject({ title: 'Payment integration', description: 'Stripe Checkout.', team: { folder: team, hasState: false } })
+async function checkSlots(store: Store, relay: Relay, person: string, manifest: ManifestContent, made: string[]): Promise<void> {
+  const project = await store.createProject({ title: 'Payment integration', description: 'Stripe Checkout.', team: { folder: TEST_TEAM, hasState: false }, filedIn: true })
+  if (!project.result.ok) throw new Error(`the relay refused the project: ${project.result.reason ?? 'no reason given'}`)
   made.unshift(project.addr)
   const folder = project.folder
   const issue = await store.createIssue({ folder, title: 'Billing entry', description: 'Settings entry point.', projectAddr: project.addr, ref: 'PAY-1' })
-  made.unshift(issue.addr)
+  if (issue.addr) made.unshift(issue.addr)
+  if (!issue.result.ok) throw new Error(`the relay refused the issue: ${issue.result.reason ?? 'no reason given'}`)
   await store.setField({ folder, target: issue.addr, field: 'status', value: 'in_progress' })
   await store.setField({ folder, target: issue.addr, field: 'assignee', value: person })
 
@@ -391,7 +393,10 @@ async function checkSlots(store: Store, relay: Relay, person: string, manifest: 
     *events* and the issue's are channel-scoped. The project's root event is
     fetched separately, by address, for the same reason it is not in `raw`.
   */
-  const raw = await store.rawFolders([folder])
+  // Only what this run made: the team holds other tests' files too.
+  const isOurs = (e: { kind: number; pubkey: string; tags: string[][] }) =>
+    made.includes(`${e.kind}:${e.pubkey}:${e.tags.find((t) => t[0] === 'd')?.[1]}`) || e.tags.some((t) => t[0] === 'a' && e.kind === KIND.CHANGE && made.includes(t[1]!))
+  const raw = (await store.rawFolders([folder])).filter(isOurs)
   const [projectRoot] = await relay.query([
     { kinds: [KIND.PROJECT], authors: [person], '#d': [project.id], limit: 1 },
   ])
@@ -519,28 +524,24 @@ async function checkSlots(store: Store, relay: Relay, person: string, manifest: 
 }
 
 /**
- * Take the fixtures back out: each file, then the team it was filed into.
+ * Take the fixtures back out: the issue, then the project.
  *
  * The checks need *real* published events, since a projection that resolves
  * against a hand-built object proves nothing about the relay. The objects are
- * scaffolding, and everybody sees them in their lists until they go. A delete
- * is the `deleted` field (SPEC §6.5). The team goes last, because the relay
- * refuses a `kind:9008` while a file is still live under the `h` (buzz#16).
+ * scaffolding, and people see them in their lists until they go. A delete is
+ * the `deleted` field (SPEC §6.5).
  *
  * Reported rather than checked: a failed cleanup is litter, not a wrong
  * manifest, and failing the run for it would bury the result that matters.
  */
-async function removeFixtures(store: Store, team: string, made: string[]): Promise<void> {
+async function removeFixtures(store: Store, made: string[]): Promise<void> {
   for (const target of made) {
-    const result = await store.setField({ folder: team, target, field: 'deleted', value: 'true', note: 'manifest verification fixture' })
+    // A lost connection throws; the other one still has to go.
+    const result = await store
+      .setField({ folder: TEST_TEAM, target, field: 'deleted', value: 'true', note: 'manifest verification fixture' })
+      .catch((error: Error) => ({ ok: false, reason: error.message }))
     console.log(result.ok ? `   removed ${target.slice(0, 14)}…` : `   ⚠ ${target} was not removed — ${result.reason ?? 'no reason given'}`)
   }
-  const removed = await store.deleteFolder(team)
-  console.log(
-    removed.ok
-      ? `   removed its team, team-${team.slice(0, 8)}`
-      : `   ⚠ its team team-${team.slice(0, 8)} (${team}) was not removed — ${removed.reason ?? 'no reason given'}; it stays in every team list until QA-1 or an admin deletes it`,
-  )
 }
 
 main().catch((error) => {
