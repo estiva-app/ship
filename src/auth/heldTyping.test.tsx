@@ -8,7 +8,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import type { Editor } from '@tiptap/react'
-import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 
 vi.mock('../config', () => ({
   ID_CONFIG: { base: 'https://id.estiva.app', clientId: 'estiva-ship' },
@@ -286,6 +286,29 @@ it('keeps nothing on the device when another tab signs out: that is a sign-out, 
     </page.SessionGate>,
   )
   expect(screen.queryByRole('textbox', { name: /Title/ })).toBeNull()
+  page.stop()
+})
+
+it('keeps nothing on the device when a tab the browser put to sleep hears of the sign-out a minute later', async () => {
+  signIn()
+  const page = await load()
+  render(
+    <page.SessionGate>
+      <IssuesHarness p={page} />
+    </page.SessionGate>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'New issue' }))
+  fireEvent.change(screen.getByRole('textbox', { name: /Title/ }), { target: { value: 'Private plans' } })
+  // What Sign out in the other tab leaves: its moment, then no token.
+  localStorage.setItem('ship.estiva-id.signed-out', String(Date.now()))
+  localStorage.removeItem(KEY)
+  onTestFinished(() => void vi.useRealTimers())
+  vi.setSystemTime(Date.now() + 60_000)
+  act(() => void window.dispatchEvent(new StorageEvent('storage', { key: KEY, storageArea: localStorage })))
+  expect(screen.getByRole('button', { name: 'Continue with passkey' })).toBeTruthy()
+  expect(Object.keys(localStorage).join(' ')).not.toContain('Private plans')
+  expect(JSON.stringify({ ...localStorage })).not.toContain('Private plans')
+
   page.stop()
 })
 

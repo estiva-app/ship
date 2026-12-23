@@ -62,14 +62,21 @@ import { waitingOn } from '@estiva-app/platform'
 import { forgetHeldSends, leavingToSignIn } from '@estiva-app/ui'
 import { ID_CONFIG } from '../config'
 import { draftsBelongTo } from '@estiva-app/conversation'
+import { forgetKept } from './forgetKept'
 import { forgetTyped } from './forgetTyped'
 import { holdTyping, holdTypingFor } from './heldTyping'
 import { KEY_PREFIX, SIGNED_OUT_KEY, TOKEN_KEY } from './sessionKey'
 
+/** When this page loaded: a sign-out after it is this page's. */
+const loadedAt = Date.now()
 
-function signedOutJustNow(): boolean {
+/**
+ * Whether a tab signed out since this page loaded. Not "in the last few seconds": a background tab the browser put to
+ * sleep hears the token go long after, and must not hold what was typed past a sign-out.
+ */
+function signedOutSinceLoad(): boolean {
   try {
-    return Date.now() - Number(localStorage.getItem(SIGNED_OUT_KEY) ?? 0) < 10_000
+    return Number(localStorage.getItem(SIGNED_OUT_KEY) ?? 0) >= loadedAt
   } catch {
     return false
   }
@@ -271,6 +278,19 @@ export function subscribeSessionEnded(listener: () => void): () => void {
 }
 
 /**
+ * The unsent comments kept here are this person's from now on, and anybody else's go (LEAFO-12). Called before the
+ * app's code opens the device copy, whose owner mark says whose they were.
+ */
+export function keepOwnDrafts(): void {
+  try {
+    const person = client?.storedToken()?.pubkey
+    if (person) draftsBelongTo(window.localStorage, person, window.localStorage.getItem('ship-device-copy-owner'))
+  } catch {
+    // Blocked storage keeps no draft.
+  }
+}
+
+/**
  * Follow the other tabs (PEE-3, as Peek's `useEstivaIdAuth`). They share the
  * session in `localStorage`:
  *
@@ -287,15 +307,14 @@ export function followOtherTabs(): () => void {
   if (!client || typeof window === 'undefined') return () => {}
   const person = client.storedToken()?.pubkey
   holdTypingFor(person)
-  if (person) draftsBelongTo(window.localStorage, person)
   const follow = (event: StorageEvent) => {
     if (event.storageArea !== window.localStorage || (event.key !== TOKEN_KEY && event.key !== null)) return
     const token = client.storedToken()
     // Gone because that tab signed out, or because its renewal was refused: the second is this sign-in ending too,
     // and what was typed here is held for it.
     // Signed out in another tab: what this tab held to send again is forgotten too (PEEKS-18).
-    if (token === null && (event.key === null || signedOutJustNow())) forgetHeldSends()
-    if (token === null) endSession(event.key === null || signedOutJustNow() ? 'no_session' : 'session_expired')
+    if (token === null && (event.key === null || signedOutSinceLoad())) forgetHeldSends()
+    if (token === null) endSession(event.key === null || signedOutSinceLoad() ? 'no_session' : 'session_expired')
     else if (ended || token.pubkey !== person) window.location.reload()
   }
   window.addEventListener('storage', follow)
@@ -356,12 +375,7 @@ export async function beginSignIn(options: { silent?: boolean } = {}): Promise<v
  */
 export function beginSignOut(): void {
   forgetTyped()
-  // Before the token goes, so the other tabs read its removal as a sign-out and hold nothing.
-  try {
-    localStorage.setItem(SIGNED_OUT_KEY, String(Date.now()))
-  } catch {
-    // Blocked storage: the other tabs hear nothing either.
-  }
+  forgetKept()
   client?.beginSignOut()
 }
 
