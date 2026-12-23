@@ -31,8 +31,6 @@ import { BUSY_WAIT_MS, readPastLimit } from './waitedRead'
  *
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-busy-relay-says-it-is-busy.md
  */
-const isTimeout = (error: unknown): boolean => error instanceof Error && error.name === 'TimeoutError'
-
 function waitingOut(now: () => number = () => Date.now()) {
   let busySince: number | undefined
   return {
@@ -57,6 +55,9 @@ function waitingOut(now: () => number = () => Date.now()) {
     },
   }
 }
+
+/** Whether the relay was too slow to answer (`answerWithin`). */
+const isTimeout = (error: unknown): boolean => error instanceof Error && error.name === 'TimeoutError'
 
 /** Whether a read has no answer and says so: it gave up, or it failed on the way and is asked again meanwhile. */
 const saysFailed = ({ error, retrying }: { error?: unknown; retrying: boolean }): boolean => error !== undefined && (!retrying || failedOnTheWay(error))
@@ -462,11 +463,11 @@ export function useMuted(on = true): { muted: ReadonlySet<string> | undefined; s
 /** How long after a read coming back to the tab reads again: a quick look away and back reads nothing. */
 export const REREAD_AFTER_MS = 60_000
 
-/** A per-topic answer as a page draws it: `undefined` while it is read, `failed` when it did not land. */
 /** How long after a dropped read it is asked again, and the longest wait between two asks. */
 const DROPPED_AGAIN_MS = 5_000
 const DROPPED_AGAIN_MAX_MS = 60_000
 
+/** A per-topic answer as a page draws it: `undefined` while it is read, `failed` when it did not land. */
 export interface PerTopic<T> {
   values: ReadonlyMap<string, T> | undefined
   failed: boolean

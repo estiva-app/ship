@@ -50,6 +50,7 @@ export function useSidebarTopics(work: TopicPageWork | undefined, archives: Arch
   // Each source the tab holds, read or not on this page, and the one that landed last: moving between
   // pages never steps back to an older five, nor blanks them until the page's own source lands
   // (Miky, 6 Nov: the five stay put while you work).
+  const again = topicsReadAgain(onTopics) || (onTopics && order.retrying)
   const { topics, yours } = useMemo(() => {
     const drawn = work ?? { projects: [], issues: [] }
     const page = fromPage && order.values ? { at: Math.max(landedAt(held), landedAt(order.values)), topics: fromPage, order: order.values } : undefined
@@ -61,11 +62,11 @@ export function useSidebarTopics(work: TopicPageWork | undefined, archives: Arch
     const failed = onTopics ? read === 'failed' || order.failed : lean.read === 'failed'
     const source = latest ?? other
     return {
-      topics: source ? sidebarTopicsOf(source.topics, source.order, drawn, archives ?? NO_ARCHIVES) : failed ? (topicsGaveUpBusy(onTopics) ? ('busy' as const) : topicsReadAgain(onTopics) || (onTopics && order.retrying) ? ('retrying' as const) : ('failed' as const)) : ('loading' as const),
+      topics: source ? sidebarTopicsOf(source.topics, source.order, drawn, archives ?? NO_ARCHIVES) : failed ? (topicsGaveUpBusy(onTopics) ? ('busy' as const) : again ? ('retrying' as const) : ('failed' as const)) : ('loading' as const),
       // Only your topics can be open in the sidebar: the only ones it draws.
       yours: source?.topics,
     }
-  }, [onTopics, read, held, fromPage, order.values, order.failed, order.retrying, lean.read, leanRead, work, archives])
+  }, [onTopics, read, held, fromPage, order.values, order.failed, again, lean.read, leanRead, work, archives])
   const openTopic = route.name === 'topic' && yours ? topicOfD(yours, route.d)?.address : undefined
   return {
     topics,
