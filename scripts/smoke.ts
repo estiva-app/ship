@@ -362,6 +362,10 @@ async function main() {
       ...event,
     } as Event)
 
+  /* The workspace's list, with the key every manifest below is signed by on it as an app: a manifest counts only while
+     its signer is there (SPEC §2.1), and the app reads the list with the manifests. */
+  seed({ kind: 13534, tags: [['member', RELAY_KEY, 'app', 'service']] })
+
   /* A team for the new project to be filed into (FOL-2). It has state, as all
      five production teams do, and before the first load: the app reads the
      Folders once, on mount. */

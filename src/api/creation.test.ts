@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { addrToNaddr, type SignedEvent } from '@estiva-app/protocol'
+import { addedApps } from '@/test/addedApps'
 
 const { READER, RELAY, TEAM, LEAF, published, teams, leaf, signing } = vi.hoisted(() => {
   const LEAF = '31990:9b0ff001e909e0c6eb9165b81118b0c580db2584c87e1c794a2ec9339f7541ec:estiva-leaf'
@@ -37,7 +38,7 @@ const { READER, RELAY, TEAM, LEAF, published, teams, leaf, signing } = vi.hoiste
     published: [] as SignedEvent[],
     teams: { list: [] as { id: string; name?: string; hasState: boolean; listedIn?: string[]; archived?: { by: string; at: number } }[] },
     signing: { refuse: 0 },
-    leaf: { manifest },
+    leaf: { manifest, added: true },
   }
 })
 
@@ -47,7 +48,7 @@ vi.mock('@estiva-app/interop', async (importOriginal) => {
     ...real,
     // A creation borrowed on a team comes with only what is declared there, as interop answers it.
     resolveActingManifest: async () => ({ address: LEAF, manifest: { ...leaf.manifest, actions: leaf.manifest.actions.filter((a) => [a.appliesTo].flat().includes('39000')) } }),
-    // The newest manifest for a document is a stranger's (any key can publish one until WOR-2): its text must not matter.
+    // The newest manifest for a document is another app's: its text must not matter.
     resolveManifest: async () => ({ address: '31990:ee11:planted', manifest: { actions: [] } }),
     listFolders: async () => teams.list,
     // What a team offers: Leaf's New document, by Leaf's manifest.
@@ -60,7 +61,10 @@ vi.mock('./store', () => ({
     // Leaf's own manifest, by its address: where the text action is read from.
     query: async (filters: { kinds?: number[] }[]) =>
       filters.some((f) => f.kinds?.includes(31990))
-        ? [{ kind: 31990, pubkey: LEAF.split(':')[1], created_at: 1, tags: [['d', 'estiva-leaf']], content: JSON.stringify(leaf.manifest), id: 'm'.repeat(64), sig: '' }]
+        ? [
+            { kind: 31990, pubkey: LEAF.split(':')[1], created_at: 1, tags: [['d', 'estiva-leaf']], content: JSON.stringify(leaf.manifest), id: 'm'.repeat(64), sig: '' },
+            addedApps(...(leaf.added ? [LEAF.split(':')[1]] : [])),
+          ]
         : filters.some((f) => f.kinds?.includes(39000))
           ? [{ kind: 39000, pubkey: RELAY, created_at: 1, tags: [['d', TEAM]], content: '', id: 't'.repeat(64), sig: '' }]
           : [],
@@ -90,6 +94,7 @@ const inOps = addrToNaddr(`39000:${RELAY}:${TEAM}`)
 beforeEach(() => {
   published.length = 0
   signing.refuse = 0
+  leaf.added = true
   // What the listing really holds: a team, a Peek topic listed in it, and an archived team.
   teams.list = [
     { id: TEAM, name: 'Ops', hasState: true },
@@ -131,6 +136,13 @@ describe("Ship's ⌘K makes a Leaf document by Leaf's declared New document (KIN
     expect(listing.kind).toBe(1852)
     expect(tag(listing, 'h')).toBe(TEAM)
     expect((result as { created?: string }).created).toBe(`30842:${READER}:${tag(root, 'd')}`)
+  })
+
+  it('makes nothing with text when the workspace removed the app since the launcher offered it, though its manifest is still stored', async () => {
+    leaf.added = false
+    const result = await applyCreation({ naddr: inOps, actionId: 'add-document', declaredBy: LEAF, value: { title: 'Launch decisions', description: 'We launch on 3 December.' } })
+    expect(result).toEqual({ ok: false, reason: 'Its app does not take this text from Ship yet, so nothing was made.' })
+    expect(published).toEqual([])
   })
 
   it('makes nothing in a team the person is not in', async () => {
