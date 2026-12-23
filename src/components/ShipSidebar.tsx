@@ -107,9 +107,10 @@ export interface ShipSidebarProps {
   current?: SidebarPlace
   /**
    * Your five newest topics ({@link sidebarTopicsOf}), newest activity first;
-   * `loading` before the topics and their order land, `failed` when either did not.
+   * `loading` before the topics and their order land, `failed` when either did not,
+   * `retrying` when it is asked again on its own.
    */
-  topics: SidebarTopic[] | 'loading' | 'failed' | 'busy'
+  topics: SidebarTopic[] | 'loading' | 'failed' | 'busy' | 'retrying'
   /** The topic whose page is open, by address: its row is lit, its fold left as it is. */
   openTopic?: string
   /** The project or issue open, by address: lit under the initiative it was clicked under, which opens; else under its team. */
@@ -144,7 +145,7 @@ const TOP = ENTRIES.filter(({ entry }) => entry !== 'topics')
 const rowId = (folder: string, entry: SidebarEntry) => `${folder}/${entry}`
 
 export function ShipSidebar({ openIssues, activeProjects, hrefFor, folders = [], onNewFolder, current, topics, openTopic, openFile, loading = false, foldersLoading = false, yours, className }: ShipSidebarProps) {
-  useReportFailure(topics === 'failed' || topics === 'busy' ? 'not-loaded' : undefined)
+  useReportFailure(topics === 'failed' || topics === 'busy' || topics === 'retrying' ? 'not-loaded' : undefined)
   const from = useOpenedFromInitiative()
   // The click is spent once another page opens: the same project opened later some other way is lit under its team.
   useEffect(() => forgetOpenedFromInitiative(openFile), [openFile])
@@ -186,11 +187,11 @@ export function ShipSidebar({ openIssues, activeProjects, hrefFor, folders = [],
           <div className="px-2 py-1">
             <EmptyState scope="section" message="Server busy. Try again in a moment." />
           </div>
-        ) : topics === 'failed' ? (
+        ) : topics === 'failed' || topics === 'retrying' ? (
           // Peek's line, word for word (peek `TopicsColumn`), as Leaf's: no button squeezed beside it in the column, which
-          // broke "Try again" onto two lines (review of 23 November, B3).
+          // broke "Try again" onto two lines (review of 23 November, B3). Read again on its own, it says so (LFB-40).
           <div className="px-2 py-1">
-            <EmptyState scope="section" message="Couldn’t load your initiatives. Reload to try again." />
+            <EmptyState scope="section" message={`Couldn’t load your initiatives. ${topics === 'retrying' ? 'Trying again.' : 'Reload to try again.'}`} />
           </div>
         ) : topics.length === 0 ? (
           <div className="px-2 py-1">

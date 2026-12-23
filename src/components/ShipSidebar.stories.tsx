@@ -95,6 +95,9 @@ export const TopicsLoading: Story = { name: 'Initiatives loading', args: { topic
 /** The initiatives or their order did not load. */
 export const TopicsFailed: Story = { name: 'Initiatives failed', args: { topics: 'failed' } }
 
+/** The network is gone: they are asked for again by themselves. */
+export const TopicsRetrying: Story = { name: 'Initiatives trying again', args: { topics: 'retrying' } }
+
 export const OnIssues: Story = { args: { current: { entry: 'issues' } } }
 
 /** A project in Estiva HQ: its team's row opens and its Projects is marked, not the top one. */

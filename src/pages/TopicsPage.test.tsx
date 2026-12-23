@@ -23,6 +23,12 @@ let down = false
 let limited = false
 /** The server answers every read "busy", past protocol's own quiet retries. */
 let busy = false
+/** The network is gone: the browser's own error, before any server is reached. */
+let offline = false
+/** The relay is too slow: each read is given up on (`answerWithin`). */
+let slow = false
+/** What the reads of recent activity alone fail with. */
+let timesFail: (() => Error) | undefined
 /** Kinds the relay refuses to take. */
 const refuseKinds = new Set<number>()
 /** Every filter the page sent to the relay. */
@@ -43,6 +49,8 @@ const answer = async (filters: Record<string, unknown>[], { paging = false } = {
   if (paging) paged.push(filters)
   if (muteGate && filters.some((f) => (f.kinds as number[] | undefined)?.includes(30078))) await muteGate
   if (paging && everyTopicGate) await everyTopicGate
+  if (offline) throw new TypeError('Failed to fetch')
+  if (slow) throw Object.assign(new Error('it did not answer in time'), { name: 'TimeoutError' })
   if (down || (paging && pagedDown)) throw new Error('relay unreachable')
   // The relay's own words (buzz api/bridge.rs), as protocol's `Relay.query` throws them.
   if (limited) throw new Error('query failed: rate-limited: quota exceeded; retry in 3s')
@@ -55,7 +63,10 @@ vi.mock('@/api/store', () => ({
   relay: { query: (filters: Record<string, unknown>[]) => answer(filters), queryAll: (filters: Record<string, unknown>[]) => answer(filters, { paging: true }) },
   signer: { pubkey: 'c'.repeat(64) },
   // The times read (SPEC §6.13): when each listed file and each change aimed at it was written.
-  times: async (filters: Record<string, unknown>[]) => timesAnswer(held as never, filters),
+  times: async (filters: Record<string, unknown>[]) => {
+    if (timesFail) throw timesFail()
+    return timesAnswer(held as never, filters)
+  },
   store: {
     setMembership: (args: unknown) => wire.store.setMembership(args),
     publishMuted: (ciphertext: string) => wire.store.publishMuted(ciphertext),
@@ -171,6 +182,9 @@ beforeEach(() => {
   down = false
   limited = false
   busy = false
+  offline = false
+  slow = false
+  timesFail = undefined
   muteGate = undefined
   everyTopicGate = undefined
   paged.length = 0
@@ -731,6 +745,88 @@ describe("Ship's sidebar: where your five are read from (ALO-17)", () => {
         await vi.advanceTimersByTimeAsync(120_000)
       })
       expect(rootReads()).toBe(asked)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('on Issues, the network dropping says it is trying again, and your initiatives draw when it is back, with no reload (LFB-40)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      offline = true
+      held.push(shipManifest(), topic('t-1', 'Topic 1'), joined('t-1'))
+      render(<Sidebar state={ship([], [])} route={{ name: 'issues' }} />)
+      await waitFor(() => expect(screen.getByText('Couldn’t load your initiatives. Trying again.')).toBeTruthy())
+      // Two asks later it still says so, however long the network is gone.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(90_000)
+      })
+      expect(screen.getByText('Couldn’t load your initiatives. Trying again.')).toBeTruthy()
+
+      offline = false
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000)
+      })
+      await waitFor(() => expect(sidebarTopics()).toEqual(['Topic 1']))
+      expect(screen.queryByText(/Couldn’t load your initiatives/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('on the Topics page, only the read of recent activity dropping says it is trying again, and your initiatives draw when it is back (LFB-40)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      timesFail = () => new TypeError('Failed to fetch')
+      held.push(shipManifest(), topic('t-1', 'Topic 1'), joined('t-1'))
+      render(<Sidebar state={ship([], [])} route={{ name: 'topics' }} />)
+      await waitFor(() => expect(screen.getByText('Couldn’t load your initiatives. Trying again.')).toBeTruthy())
+
+      timesFail = undefined
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      await waitFor(() => expect(sidebarTopics()).toEqual(['Topic 1']))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a relay too slow to answer is not asked for good: after a minute the line asks for a reload (LFB-40)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      slow = true
+      held.push(shipManifest(), topic('t-1', 'Topic 1'), joined('t-1'))
+      render(<Sidebar state={ship([], [])} route={{ name: 'issues' }} />)
+      await waitFor(() => expect(screen.getByText('Couldn’t load your initiatives. Trying again.')).toBeTruthy())
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(180_000)
+      })
+      expect(screen.getByText('Couldn’t load your initiatives. Reload to try again.')).toBeTruthy()
+      const asks = rootReads()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(180_000)
+      })
+      expect(rootReads()).toBe(asks)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the Topics page opened with no network says it could not load, and lists the initiatives by itself once it is back (LFB-40)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      offline = true
+      held.push(shipManifest(), topic('t-1', 'Topic 1'), joined('t-1'))
+      render(page())
+      await waitFor(() => expect(screen.getByText('Initiatives didn’t load.')).toBeTruthy())
+
+      offline = false
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+      })
+      await waitFor(() => expect(titles()).toEqual(['Topic 1']))
+      expect(screen.queryByText('Initiatives didn’t load.')).toBeNull()
     } finally {
       vi.useRealTimers()
     }
