@@ -12,6 +12,7 @@
  * anonymous reader may see, and the only symptom is that you are not who you
  * just signed in as.
  */
+import './auth/forgetFirst'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'

@@ -57,7 +57,7 @@
  * `location.search` on whatever page it lands on, so the root works and this
  * fix ships without touching the identity service.
  */
-import { createEstivaId, type Renewal, type ShellReason, type StoredToken } from '@estiva-app/identity'
+import { createEstivaId, leaveSignOutNote, type Renewal, type ShellReason, type StoredToken } from '@estiva-app/identity'
 import { waitingOn } from '@estiva-app/platform'
 import { forgetHeldSends, leavingToSignIn } from '@estiva-app/ui'
 import { ID_CONFIG } from '../config'
@@ -375,6 +375,7 @@ export async function beginSignIn(options: { silent?: boolean } = {}): Promise<v
  */
 export function beginSignOut(): void {
   forgetTyped()
+  if (ID_CONFIG) leaveSignOutNote(ID_CONFIG.base)
   forgetKept()
   client?.beginSignOut()
 }
