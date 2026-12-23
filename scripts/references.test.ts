@@ -35,6 +35,9 @@ const POINTED_AT = naddrToAddr(POINTER.slice('nostr:'.length))
 
 const refs = (body: string) => findNaddrs(body).map((n) => naddrToAddr(n))
 
+/** Ids other messages answer: 64 hex, as an event's id is, or the reply is read as a message of its own. */
+const [M1, R1, T1, T2, GONE, GONE_REPLY] = ['1', '2', '3', '4', '5', '6'].map((digit) => digit.repeat(64)) as [string, string, string, string, string, string]
+
 let seq = 0
 function event(partial: Partial<SignedEvent> & { kind: number }): SignedEvent {
   seq += 1
@@ -75,15 +78,15 @@ const peekMessage = (id: string, body: string, replyTo?: string) =>
 // ── The thread that names an issue on its last message ──────────────────────
 
 const late = [
-  peekMessage('m1', 'Standup notes.'),
-  ...Array.from({ length: 19 }, (_, i) => peekMessage(`m${i + 2}`, `chatter ${i}`, 'm1')),
-  peekMessage('m21', `Related: ${POINTER}`, 'm1'),
+  peekMessage(M1, 'Standup notes.'),
+  ...Array.from({ length: 19 }, (_, i) => peekMessage(`m${i + 2}`, `chatter ${i}`, M1)),
+  peekMessage('m21', `Related: ${POINTER}`, M1),
 ]
 
 {
   const state = readState(late, refs)
   const anchors = anchorIndex(late)
-  const thread = state.conversations.find((c) => c.id === 'm1')!
+  const thread = state.conversations.find((c) => c.id === M1)!
 
   check(
     'the union still holds the thread — §6.4: the WHOLE thread attaches',
@@ -139,8 +142,8 @@ const late = [
 
 {
   const events = [
-    peekMessage('r1', 'Unrelated discussion.'),
-    event({ id: 'r2', kind: 1111, tags: [['A', ISSUE], ['e', 'r1', '', 'reply']], content: 'see also' }),
+    peekMessage(R1, 'Unrelated discussion.'),
+    event({ id: 'r2', kind: 1111, tags: [['A', ISSUE], ['e', R1, '', 'reply']], content: 'see also' }),
   ]
   const state = readState(events, refs)
   const anchors = anchorIndex(events)
@@ -164,20 +167,20 @@ const late = [
     carried an `E`, 6 November.)
   */
   const events = [
-    shipComment('t1', 'Is the Stripe key in?'),
-    event({ id: 't2', kind: 1111, tags: [['A', ISSUE], ['e', 't1', '', 'reply'], ['K', '30851'], ['k', '1111']], content: 'Not yet.' }),
-    event({ id: 't3', kind: 1111, tags: [['A', ISSUE], ['e', 't2', '', 'reply'], ['K', '30851'], ['k', '1111']], content: 'Asking finance today.' }),
+    shipComment(T1, 'Is the Stripe key in?'),
+    event({ id: T2, kind: 1111, tags: [['A', ISSUE], ['e', T1, '', 'reply'], ['K', '30851'], ['k', '1111']], content: 'Not yet.' }),
+    event({ id: 't3', kind: 1111, tags: [['A', ISSUE], ['e', T2, '', 'reply'], ['K', '30851'], ['k', '1111']], content: 'Asking finance today.' }),
   ]
   const state = readState(events, refs)
   const anchors = anchorIndex(events)
-  const thread = state.conversations.find((c) => c.id === 't1')
+  const thread = state.conversations.find((c) => c.id === T1)
   const deep = thread?.replies.find((m) => m.id === 't3')
   check(
     'a reply two deep folds into its root’s conversation — one thread, not two',
     state.conversations.length === 1 && thread?.replies.length === 2,
     state.conversations.map((c) => `${c.id}:${c.replies.length}`).join(','),
   )
-  check('  …its root is the first comment and its parent the reply it answers', deep?.rootId === 't1' && deep?.parentId === 't2')
+  check('  …its root is the first comment and its parent the reply it answers', deep?.rootId === T1 && deep?.parentId === T2)
   check('  …and the issue has one comment, not two', commentsOn(state.conversations, ISSUE, anchors).length === 1)
 }
 
@@ -187,7 +190,7 @@ const late = [
   // Changed on purpose (ONE-6, step 4c; Katerina, 2 November: a deleted comment stays in the comments, as in Peek).
   // The root is missing — deleted, or truncated history. `foldConversations` stands the earliest visible message in
   // for it; a NIP-22 reply carries its thread's object as its `A` (§6.4 Replies), so it says whose comment it was.
-  const events = [event({ id: 'orphan', kind: 1111, tags: [['A', ISSUE], ['e', 'gone', '', 'reply'], ['E', 'gone']], content: 'a reply with no parent' })]
+  const events = [event({ id: 'orphan', kind: 1111, tags: [['A', ISSUE], ['e', GONE, '', 'reply'], ['E', GONE]], content: 'a reply with no parent' })]
   const state = readState(events, refs)
   const anchors = anchorIndex(events)
   const thread = state.conversations[0]
@@ -200,7 +203,7 @@ const late = [
 
 {
   // The same, its stand-in answering a reply (`e` ≠ `E`): the `A` it copies still names the issue.
-  const events = [event({ id: 'deeper', kind: 1111, tags: [['A', ISSUE], ['e', 'gone-reply', '', 'reply'], ['E', 'gone']], content: 'a reply to a reply, both roots gone' })]
+  const events = [event({ id: 'deeper', kind: 1111, tags: [['A', ISSUE], ['e', GONE_REPLY, '', 'reply'], ['E', GONE]], content: 'a reply to a reply, both roots gone' })]
   const state = readState(events, refs)
   const anchors = anchorIndex(events)
   check('  …and when its stand-in answers a reply, not the comment', attachmentOf(state.conversations[0], ISSUE, anchors) === 'comment')
@@ -209,7 +212,7 @@ const late = [
 
 {
   // A stand-in that is chat — a kind:9 — names no thread object: still the safe side, a mention.
-  const events = [event({ id: 'chat', kind: 9, tags: [['e', 'gone', '', 'reply'], ['a', ISSUE]], content: 'a chat reply naming it' })]
+  const events = [event({ id: 'chat', kind: 9, tags: [['e', GONE, '', 'reply'], ['a', ISSUE]], content: 'a chat reply naming it' })]
   const state = readState(events, refs)
   const anchors = anchorIndex(events)
   check('  …but a chat stand-in still reads as a mention', attachmentOf(state.conversations[0], ISSUE, anchors) === 'mention')
