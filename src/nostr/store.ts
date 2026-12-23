@@ -7,6 +7,7 @@
  * of the state, "two apps agree on the data" would be measuring Ship's
  * cache rather than the shared record.
  */
+import { askClock } from '@estiva-app/platform'
 import type { Embed, FileTimes, Imeta, NostrTag, PartPointer, PublishResult, Relay } from '@estiva-app/protocol'
 import { MAX_FILTERS_PER_QUERY, RELAY_PAGE_CEILING, partsOf } from '@estiva-app/protocol'
 import type { Signer } from './signer'
@@ -518,7 +519,7 @@ export class Store {
      * `caughtUp` brings a whole list the copy holds up to date with one comparison (SPD-6), `null` to page it.
      */
     private readonly lists: {
-      whole?: (filter: Record<string, unknown>, events: SignedEvent[]) => void
+      whole?: (filter: Record<string, unknown>, events: SignedEvent[], askedAt?: number) => void
       inOne?: boolean
       caughtUp?: (filter: Record<string, unknown>) => Promise<SignedEvent[] | null>
     } = {},
@@ -632,6 +633,8 @@ export class Store {
     // (Miky's issues are two pages, 5.8 MB; 3 Dec). The catch-up keeps it whole in the copy itself.
     const caughtUp = await this.lists.caughtUp?.({ kinds: [kind], fields: 'newest' })
     if (caughtUp) return listFiles(async () => caughtUp as never, { kinds: [kind] })
+    // As old as its first page: what an answer since then said of a file stands (LEAFO-11).
+    const askedAt = askClock()
     const files: FileFields[] = []
     const seen = new Set<string>()
     let until: number | undefined
@@ -658,7 +661,7 @@ export class Store {
       until = oldest
     }
     // Walked to its end: the pages together are the whole list, which one page of them may never say (SPD-5).
-    this.lists.whole?.({ kinds: [kind], fields: 'newest' }, files.flatMap((file) => file.events))
+    this.lists.whole?.({ kinds: [kind], fields: 'newest' }, files.flatMap((file) => file.events), askedAt)
     return files
   }
 

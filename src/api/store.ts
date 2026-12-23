@@ -138,8 +138,8 @@ const relayInfo = (): Promise<unknown> =>
 if (signer.kind === 'estiva-id') {
   openDeviceCopy(RELAY_URL, signer.pubkey)
   const pubkey = signer.pubkey
-  relay.onAnswer = (filters, events) => {
-    keepRelayAnswer(filters, events)
+  relay.onAnswer = (filters, events, askedAt) => {
+    keepRelayAnswer(filters, events, askedAt)
     // A page of a `queryAll` (`until`) is never asked again as it is: its time would only crowd out real questions.
     noteAnswered(RELAY_URL, pubkey, filters.filter((filter) => filter.until === undefined))
   }
