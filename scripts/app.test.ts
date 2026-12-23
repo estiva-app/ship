@@ -401,6 +401,7 @@ check(
 console.log('\n# NIP-22 kind:1111 comments\n')
 
 const ISSUE_ADDR = `30851:${PK}:i1`
+const [C1, C2, C3, C4] = ['1', '2', '3', '4'].map((digit) => digit.repeat(64)) as [string, string, string, string]
 
 const nip22Root: SignedEvent = sign(
   {
@@ -414,7 +415,7 @@ const nip22Root: SignedEvent = sign(
     ],
     content: 'A standard comment',
   },
-  'c1',
+  C1,
 )
 const nip22Reply: SignedEvent = sign(
   {
@@ -423,12 +424,12 @@ const nip22Reply: SignedEvent = sign(
     kind: 1111,
     tags: [
       ['A', ISSUE_ADDR], ['K', '30851'], ['P', PK],
-      ['e', 'c1'], ['k', '1111'],
+      ['e', C1], ['k', '1111'],
       ['h', CONTENT],
     ],
     content: 'A reply to it',
   },
-  'c2',
+  C2,
 )
 // The shape Ship writes today, which must keep working forever.
 const legacyComment: SignedEvent = sign(
@@ -448,26 +449,26 @@ check('  …it lands under the issue it names', convo.conversations.some((c) => 
 check('  …and so does the old kind:9, in the same workspace',
   convo.conversations.filter((c) => c.about.includes(ISSUE_ADDR)).length === 2)
 
-const thread = convo.conversations.find((c) => c.root.id === 'c1')
+const thread = convo.conversations.find((c) => c.root.id === C1)
 check('a top-level 1111 is its own conversation root', !!thread)
-check('  …and its reply is grouped under it, not beside it', thread?.replies.length === 1 && thread?.replies[0]?.id === 'c2')
+check('  …and its reply is grouped under it, not beside it', thread?.replies.length === 1 && thread?.replies[0]?.id === C2)
 check('  …the reply keeps the thread anchor from the uppercase A', thread?.replies[0]?.about.includes(ISSUE_ADDR) === true)
 check('the comment stays in its Folder', thread?.root.folder === CONTENT)
 
 // A reply copies its comment's `block` (SPEC §13.6): the comment shows the place, the reply does not show it again.
-const onBlock = sign({ ...nip22Root, tags: [...nip22Root.tags, ['block', 'b1']] }, 'c3')
-const copied = sign({ ...nip22Reply, tags: [['A', ISSUE_ADDR], ['K', '30851'], ['P', PK], ['e', 'c3'], ['k', '1111'], ['block', 'b1'], ['h', CONTENT]] }, 'c4')
-const placed = readState([sign(issue, 'e2'), onBlock, copied]).conversations.find((c) => c.root.id === 'c3')
+const onBlock = sign({ ...nip22Root, tags: [...nip22Root.tags, ['block', 'b1']] }, C3)
+const copied = sign({ ...nip22Reply, tags: [['A', ISSUE_ADDR], ['K', '30851'], ['P', PK], ['e', C3], ['k', '1111'], ['block', 'b1'], ['h', CONTENT]] }, C4)
+const placed = readState([sign(issue, 'e2'), onBlock, copied]).conversations.find((c) => c.root.id === C3)
 check('a comment on a block keeps its block', placed?.root.blockId === 'b1')
-check('  …and a reply that copied it carries none of its own', placed?.replies[0]?.id === 'c4' && placed?.replies[0]?.blockId === undefined)
-const orphaned = readState([sign(issue, 'e2'), copied]).conversations.find((c) => c.root.id === 'c4')
+check('  …and a reply that copied it carries none of its own', placed?.replies[0]?.id === C4 && placed?.replies[0]?.blockId === undefined)
+const orphaned = readState([sign(issue, 'e2'), copied]).conversations.find((c) => c.root.id === C4)
 check('  …and once the comment is deleted, its reply keeps the thread on its block', orphaned?.root.blockId === 'b1')
 
 // Case is the trap: reading lowercase `a` as the root would put a reply in its
 // own thread, and reading uppercase `E` as the parent would lose the ordering.
 const miscased = readState([nip22Reply])
 check('a reply whose root is an address still parses', miscased.conversations.length === 1)
-check('  …with the parent it names, not the root', miscased.conversations[0]?.root.parentId === 'c1')
+check('  …with the parent it names, not the root', miscased.conversations[0]?.root.parentId === C1)
 
 // ── Writing a NIP-22 comment ────────────────────────────────────────────────
 
@@ -517,7 +518,7 @@ const OTHER = 'c'.repeat(64)
 const commentReply = buildConversationMessage(PK, Date.now(), {
   folder: CONTENT,
   body: 'Replying to the comment',
-  replyToComment: { id: 'c1', anchor: ISSUE_ADDR2, author: OTHER },
+  replyToComment: { id: C1, anchor: ISSUE_ADDR2, author: OTHER },
 })
 check('a reply to a comment is a kind:1111', commentReply.kind === 1111)
 check(
@@ -525,13 +526,13 @@ check(
   JSON.stringify(commentReply.tags.map((t) => t[0])) === JSON.stringify(['A', 'K', 'P', 'e', 'k', 'p', 'h', 'ts']),
 )
 check('  …A/K/P are the object', tag(commentReply, 'A') === ISSUE_ADDR2 && tag(commentReply, 'K') === '30851' && tag(commentReply, 'P') === PK)
-check('  …e/k/p are the comment', tag(commentReply, 'e') === 'c1' && tag(commentReply, 'k') === '1111' && tag(commentReply, 'p') === OTHER)
+check('  …e/k/p are the comment', tag(commentReply, 'e') === C1 && tag(commentReply, 'k') === '1111' && tag(commentReply, 'p') === OTHER)
 check('  …no lowercase a, which NIP-22 would read as the parent', tag(commentReply, 'a') === undefined)
 check('  …and the Folder, or it is world-readable', tag(commentReply, 'h') === CONTENT)
 const standIn = buildConversationMessage(PK, Date.now(), {
   folder: CONTENT,
   body: 'x',
-  replyToComment: { id: 'c1', anchor: ISSUE_ADDR2 },
+  replyToComment: { id: C1, anchor: ISSUE_ADDR2 },
 })
 check('  …no p when the comment’s author is not known', tag(standIn, 'p') === undefined)
 
@@ -546,7 +547,7 @@ check('  …and its a', partChat.tags.filter((t) => t[0] === 'a' && t[1] === PAR
 const partOnOwn = buildConversationMessage(PK, Date.now(), {
   folder: CONTENT,
   body: 'see link',
-  replyToComment: { id: 'c1', anchor: PARTED },
+  replyToComment: { id: C1, anchor: PARTED },
   linkTags: [['part', PARTED, 'b1']],
 })
 check('  …a reply about that object keeps no lowercase a', tag(partOnOwn, 'a') === undefined && tag(partOnOwn, 'part') === PARTED)
@@ -570,7 +571,7 @@ const embeds = [{ value: LINKED, layout: 'detailed' as const }]
 const embedOn = (event: { tags: string[][] }) => JSON.stringify(event.tags.filter((t) => t[0] === 'embed'))
 const CARD = JSON.stringify([['embed', LINKED, 'detailed']])
 check('a comment carries its card as an embed', embedOn(buildConversationMessage(PK, Date.now(), { folder: CONTENT, body: 'x', about: ISSUE_ADDR2, embeds })) === CARD)
-check('  …a reply to a comment too', embedOn(buildConversationMessage(PK, Date.now(), { folder: CONTENT, body: 'x', replyToComment: { id: 'c1', anchor: ISSUE_ADDR2 }, embeds })) === CARD)
+check('  …a reply to a comment too', embedOn(buildConversationMessage(PK, Date.now(), { folder: CONTENT, body: 'x', replyToComment: { id: C1, anchor: ISSUE_ADDR2 }, embeds })) === CARD)
 check('  …and chat', embedOn(buildConversationMessage(PK, Date.now(), { folder: CONTENT, body: 'x', embeds })) === CARD)
 check('  …and a message with no card carries none', embedOn(buildConversationMessage(PK, Date.now(), { folder: CONTENT, body: 'x', about: ISSUE_ADDR2 })) === '[]')
 
@@ -598,9 +599,9 @@ check('a message that names nothing earns nothing', ['q', 'urgent', 'a'].every((
 
 // The round trip: the reply folds into the comment's thread, and the comment
 // carries the anchor the reply was built from.
-const topComment = sign(buildConversationMessage(PK, 1_000_000, { folder: CONTENT, body: 'Top', about: ISSUE_ADDR2 }), 'c1')
+const topComment = sign(buildConversationMessage(PK, 1_000_000, { folder: CONTENT, body: 'Top', about: ISSUE_ADDR2 }), C1)
 const replied = readState([topComment, sign(commentReply, 'r2')]).conversations
-check('  …folds under the comment', replied.length === 1 && replied[0]?.id === 'c1' && replied[0]?.replies[0]?.id === 'r2')
+check('  …folds under the comment', replied.length === 1 && replied[0]?.id === C1 && replied[0]?.replies[0]?.id === 'r2')
 check('  …whose root carries the anchor a reply copies', replied[0]?.root.anchor === ISSUE_ADDR2)
 check('a kind:9 carries no anchor, so its thread gets a kind:9 reply', convo.conversations.find((c) => c.root.id === 'm1')?.root.anchor === undefined)
 

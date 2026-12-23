@@ -59,9 +59,10 @@ describe("a project's Activity (PEE-26)", () => {
   })
 
   it("leaves out the project's own thread when a reply in it links the project", () => {
-    const root = event('p1', [['A', PROJECT], ['a', PROJECT], ['K', '30850']], 'On the project.')
+    const P1 = '1'.repeat(64)
+    const root = event(P1, [['A', PROJECT], ['a', PROJECT], ['K', '30850']], 'On the project.')
     // A Peek reply in the project's topic: a kind:9 under the comment, pointing at the project and linking it.
-    const reply = { ...event('p2', [['e', 'p1', '', 'root'], ['a', PROJECT]], `Back to nostr:${addrToNaddr(PROJECT)}`), kind: 9 }
+    const reply = { ...event('p2', [['e', P1, '', 'root'], ['a', PROJECT]], `Back to nostr:${addrToNaddr(PROJECT)}`), kind: 9 }
     const { items } = activityFor(PROJECT, workspace([root, reply, mention('m2')]), directory, undefined, undefined, () => false)
     expect(items.map((i) => i.thread.id)).toEqual(['m2'])
   })
@@ -228,7 +229,7 @@ describe('what an edit of one message is built from', () => {
 
 describe('threadFor, for the one conversation’s cards (ONE-6)', () => {
   it('says a thread’s comment was deleted, with every reply kept', () => {
-    const reply = event('r1', [['A', ISSUE], ['K', '30851'], ['e', 'gone'], ['k', '1111'], ['h', FOLDER]], 'Still here.')
+    const reply = event('r1', [['A', ISSUE], ['K', '30851'], ['e', '9'.repeat(64)], ['k', '1111'], ['h', FOLDER]], 'Still here.')
     const [conversation] = readState([reply], refs).conversations
     const thread = threadFor(conversation!, directory)
     expect(thread.rootMissing).toBe(true)
