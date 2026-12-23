@@ -147,6 +147,9 @@ export const copyKeptAtOpen = (): boolean | undefined => copy.keptAtOpen()
 /** The copy, once read, for a reopen's catch-up with the relay (SPD-6); `null` to read from the relay as before. */
 export const copyToCatchUp = (relayUrl: string, pubkey: string): Promise<EventSnapshot | null> => copy.toCatchUp(relayUrl, pubkey)
 
+/** Whether `held` is still the copy open: an answer landing after a sign-out, or in another person's copy, is not kept. */
+export const copyIsOpen = (held: EventSnapshot): boolean => copy.isOpen(held)
+
 /** What the copy holds for these filters, or `null` when it has never seen the relay answer them, or nobody is signed in. */
 export const readFromCopy = (filters: Record<string, unknown>[]): Promise<SignedEvent[] | null> => copy.read(filters)
 

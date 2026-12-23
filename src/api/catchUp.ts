@@ -24,7 +24,7 @@ import {
 } from '@estiva-app/platform'
 import { relayBudget } from '@/lib/relayBudget'
 import { currentToken } from '../auth/estivaId'
-import { copyToCatchUp, keepRelayAnswer } from '../nostr/deviceCopy'
+import { copyIsOpen, copyToCatchUp, keepRelayAnswer } from '../nostr/deviceCopy'
 import { caughtUpAt, copyCatchUp, speaksNip77 } from '../nostr/reopen'
 import { getLiveClient } from './liveWorkspace'
 import { caughtUpLater } from './caughtUpLater'
@@ -66,7 +66,7 @@ function socketReader(): LanedSocketReader {
 }
 
 const reads = createCopyReads({
-  copy: { toCatchUp: copyToCatchUp, keep: keepRelayAnswer },
+  copy: { toCatchUp: copyToCatchUp, isOpen: copyIsOpen, keep: keepRelayAnswer },
   catchUp: copyCatchUp,
   caughtUpAt,
   reader: socketReader,

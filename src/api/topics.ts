@@ -10,7 +10,7 @@ import { readMuted } from './useFeedJudges'
 import { nip44 } from './nip44'
 import { copyFirst, useCopyFirst } from './copyFirst'
 import { relay, signer, times } from './store'
-import { isRateLimited, isRelayBusy } from '@/lib/relayBudget'
+import { failedOnTheWay, isRateLimited, isRelayBusy } from '@/lib/relayBudget'
 import { BUSY_WAIT_MS, readPastLimit } from './waitedRead'
 
 /**
@@ -21,8 +21,10 @@ import { BUSY_WAIT_MS, readPastLimit } from './waitedRead'
  * waited out for {@link BUSY_WAIT_MS} past protocol's own quiet retries, then
  * it shows the line it has, as the record says: opened in a busy moment, the
  * sidebar said "Couldn't load your initiatives. Reload to try again." and then
- * drew them by itself (SHIPA-3). Any other failure, the server not reached
- * among them, is left to the next open or Try again.
+ * drew them by itself (SHIPA-3). A read that failed on the way, the network
+ * dropped or the signer silent, is asked again until it answers, and says so
+ * meanwhile ({@link topicsReadAgain}, LFB-40), as Leaf's sidebar. Any other
+ * failure, a refusal among them, is left to the next open or Try again.
  *
  * One per read, as each counts its own wait: it starts at the first busy
  * answer and ends when the read lands, gives up, or fails another way.
@@ -36,7 +38,7 @@ function waitingOut(now: () => number = () => Date.now()) {
       if (isRateLimited(error instanceof Error ? error.message : String(error))) return true
       if (!isRelayBusy(error)) {
         busySince = undefined
-        return false
+        return failedOnTheWay(error)
       }
       const at = now()
       busySince ??= at
@@ -52,6 +54,9 @@ function waitingOut(now: () => number = () => Date.now()) {
     },
   }
 }
+
+/** Whether a read has no answer and says so: it gave up, or it failed on the way and is asked again meanwhile. */
+const saysFailed = ({ error, retrying }: { error?: unknown; retrying: boolean }): boolean => error !== undefined && (!retrying || failedOnTheWay(error))
 
 /**
  * Every topic the reader can read, held per tab (SHIPS-2) — interop's
@@ -196,7 +201,7 @@ export function useTopics(on = true): TopicsState {
   // Off, it reads nothing but still hands over what the tab holds.
   if (!on) return snapshot.value
   // A read waiting out the relay is still on its way, not failed; the copy's answer is drawn meanwhile (SPD-5).
-  return snapshot.value ?? copied ?? (settled && snapshot.error !== undefined && !snapshot.retrying ? 'failed' : undefined)
+  return snapshot.value ?? copied ?? (settled && saysFailed(snapshot) ? 'failed' : undefined)
 }
 
 /**
@@ -242,6 +247,12 @@ export function topicsGaveUpBusy(onTopics: boolean): boolean {
   return error !== undefined && isRelayBusy(error)
 }
 
+/** Whether that read failed on the way and is asked again on its own: the sidebar says so rather than Reload (LFB-40). */
+export function topicsReadAgain(onTopics: boolean): boolean {
+  const { error, retrying } = (onTopics ? held : yourRead).snapshot()
+  return retrying && failedOnTheWay(error)
+}
+
 /** The lean read of your topics, while `on`: `undefined` while the first one is out, `failed` when it did not land. Off, what the tab holds, read nothing. */
 export function useYourTopics(on: boolean): { read: YourTopicsRead | 'failed' | undefined; retry: () => void } {
   const snapshot = useSyncExternalStore(yourRead.subscribe, yourRead.snapshot)
@@ -268,7 +279,7 @@ export function useYourTopics(on: boolean): { read: YourTopicsRead | 'failed' | 
   const copied = useCopyFirst(yoursFromCopy, on)
   // Off, it reads nothing but still hands over what the tab holds.
   // A read waiting out the relay is still on its way, not failed; the copy's answer is drawn meanwhile (SPD-5).
-  const read = !on ? snapshot.value : (snapshot.value ?? copied ?? (settled && snapshot.error !== undefined && !snapshot.retrying ? ('failed' as const) : undefined))
+  const read = !on ? snapshot.value : (snapshot.value ?? copied ?? (settled && saysFailed(snapshot) ? ('failed' as const) : undefined))
   return { read, retry: () => void yourRead.reload(readYours) }
 }
 
