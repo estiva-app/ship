@@ -17,6 +17,12 @@
  * republishing replaces the live addressable event rather than creating a
  * second competing manifest. It never writes the key or the address.
  *
+ * **That key signs and publishes the manifest, and nothing else.** Every read
+ * here, and the test project the slots are checked against, is QA-1's
+ * (`test-person.ts`): an app's own key may do no more than publish the app's
+ * description, and the relay refuses it anything else.
+ * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-apps-own-key-may-only-publish-its-description.md
+ *
  * **Before anything is signed it reads every other added app's `kind:31990`**
  * (SPEC §2.1) and refuses if one declares one of Ship's type words for a different kind — RFC 0.5
  * §7.7 rule 1, PRO-22. Two apps naming different kinds `note` breaks every
@@ -26,8 +32,8 @@
  *   npx tsx scripts/publish-manifest.ts --dry-run [--try-urls '<pattern>=<kind>' …]
  *
  * `--dry-run` runs the checks that need no signature and publishes nothing.
- * It reads `.manifest-key` only to sign its relay reads and never writes it;
- * the pubkey comes from the committed `manifest-address.ts`.
+ * It refuses without the live `.manifest-key`, as a publish would, and signs
+ * nothing with it.
  * `--try-urls` adds a shape to the built manifest first — how a new word is
  * checked against the relay before it goes into `manifest.ts`.
  */
@@ -44,12 +50,12 @@ import {
   type SlotSource,
 } from '../src/nostr/manifest'
 import { Store } from '../src/nostr/store'
-import { buildDeletion as buildEventDeletion } from '@estiva-app/protocol'
 import { KIND } from '../src/nostr/kinds'
 import { ADDED_APPS_FILTER, CLOSED_WIDGETS, fromAddedApps, widgetChainProblem } from '@estiva-app/interop'
 import { MANIFEST_ADDRESS } from '../src/nostr/manifest-address'
 import { wordCollisions } from '../src/lib/typeWords'
 import { readManifestKey, type ManifestKey } from './manifest-key'
+import { testPerson } from './test-person'
 
 const RELAY_URL = process.env.RELAY_URL ?? 'http://localhost:3000'
 const KEY_FILE = process.env.MANIFEST_KEY_FILE ?? new URL('../.manifest-key', import.meta.url).pathname
@@ -190,13 +196,10 @@ async function assertNoWordCollision(relay: Relay, own: { pubkey: string; tags: 
 /**
  * The checks that need no signature, against the relay, publishing nothing.
  *
- * The relay answers reads only to a member, and a throwaway key is refused
- * (`relay_membership_required`), so the reads are signed with the manifest's
- * own key; nothing else is.
+ * The relay answers reads only to a member, so QA-1 makes them.
  */
 async function dryRun() {
-  const { secretKeyHex, pubkey } = manifestIdentity('dry-run')
-  const relay = new Relay(RELAY_URL, secretKeySigner(secretKeyHex))
+  const { pubkey } = manifestIdentity('dry-run')
   console.log(`relay    ${RELAY_URL}`)
   console.log(`dry run  31990:${pubkey.slice(0, 16)}…:${MANIFEST_D_TAG} — nothing is signed or published\n`)
   assertUrlsAgree(RELAY_URL, process.env.APP_URL ?? DEFAULT_APP_URL)
@@ -205,7 +208,7 @@ async function dryRun() {
   const tried = triedUrls(process.argv)
   for (const tag of tried) console.log(`   trying ${tag[1]} → ${tag[2]}`)
   event.tags.push(...tried)
-  await assertNoWordCollision(relay, event)
+  await assertNoWordCollision(new Relay(RELAY_URL, await testPerson(RELAY_URL)), event)
   console.log(failures === 0 ? '\nDry run: the manifest would publish.' : `\n${failures} check(s) FAILED.`)
   process.exit(failures === 0 ? 0 : 1)
 }
@@ -242,8 +245,6 @@ async function main() {
     process.exit(1)
   }
   const identity = manifestIdentity('publish')
-  const relay = new Relay(RELAY_URL, secretKeySigner(identity.secretKeyHex))
-
   console.log(`relay    ${RELAY_URL}`)
   console.log(`manifest ${identity.pubkey.slice(0, 16)}…  (31990:<pubkey>:${MANIFEST_D_TAG})\n`)
 
@@ -252,9 +253,13 @@ async function main() {
   assertUrlsAgree(RELAY_URL, process.env.APP_URL ?? DEFAULT_APP_URL)
   assertWidgetChains()
 
+  // Signed in before anything is published, so a run that cannot check the manifest does not send it.
+  const person = await testPerson(RELAY_URL)
+  const relay = new Relay(RELAY_URL, person)
   const event = buildManifest(identity.pubkey, Date.now(), process.env.APP_URL)
   await assertNoWordCollision(relay, event)
-  const published = await relay.publish(signEvent(event, identity.secretKeyHex))
+  const app = new Relay(RELAY_URL, secretKeySigner(identity.secretKeyHex))
+  const published = await app.publish(signEvent(event, identity.secretKeyHex))
   check('the relay accepts kind:31990', published.ok, published.reason ?? '')
   if (!published.ok) process.exit(1)
 
@@ -336,18 +341,41 @@ async function main() {
   )
 
   // ── The check that matters: can the projections be satisfied? ─────────────
-  // Publish one real project and one real issue, move the issue's status, then
-  // resolve every declared slot against the actual events.
-  const store = new Store(relay, secretKeySigner(identity.secretKeyHex))
+  const store = new Store(relay, person)
   // A project is filed into a team (FOL-2); a bare channel stands in for one here.
   const team = crypto.randomUUID()
   const teamCreated = await store.ensureFolder(team, `team-${team.slice(0, 8)}`)
   if (!teamCreated.ok) throw new Error(`the relay refused the fixture Folder team-${team.slice(0, 8)}: ${teamCreated.reason ?? 'no reason given'} — nothing else was published`)
+  // Taken back whatever the checks did: a run that stopped halfway used to leave its team in everyone's list.
+  const made: string[] = []
+  try {
+    await checkSlots(store, relay, person.pubkey, manifest, team, made)
+  } catch (error) {
+    check('a real project and issue could be made and read', false, (error as Error).message)
+  }
+  await removeFixtures(store, team, made)
+
+  console.log(
+    failures === 0
+      ? `\nManifest published and satisfiable. Address: 31990:${identity.pubkey}:${MANIFEST_D_TAG}`
+      : `\n${failures} check(s) FAILED.`,
+  )
+  process.exit(failures === 0 ? 0 : 1)
+}
+
+/**
+ * Publish one real project and one real issue, move the issue's status, then
+ * resolve every declared slot against the actual events. Each file goes on
+ * `made` as soon as it exists.
+ */
+async function checkSlots(store: Store, relay: Relay, person: string, manifest: ManifestContent, team: string, made: string[]): Promise<void> {
   const project = await store.createProject({ title: 'Payment integration', description: 'Stripe Checkout.', team: { folder: team, hasState: false } })
+  made.unshift(project.addr)
   const folder = project.folder
   const issue = await store.createIssue({ folder, title: 'Billing entry', description: 'Settings entry point.', projectAddr: project.addr, ref: 'PAY-1' })
+  made.unshift(issue.addr)
   await store.setField({ folder, target: issue.addr, field: 'status', value: 'in_progress' })
-  await store.setField({ folder, target: issue.addr, field: 'assignee', value: identity.pubkey })
+  await store.setField({ folder, target: issue.addr, field: 'assignee', value: person })
 
   /*
     `loadAll`, not `rawFolders([folder])`.
@@ -365,7 +393,7 @@ async function main() {
   */
   const raw = await store.rawFolders([folder])
   const [projectRoot] = await relay.query([
-    { kinds: [KIND.PROJECT], authors: [identity.pubkey], '#d': [project.id], limit: 1 },
+    { kinds: [KIND.PROJECT], authors: [person], '#d': [project.id], limit: 1 },
   ])
   const rootEvents = projectRoot ? [...raw, projectRoot] : raw
   const state = await store.loadAll()
@@ -488,62 +516,31 @@ async function main() {
     entries.every(([, values]) => values.some((v) => v.stage === 'dropped')),
     entries.map(([n, vs]) => `${n}:${vs.filter((v) => v.stage === 'dropped').map((v) => v.value).join('/') || 'none'}`).join(' '),
   )
+}
 
-  /*
-    Take the fixtures back out.
-
-    The checks above need *real* published events, which is the point — a
-    projection that resolves against a hand-built object proves nothing about
-    the relay. But the objects were only ever scaffolding, and until now the
-    script left them behind: four "Payment integration" projects and twelve
-    child events had accumulated on production by 2026-08-25, from runs going
-    back months, two of them created the same afternoon this cleanup was
-    written. They show up in every project list in both apps.
-
-    Deletable because the manifest key signs them and NIP-09 is author-scoped —
-    the same property that makes the agent's own writes permanent works in our
-    favour here. Addressable objects go by `a`, the change events by `e`.
-
-    Reported rather than checked: a failed cleanup is litter, not a wrong
-    manifest, and failing the run for it would bury the result that matters.
-  */
-  const removed: boolean[] = []
-  for (const addr of [issue.addr, project.addr]) {
-    // A delete is the `deleted` field (SPEC §6.5), anyone in the Folder's to make and Restore's to undo.
-    const result = await store.setField({ folder, target: addr, field: 'deleted', value: 'true', note: 'manifest verification fixture' })
-    removed.push(result.ok)
+/**
+ * Take the fixtures back out: each file, then the team it was filed into.
+ *
+ * The checks need *real* published events, since a projection that resolves
+ * against a hand-built object proves nothing about the relay. The objects are
+ * scaffolding, and everybody sees them in their lists until they go. A delete
+ * is the `deleted` field (SPEC §6.5). The team goes last, because the relay
+ * refuses a `kind:9008` while a file is still live under the `h` (buzz#16).
+ *
+ * Reported rather than checked: a failed cleanup is litter, not a wrong
+ * manifest, and failing the run for it would bury the result that matters.
+ */
+async function removeFixtures(store: Store, team: string, made: string[]): Promise<void> {
+  for (const target of made) {
+    const result = await store.setField({ folder: team, target, field: 'deleted', value: 'true', note: 'manifest verification fixture' })
+    console.log(result.ok ? `   removed ${target.slice(0, 14)}…` : `   ⚠ ${target} was not removed — ${result.reason ?? 'no reason given'}`)
   }
-  for (const e of raw.filter((x) => x.kind === KIND.CHANGE && x.pubkey === identity.pubkey)) {
-    const r = await relay.publish(signEvent(buildEventDeletion(identity.pubkey, Date.now(), { targetEventId: e.id }), identity.secretKeyHex))
-    removed.push(r.ok)
-  }
-  /*
-    And the team Folder the fixture project was filed into, last (SHI-27).
-
-    Every run used to leave its `team-…` channel behind, empty and listed in
-    every reader's Folders: 7 of them by 2026-10-02, and 19 `project-…` ones
-    from before FOL-2. Last, because the relay refuses a `kind:9008` while a
-    file is still live under the `h` (buzz#16) — and it is this key's own
-    channel, so the owner rule admits it.
-  */
-  const teamRemoved = await store.deleteFolder(team)
+  const removed = await store.deleteFolder(team)
   console.log(
-    removed.every(Boolean)
-      ? `\n   removed ${removed.length} verification fixture(s)`
-      : `\n   ⚠ ${removed.filter((x) => !x).length} of ${removed.length} fixture(s) could not be removed — check the workspace for stray "Payment integration" projects`,
+    removed.ok
+      ? `   removed its team, team-${team.slice(0, 8)}`
+      : `   ⚠ its team team-${team.slice(0, 8)} (${team}) was not removed — ${removed.reason ?? 'no reason given'}; it stays in every team list until QA-1 or an admin deletes it`,
   )
-  console.log(
-    teamRemoved.ok
-      ? `   removed its Folder team-${team.slice(0, 8)}`
-      : `   ⚠ its Folder team-${team.slice(0, 8)} (${team}) was not removed${teamRemoved.reason ? ` — ${teamRemoved.reason}` : ''}; it stays listed in every Folder list until a kind:9008 from this key removes it`,
-  )
-
-  console.log(
-    failures === 0
-      ? `\nManifest published and satisfiable. Address: 31990:${identity.pubkey}:${MANIFEST_D_TAG}`
-      : `\n${failures} check(s) FAILED.`,
-  )
-  process.exit(failures === 0 ? 0 : 1)
 }
 
 main().catch((error) => {
