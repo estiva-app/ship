@@ -25,6 +25,7 @@
 import {
   decideAfterRenewal,
   decideBoot,
+  SignedInAsSomeoneElse,
   type BootAction,
   type BootObservation,
   type Renewal,
@@ -140,6 +141,11 @@ async function act(action: BootAction, observation: BootObservation): Promise<Bo
         // a spent code left in the address bar invites a reload that fails again
         // for a different reason.
         clearQuery()
+        if (cause instanceof SignedInAsSomeoneElse) {
+          // Ship went back by itself and met another person: their click decides, on the page this one was on (PEEKS-32).
+          restoreRoute(cause.returnTo)
+          return { kind: 'shell', state: { phase: 'authenticating', reason: 'session_expired' } }
+        }
         stashShellReason('exchange_failed')
         return shell('exchange_failed', cause)
       }

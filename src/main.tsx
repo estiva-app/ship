@@ -20,7 +20,7 @@ import { bootAuth, enterFromShell } from './auth/boot'
 import { AuthShell } from './auth/AuthShell'
 import { SessionGate } from './auth/SessionGate'
 import { checkKeyWhileSignedOut } from './auth/deviceKeys'
-import { followOtherTabs, keepOwnDrafts } from './auth/estivaId'
+import { comeBack, followOtherTabs, keepOwnDrafts } from './auth/estivaId'
 import { ErrorBoundary } from '@estiva-app/ui'
 import { startErrorReports } from './lib/errorReports'
 import { startPageTimings } from './lib/pageTimings'
@@ -60,8 +60,9 @@ void (async () => {
   }
 
   if (boot.kind === 'shell') {
-    // Signed out: on Safari, the copy of the key in Ship's frame is wiped too (PEEKS-7).
-    checkKeyWhileSignedOut()
+    // Back by itself once its person signs in again in any app (PEEKS-32); on Safari, a sign-out wipes the key in Ship's
+    // frame too (PEEKS-7).
+    checkKeyWhileSignedOut('reason' in boot.state ? comeBack(boot.state.reason) : undefined)
     root.render(
       <StrictMode>
         <ErrorBoundary label="app" fallbackClassName="h-screen flex flex-col">

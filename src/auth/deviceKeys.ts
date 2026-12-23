@@ -14,7 +14,7 @@
  * reported, and the hook its {@link KeyGate} reads.
  */
 import { useSyncExternalStore } from 'react'
-import { deviceKeys, frameTransport, signViaEstivaId, type DeviceKeys, type FrameHost } from '@estiva-app/identity'
+import { deviceKeys, frameTransport, signViaEstivaId, type ComeBack, type DeviceKeys, type FrameHost } from '@estiva-app/identity'
 import type { SignedEvent, UnsignedEvent } from '@estiva-app/protocol'
 import { waitingOn } from '@estiva-app/platform'
 import { ID_CONFIG } from '../config'
@@ -108,8 +108,11 @@ export const tapFrameUrl = (): string => keys().tapFrameUrl()
 /** Signed out from Ship: the key is expected to be gone, so a later lock is no loss. Only on that click. */
 export const forgetKeyAnswered = (): void => keys().forgetKeyAnswered()
 
-/** On Ship's sign-in screen: on Safari, a sign-out of Estiva ID also wipes the key in Ship's frame. Returns the cleanup. */
-export const checkKeyWhileSignedOut = (): (() => void) => keys().checkWhileSignedOut()
+/**
+ * On Ship's sign-in screen: with `back`, Ship goes back by itself once its person signs in again in any app (PEEKS-32).
+ * On Safari, a sign-out of Estiva ID also wipes the key in Ship's frame. Returns the cleanup.
+ */
+export const checkKeyWhileSignedOut = (back?: ComeBack): (() => void) => keys().checkWhileSignedOut(back)
 
 export const signOnDevice = (unsigned: UnsignedEvent, token: string, expectedPubkey?: string) =>
   keys().sign(unsigned, token, expectedPubkey)
