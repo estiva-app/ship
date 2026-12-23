@@ -1,7 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { resetRelayBudget } from '@/lib/relayBudget'
 import { publishReadState } from './readStateSync'
 import { signer, store } from './store'
+
+const signedOut = vi.hoisted(() => ({ startingOver: false }))
+vi.mock('@estiva-app/identity', async (original) => ({
+  ...(await original<object>()),
+  isStartingOver: () => signedOut.startingOver,
+}))
 
 /*
   SHI-69. 20 Nov, 19:51: a person past the relay's 300 requests a minute archived a project and Ship said "Not
@@ -73,6 +79,17 @@ describe('a change past the per-minute limit', () => {
     expect(leavingAsks()).toBe(true)
     expect((await settled(archive)).ok).toBe(true)
     expect(leavingAsks()).toBe(false)
+  })
+
+  it('does not ask when the page goes because somebody signed out, where Cancel would keep it', async () => {
+    relayAnswering([{ status: 429, body: QUOTA }, { status: 200, body: TAKEN }])
+    const archive = store.archiveFolder(ARCHIVE)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(leavingAsks()).toBe(true)
+    signedOut.startingOver = true
+    onTestFinished(() => void (signedOut.startingOver = false))
+    expect(leavingAsks()).toBe(false)
+    await settled(archive)
   })
 
   it('gives up after a little over a minute and hands the refusal to the screen, which says it as before', async () => {

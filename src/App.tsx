@@ -81,7 +81,7 @@ import { ensureTopics, prefetchTopics } from '@/api/topics'
 import { useSidebarTopics } from '@/api/useSidebarTopics'
 import { isTopicAddress } from '@/lib/topicLinks'
 import { ID_CONFIG, RELAY_URL } from './config'
-import { beginSignIn, beginSignOut, signInAvailable, signedIn } from './auth/estivaId'
+import { beginSignIn, beginSignOut, noteSignOut, signInAvailable, signedIn } from './auth/estivaId'
 import { forgetKeyAnswered, useSignerSilent } from './auth/deviceKeys'
 import { clearDeviceCopy } from './nostr/deviceCopy'
 import { type FolderSummary } from '@estiva-app/interop'
@@ -269,6 +269,7 @@ function Shell() {
                 // The key is expected to go with the sign-in: a later lock on this browser is no loss (PEEKS-7).
                 onSignOut: signedIn()
                   ? () => {
+                      noteSignOut()
                       forgetKeyAnswered()
                       void clearDeviceCopy().then(beginSignOut)
                     }

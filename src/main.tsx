@@ -12,6 +12,7 @@
  * anonymous reader may see, and the only symptom is that you are not who you
  * just signed in as.
  */
+import './auth/forgetFirst'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
@@ -19,7 +20,7 @@ import { bootAuth, enterFromShell } from './auth/boot'
 import { AuthShell } from './auth/AuthShell'
 import { SessionGate } from './auth/SessionGate'
 import { checkKeyWhileSignedOut } from './auth/deviceKeys'
-import { followOtherTabs } from './auth/estivaId'
+import { followOtherTabs, keepOwnDrafts } from './auth/estivaId'
 import { ErrorBoundary } from '@estiva-app/ui'
 import { startErrorReports } from './lib/errorReports'
 import { startPageTimings } from './lib/pageTimings'
@@ -73,6 +74,7 @@ void (async () => {
 
   // Imported here, not at the top: see the note above on boot order.
   // Nothing comes back when the app's own file was replaced by a deploy: the page is already reloading (SHIP-T).
+  keepOwnDrafts()
   const app = await import('./App.tsx')
   if (!app) return
   const App = app.default

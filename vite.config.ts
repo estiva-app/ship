@@ -80,6 +80,8 @@ export default defineConfig({
     // Served beside the bundle so Sentry turns a report's frames into readable
     // code (PROD-4). The repo is public, so they show nothing new.
     sourcemap: true,
+    // The signed-out page is a page of its own: it starts none of the app (LEAFO-12).
+    rollupOptions: { input: { main: 'index.html', signedOut: 'signed-out.html' } },
   },
   resolve: {
     alias: {

@@ -1,4 +1,5 @@
 import { KIND_BARE_FILE, type ReadTopic, type TopicsRead } from '@estiva-app/interop'
+import { ID_CONFIG } from '@/config'
 import { href } from '@/router'
 import { dOf, pagePathOf } from './fileLinks'
 import { safeLink } from './handoff'
@@ -40,12 +41,14 @@ export function topicInPeek(openUrl: string | undefined, address: string, title:
  * Whether a link is on a host beside this one, under the same parent domain
  * (`peek.estiva.app` from `ship.estiva.app`): the only place a page may send
  * the reader without a click. Peek's link comes from the newest manifest any
- * member may publish (until WOR-2), so anywhere else it stays a link.
+ * member may publish (until WOR-2), so anywhere else it stays a link. Never
+ * Estiva ID, whose pages act on the sign-in.
  */
-export function isSiblingHost(url: string, here: string): boolean {
+export function isSiblingHost(url: string, here: string, identity = ID_CONFIG?.base): boolean {
   const parent = here.split('.').slice(1).join('.')
   if (!parent.includes('.')) return false
   const host = new URL(url).hostname
+  if (identity && host === new URL(identity).hostname) return false
   return host !== here && host.endsWith(`.${parent}`) && host.split('.').length === here.split('.').length
 }
 

@@ -25,6 +25,10 @@ describe('where a space may send the reader without a click', () => {
     }
   })
 
+  it('never to Estiva ID, whose pages act on the sign-in', () => {
+    expect(isSiblingHost('https://id.estiva.app/logout', 'ship.estiva.app', 'https://id.estiva.app')).toBe(false)
+  })
+
   it('never on a host with no parent domain of its own, as on a laptop', () => {
     expect(isSiblingHost('https://peek.localhost/topic/bugs-x', 'localhost')).toBe(false)
   })
