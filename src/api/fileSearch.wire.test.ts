@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { addedApps } from '@/test/addedApps'
 
 /*
   ALO-5: `[`'s search and the reads of files by address, at the wire — the
@@ -96,7 +97,7 @@ beforeEach(() => {
   asked.length = 0
   searched = []
   const unsigned = buildManifest(OWNER, Date.now())
-  held.push(event(unsigned.kind, unsigned.tags, unsigned.content), project('p1', 'Launch plan', 'First block.\nThird block mentions quoxalbit'))
+  held.push(addedApps(OWNER, 'b'.repeat(64)), event(unsigned.kind, unsigned.tags, unsigned.content), project('p1', 'Launch plan', 'First block.\nThird block mentions quoxalbit'))
   // An app that draws every file's text (the `document` aspect), as Leaf does: held from the first read, since the
   // listings are read once per page.
   const leaf = buildManifest('b'.repeat(64), Date.now())

@@ -31,6 +31,7 @@ import {
   createPeopleCache,
   createProjectionCache,
   peopleViaRelay,
+  readAllManifests,
   listFolders,
   topLevelFolders,
   nestingOf,
@@ -215,6 +216,10 @@ export function firstLoad(reader: 'workspace' | 'listing'): QueryFn | undefined 
 const manifests = createProjectionCache()
 /** Manifests as the copy on the device holds them, for `cardsFromCopy` only: never the relay's cache above. */
 const copyManifests = createProjectionCache()
+
+/** The manifests of the apps the workspace added, from the sweep every card here already reads (SPEC §2.1). */
+// why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-counts-only-once-the-workspace-adds-it.md
+export const readManifests = () => readAllManifests(query, manifests)
 
 /** Forgets the tab's manifests, for a test that publishes its own: the cache keeps a whole sweep (interop 0.118). */
 export function forgetManifestsForTests(): void {

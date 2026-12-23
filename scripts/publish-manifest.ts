@@ -46,10 +46,9 @@ import {
 import { Store } from '../src/nostr/store'
 import { buildDeletion as buildEventDeletion } from '@estiva-app/protocol'
 import { KIND } from '../src/nostr/kinds'
-import { KIND_MEMBERSHIP_LIST } from '@estiva-app/conversation'
-import { widgetChainProblem, CLOSED_WIDGETS } from '@estiva-app/interop'
+import { ADDED_APPS_FILTER, CLOSED_WIDGETS, fromAddedApps, widgetChainProblem } from '@estiva-app/interop'
 import { MANIFEST_ADDRESS } from '../src/nostr/manifest-address'
-import { fromAddedApps, wordCollisions } from '../src/lib/typeWords'
+import { wordCollisions } from '../src/lib/typeWords'
 import { readManifestKey, type ManifestKey } from './manifest-key'
 
 const RELAY_URL = process.env.RELAY_URL ?? 'http://localhost:3000'
@@ -172,11 +171,7 @@ async function checkListSlot(
  * without the workspace's list there is no telling which those are, so it stops.
  */
 async function assertNoWordCollision(relay: Relay, own: { pubkey: string; tags: string[][] }): Promise<void> {
-  const [all, [list]] = await Promise.all([
-    relay.query([{ kinds: [31990], limit: 500 }]),
-    relay.query([{ kinds: [KIND_MEMBERSHIP_LIST], limit: 1 }]),
-  ])
-  const counted = fromAddedApps(all, list)
+  const counted = fromAddedApps(await relay.query([{ kinds: [31990], limit: 500 }, ADDED_APPS_FILTER]))
   if (!counted) {
     console.error("\n✋ Refusing to publish. The relay gave no list of the workspace's apps, so a type word another app holds cannot be ruled out.\n")
     process.exit(1)
