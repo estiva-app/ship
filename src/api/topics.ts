@@ -94,47 +94,39 @@ held.subscribe(() => {
   offerLatest(read)
 })
 
-/** How old the topics may be when `[`'s list opens before they are read again: one may have been archived since. */
-const OFFERED_FRESH_MS = 5 * 60_000
 /**
  * `[`'s own later reads, beside `held`: the sidebar draws its five from the page read that landed last, so a read made
  * by typing `[` would move them while you work.
  */
 const readForList = createRetryingRead<TopicsRead>({ retryable: () => false })
 /** What `[`'s list offers: whichever read landed last, and when. */
-let offered: TopicsRead | undefined
-let offeredFrom: TopicsRead | undefined
-let offeredAt = 0
+let offered: { read: TopicsRead; at: number } | undefined
 function offerLatest(read: TopicsRead | undefined): void {
-  if (!read || read === offeredFrom) return
-  offered = offeredFrom = read
-  offeredAt = Date.now()
+  if (read && read !== offered?.read) offered = { read, at: Date.now() }
 }
 readForList.subscribe(() => {
   const read = readForList.snapshot().value
-  if (!read || read === offeredFrom) return
+  if (!read || read === offered?.read) return
   offerLatest(read)
   knowSpaces(read)
 })
 
 /**
- * Every topic for `[`'s list (PEE-118): asked for when that list opens, never by a page's load, and again only when
- * what the tab holds is {@link OFFERED_FRESH_MS} old. Nothing once the relay says you are no longer a member.
- *
- * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/someone-you-remove-loses-access-at-once.md
+ * Every topic for `[`'s list (PEE-118), as Ship reads and holds them: when they are asked for, and when none is left to
+ * offer, is `referenceFiles`' in `@estiva-app/conversation` (PEE-126).
  */
 export const everyTopic = {
   subscribe(listener: () => void): () => void {
     const stops = [held.subscribe(listener), readForList.subscribe(listener)]
     return () => stops.forEach((stop) => stop())
   },
-  now: (): TopicsRead | undefined => offered,
-  ask(): void {
+  now: () => offered,
+  ask(refused: (error: unknown) => void): void {
     if (!held.snapshot().value) void held.ensure(readEvery)
-    else if (!offered || Date.now() - offeredAt >= OFFERED_FRESH_MS)
+    else
       void readForList.reload(() =>
         readAllTopics().catch((error: unknown) => {
-          if (/membership[_ ]required/i.test(error instanceof Error ? error.message : String(error))) offered = undefined
+          refused(error)
           throw error
         }),
       )
@@ -153,8 +145,7 @@ async function topicsFresh(): Promise<TopicsRead> {
 export function resetTopicsForTests(): void {
   held.clear()
   readForList.clear()
-  offered = offeredFrom = undefined
-  offeredAt = 0
+  offered = undefined
   yourRead.clear()
   yoursReadAt = 0
   activity.reset()
