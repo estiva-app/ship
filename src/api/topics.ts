@@ -31,12 +31,15 @@ import { BUSY_WAIT_MS, readPastLimit } from './waitedRead'
  *
  * why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/a-busy-relay-says-it-is-busy.md
  */
+const isTimeout = (error: unknown): boolean => error instanceof Error && error.name === 'TimeoutError'
+
 function waitingOut(now: () => number = () => Date.now()) {
   let busySince: number | undefined
   return {
     retryable: (error: unknown): boolean => {
       if (isRateLimited(error instanceof Error ? error.message : String(error))) return true
-      if (!isRelayBusy(error)) {
+      // A relay too slow to answer (`answerWithin`) is waited out as a busy one is, never asked for good.
+      if (!isRelayBusy(error) && !isTimeout(error)) {
         busySince = undefined
         return failedOnTheWay(error)
       }
@@ -460,9 +463,15 @@ export function useMuted(on = true): { muted: ReadonlySet<string> | undefined; s
 export const REREAD_AFTER_MS = 60_000
 
 /** A per-topic answer as a page draws it: `undefined` while it is read, `failed` when it did not land. */
+/** How long after a dropped read it is asked again, and the longest wait between two asks. */
+const DROPPED_AGAIN_MS = 5_000
+const DROPPED_AGAIN_MAX_MS = 60_000
+
 export interface PerTopic<T> {
   values: ReadonlyMap<string, T> | undefined
   failed: boolean
+  /** `failed`, and asked again by itself: the read got no answer (LFB-40). */
+  retrying: boolean
   retry: () => void
 }
 
@@ -473,6 +482,9 @@ export interface PerTopic<T> {
  * to the tab, {@link REREAD_AFTER_MS} after the last read, and never while
  * you are working in it: a topic moves on the next open or the next return,
  * not under the pointer (Miky, 6 Nov). No live watch.
+ *
+ * A read that got no answer, the network gone, is asked again until one lands: {@link DROPPED_AGAIN_MS} later, then
+ * twice as long each time (LFB-40).
  */
 function perTopicRead<T>(
   read: (topics: ReadTopic[]) => Promise<ReadonlyMap<string, T>>,
@@ -494,6 +506,12 @@ function perTopicRead<T>(
   const drawnFromCopy = new Set<string>()
   const waiting = new Map<string, T>()
   const failed = new Set<string>()
+  /** The dropped reads waiting to be asked again, and how long each waits. */
+  const again = new Map<string, { timer: ReturnType<typeof setTimeout>; wait: number }>()
+  const forget = (key: string) => {
+    clearTimeout(again.get(key)?.timer)
+    again.delete(key)
+  }
   const inFlight = new Map<string, Promise<void>>()
   /** When each topic's answer was last read, by its address. */
   const readAt = new Map<string, number>()
@@ -529,11 +547,21 @@ function perTopicRead<T>(
           values = new Map([...values, ...[...next].filter(([address]) => !drawnFromCopy.has(address))])
           stampLanding(values)
           failed.delete(key)
+          forget(key)
           for (const address of next.keys()) readAt.set(address, Date.now())
         },
         (error: unknown) => {
           console.warn('[topics] could not read:', error)
           failed.add(key)
+          const wait = Math.min((again.get(key)?.wait ?? DROPPED_AGAIN_MS / 2) * 2, DROPPED_AGAIN_MAX_MS)
+          forget(key)
+          if (!failedOnTheWay(error) || isTimeout(error)) return
+          const timer = setTimeout(() => {
+            // Nobody draws it any more, or another read answered every one of them since.
+            if (listeners.size === 0 || topics.every((topic) => readAt.has(topic.address))) forget(key)
+            else void load(key, topics)
+          }, wait)
+          again.set(key, { timer, wait })
         },
       )
       .finally(() => {
@@ -550,6 +578,7 @@ function perTopicRead<T>(
       drawnFromCopy.clear()
       waiting.clear()
       failed.clear()
+      for (const key of [...again.keys()]) forget(key)
       inFlight.clear()
       readAt.clear()
     },
@@ -602,6 +631,7 @@ function perTopicRead<T>(
       return {
         values: all || drew.current ? values : undefined,
         failed: !all && !drew.current && key !== undefined && failed.has(missingKey()),
+        retrying: again.has(missingKey()),
         retry: () => {
           const missing = asked().filter((topic) => !values.has(topic.address))
           if (missing.length > 0) void load(missingKey(), missing)
