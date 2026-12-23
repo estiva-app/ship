@@ -68,14 +68,16 @@ export function ShipRichText({
  * A block missing a REQUIRED field is left to the package, which draws its
  * words: §13.3 calls it malformed and asks for the inline text rather than a
  * broken file.
+ *
+ * `wide` is a description's own text, where a picture takes the whole width (LFB-36). A card's or a message's stays small.
  */
-export function drawAttachment(block: RichTextBlock) {
+export function drawAttachment(block: RichTextBlock, { wide = false }: { wide?: boolean } = {}) {
   if (block.type !== 'attachment') return undefined
   const file = imetaFromAttrs(block.attrs)
   if (!file) return undefined
   return (
     <div key={block.id} data-block-id={block.id}>
-      <Attachment file={file} />
+      <Attachment file={file} wide={wide} />
     </div>
   )
 }
