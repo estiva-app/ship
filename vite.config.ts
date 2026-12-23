@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { savedScreenScript } from '@estiva-app/platform/saved-screen'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
@@ -55,6 +56,14 @@ function versionFile(): Plugin {
   }
 }
 
+/** The script that shows a screen as it was last seen, before the app has loaded (`src/lib/savedScreen.ts`). */
+function savedScreenInPage(): Plugin {
+  return {
+    name: 'saved-screen',
+    transformIndexHtml: () => [{ tag: 'script', children: savedScreenScript('ship'), injectTo: 'body' }],
+  }
+}
+
 // `react` is deduped because @estiva-app/ui declares it a peer: two copies in
 // one tree is the "invalid hook call" crash, which appears at runtime and not
 // at build time. The package itself needs no `fs.allow` entry — it installs
@@ -72,7 +81,7 @@ function versionFile(): Plugin {
 // `emptyOutDir` is said out loud rather than left to Vite's default: a stale
 // file left in dist/ship would go into the image.
 export default defineConfig({
-  plugins: [react(), versionFile()],
+  plugins: [react(), versionFile(), savedScreenInPage()],
   define: BUILD_DEFINES,
   build: {
     outDir: 'dist/ship',
