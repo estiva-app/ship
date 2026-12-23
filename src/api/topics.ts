@@ -3,7 +3,7 @@ import { createRetryingRead } from '@estiva-app/platform'
 import { activityTopics, addableTopics, readTopicActivity, type ReadTopic, type TopicsRead, type YourTopicsRead } from '@estiva-app/interop'
 import { fromCopy, readAllTopics, readSidebarTopics, readTopicDocuments, readTopicMembers, readTopicPlace, topicAsDrawn, type ForeignObject, type FolderSummary, type TopicOfFile } from './foreign'
 import { keepsCopy } from './index'
-import { knowSpaces, knowSpacesAmong } from '@/lib/topicLinks'
+import { knowSpaces } from '@/lib/topicLinks'
 import { foldersNow, heldFolders } from './useFolders'
 import { useLandedReadState } from './readStateSync'
 import { readMuted } from './useFeedJudges'
@@ -152,7 +152,7 @@ export function resetTopicsForTests(): void {
   members.reset()
   mutes.reset()
   choices = undefined
-  knowSpaces({ topics: [] } as unknown as TopicsRead)
+  knowSpaces({ topics: [] })
 }
 
 /** The Topics page's read: `undefined` while the first one is out, `failed` when it did not land. */
@@ -216,8 +216,8 @@ const readYours = yoursWait.landing(async () => {
   yoursReadAt = Date.now()
   const asked = mutes.ticket()
   const read = await readSidebarTopics((ciphertext) => nip44.decrypt(ciphertext))
-  // Which of yours are spaces, for every link to one; and the mute list it opened, for the tab's one list.
-  knowSpacesAmong(read.topics)
+  // Which topics are a team's, for every link to one; and the mute list it opened, for the tab's one list.
+  knowSpaces(read)
   if (read.muted) mutes.give(read.muted, asked)
   return read
 })
@@ -226,7 +226,8 @@ const readYours = yoursWait.landing(async () => {
 const topicsFromCopy = copyFirst(() => readAllTopics('copy'))
 const yoursFromCopy = copyFirst(async () => {
   const read = await readSidebarTopics((ciphertext) => nip44.decrypt(ciphertext), 'copy')
-  knowSpacesAmong(read.topics)
+  // Never the copy's over the relay's, when the copy is the slower one.
+  if (!yourRead.snapshot().value) knowSpaces(read)
   return read
 })
 

@@ -10,6 +10,7 @@ import { useParentArchive } from '@/api/useParentArchive'
 import { peopleOnlyOf, useWorkspacePeople } from '@/components/editing/mentionables'
 import { cardShapes } from '@/lib/cardShapes'
 import { hrefOf, linkedKindOf, linkStateOf, notAvailable } from '@/lib/linked'
+import { useKnownSpaces } from '@/lib/topicLinks'
 import { dOf } from '@/lib/fileLinks'
 import { isOwnKind } from '@/lib/ownKinds'
 import { writtenLink } from '@/api/linkCards'
@@ -58,6 +59,7 @@ export function MessageChip({
   opensAt?: string
 }) {
   const deleted = useDeleted(uri, isAbsent(uri, object))
+  useKnownSpaces()
   if (/^nostr:npub1/i.test(uri)) return <Reference uri={uri} nameOf={nameOf} urgent={urgent} />
   return <LinkChip link={openingAt(linkStateOf(uri, deleted ? null : object, undefined, { url: opensAt, deleted }), opensAt)} preview={preview} />
 }
@@ -78,6 +80,7 @@ export function MessageRow({
 }) {
   const conversation = useConversationOf(unreadable ? undefined : object)
   const deleted = useDeleted(uri, !unreadable && isAbsent(uri, object))
+  useKnownSpaces()
   return (
     <div data-link-row>
       <LinkRow link={unreadable ? notAvailable(uri, { url: opensAt }) : openingAt(linkStateOf(uri, deleted ? null : object, { conversation }, { url: opensAt, deleted }), opensAt)} />
@@ -231,6 +234,7 @@ function CardBox({
   const conversation = useConversationOf(object)
   // Deleted, as a trusted deletion naming it says, or only not this reader's to see (SPEC §13.6.1).
   const deleted = useDeleted(uri, !failed && isAbsent(uri, object))
+  useKnownSpaces()
 
   let link: LinkState
   if (object === undefined) {

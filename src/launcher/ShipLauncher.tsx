@@ -25,7 +25,7 @@ import { referenceOfValue } from '@/components/conversations/shared'
 import { useReportFailure } from '@/lib/failureReports'
 import { dOf } from '@/lib/fileLinks'
 import { linkStateOf } from '@/lib/linked'
-import { isSiblingHost, isTopicAddress, topicHref } from '@/lib/topicLinks'
+import { isSiblingHost, isTopicAddress, topicHref, useKnownSpaces } from '@/lib/topicLinks'
 import { go, navigateTo, useRoute } from '@/router'
 import { askForm, formHere } from './forms'
 import { blockOfPart, cursorBlockAtOpen, draftComment, insertIntoDescription, openFileNow, PASSAGE, showPart } from './openFile'
@@ -188,6 +188,7 @@ export function ShipLauncher({ people, say, ...box }: KeptLauncherBox<LauncherCo
   const route = useRoute()
   const open = openFileNow()
   const form = useShipForm()
+  const isSpace = useKnownSpaces()
   const host: LauncherHost = {
     apps: APPS,
     mark: () => null,
@@ -198,7 +199,8 @@ export function ShipLauncher({ people, say, ...box }: KeptLauncherBox<LauncherCo
     people: /\/\/ship\./.test(window.location.origin) ? people : [],
     openPerson,
     file: {
-      glyph: (id) => thingKindOf(kindOf(id)),
+      // A team's topic wears its #, an initiative ◎, as the `[` list draws them (PEE-127).
+      glyph: (id) => (isSpace(id) ? 'space' : thingKindOf(kindOf(id))),
       open: (id, title) => openFile(id, title, () => say(`${title || 'That file'} cannot be opened from Ship.`)),
       isOpen: (id) => (route.name === 'issue' || route.name === 'project') && route.d === dOf(id),
       preview: (id) => (isTopicAddress(id) ? null : <FilePreview address={id} />),

@@ -3,6 +3,7 @@ import { LinkCard, LinkRow } from '@estiva-app/ui'
 import { pickWidget } from '@/api/foreign'
 import type { ForeignObject as ForeignObjectData } from '@/api/foreign'
 import { linkStateOf } from '@/lib/linked'
+import { useKnownSpaces } from '@/lib/topicLinks'
 import { conversationHref } from './MessageLinks'
 
 /**
@@ -35,6 +36,7 @@ export interface ForeignObjectProps {
 }
 
 export function ForeignObject({ object, conversations, row = false }: ForeignObjectProps) {
+  useKnownSpaces()
   const picked = pickWidget(object.widget, IMPLEMENTED, 'card')
   const widget = row || picked !== 'card' ? 'row' : 'card'
   // The count opens the conversation: only where there is one to open.
