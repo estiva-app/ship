@@ -38,7 +38,7 @@ const { READER, RELAY, TEAM, LEAF, published, teams, leaf, signing } = vi.hoiste
     published: [] as SignedEvent[],
     teams: { list: [] as { id: string; name?: string; hasState: boolean; listedIn?: string[]; archived?: { by: string; at: number } }[] },
     signing: { refuse: 0 },
-    leaf: { manifest, added: true },
+    leaf: { manifest, added: true, listed: true },
   }
 })
 
@@ -63,7 +63,7 @@ vi.mock('./store', () => ({
       filters.some((f) => f.kinds?.includes(31990))
         ? [
             { kind: 31990, pubkey: LEAF.split(':')[1], created_at: 1, tags: [['d', 'estiva-leaf']], content: JSON.stringify(leaf.manifest), id: 'm'.repeat(64), sig: '' },
-            addedApps(...(leaf.added ? [LEAF.split(':')[1]] : [])),
+            ...(leaf.listed ? [addedApps(...(leaf.added ? [LEAF.split(':')[1]] : []))] : []),
           ]
         : filters.some((f) => f.kinds?.includes(39000))
           ? [{ kind: 39000, pubkey: RELAY, created_at: 1, tags: [['d', TEAM]], content: '', id: 't'.repeat(64), sig: '' }]
@@ -95,6 +95,7 @@ beforeEach(() => {
   published.length = 0
   signing.refuse = 0
   leaf.added = true
+  leaf.listed = true
   // What the listing really holds: a team, a Peek topic listed in it, and an archived team.
   teams.list = [
     { id: TEAM, name: 'Ops', hasState: true },
@@ -140,6 +141,13 @@ describe("Ship's ⌘K makes a Leaf document by Leaf's declared New document (KIN
 
   it('makes nothing with text when the workspace removed the app since the launcher offered it, though its manifest is still stored', async () => {
     leaf.added = false
+    const result = await applyCreation({ naddr: inOps, actionId: 'add-document', declaredBy: LEAF, value: { title: 'Launch decisions', description: 'We launch on 3 December.' } })
+    expect(result).toEqual({ ok: false, reason: 'Its app does not take this text from Ship yet, so nothing was made.' })
+    expect(published).toEqual([])
+  })
+
+  it('makes nothing with text when the relay answers without the workspace’s list: nothing says the app is added', async () => {
+    leaf.listed = false
     const result = await applyCreation({ naddr: inOps, actionId: 'add-document', declaredBy: LEAF, value: { title: 'Launch decisions', description: 'We launch on 3 December.' } })
     expect(result).toEqual({ ok: false, reason: 'Its app does not take this text from Ship yet, so nothing was made.' })
     expect(published).toEqual([])
