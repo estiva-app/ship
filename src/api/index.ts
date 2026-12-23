@@ -13,7 +13,7 @@
 import type { ThreadsWanted, WorkspaceEvents } from '../nostr/store'
 import type { Directory } from '../nostr/profiles'
 import type { ForeignObject } from '@estiva-app/interop'
-import { ARTIFACT_TYPE, RelayBusyError, addrToNaddr, naddrToAddr } from '@estiva-app/protocol'
+import { ARTIFACT_TYPE, FILE_KINDS, RelayBusyError, addrToNaddr, naddrToAddr } from '@estiva-app/protocol'
 
 export type { Change, Issue, Project } from '../nostr/files'
 export type { Conversation, Message } from '../nostr/conversations'
@@ -311,6 +311,8 @@ export async function resolveInbound(
   if (!linked.startsWith(`${KIND.ISSUE}:`) && type !== HIGHLIGHT_TYPE && type !== ARTIFACT_TYPE) {
     // A read that failed throws, and is asked again; it is never "no app opens it".
     const file = await resolveForeign(linked, { full: true })
+    // Readable, and no reading of it: the list of apps was not heard, which is asked again as a busy server is.
+    if (!file && FILE_KINDS.includes(Number(linked.split(':')[0]))) throw new RelayBusyError(503)
     return file?.unclaimed ? { addr: linked, kind: 'plain', file } : null
   }
   /*

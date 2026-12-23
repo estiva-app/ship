@@ -352,7 +352,7 @@ function Shell() {
               {/* Waiting out the person's minute (busy) is still loading: the page's shape, not a blank page (SHI-61). */}
               <DrawnFromCopy.Provider value={!!fromCopy}>
                 <TeamsYouAreIn.Provider value={teamsYouAreIn}>
-                  {inbound.plain ? <PlainFile file={inbound.plain} /> : <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />}
+                  {inbound.plain ? <PlainFile file={inbound.plain} nameOf={directory.nameOf} /> : <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />}
                 </TeamsYouAreIn.Provider>
               </DrawnFromCopy.Provider>
             </ErrorBoundary>
@@ -425,7 +425,7 @@ function Page({ route, state, loading, partial, directory, teams, folders, archi
   */
   if (route.name === 'folder') return <FolderPage id={route.id} folders={folders} directory={directory} state={state} archives={archives} say={say} />
   // Another app's file is not Ship's fold either: it resolves on its own (PRO-22).
-  if (route.name === 'elsewhere') return <HandoffPage word={route.word} fileRef={route.ref} query={route.query} />
+  if (route.name === 'elsewhere') return <HandoffPage word={route.word} fileRef={route.ref} query={route.query} nameOf={directory.nameOf} />
   if (!state && loading) return <PageSkeleton {...skeletonFor(route, storedLayout() === 'cards')} />
   if (!state || !archives) return null
   // A Folder's Projects and Issues are placed by the Folders' listing: until it lands, what is in the Folder is unknown, not nothing (SHIPS-5).

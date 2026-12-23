@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { addrToNaddr } from '@estiva-app/protocol'
+import { addrToNaddr, RelayBusyError } from '@estiva-app/protocol'
 
 /*
   6d75ae75: a link to a 30852 opens what it is. An Artifact is a page Leaf draws whole, so Ship's link to one (a `[`
@@ -65,7 +65,12 @@ describe('a link to a file no app the workspace added opens (fb6e45f8)', () => {
   })
 
   it('whose read failed is asked again, never drawn as a file no app opens', async () => {
-    vi.mocked(resolveForeign).mockRejectedValueOnce(new Error('busy'))
-    await expect(resolveInbound(addrToNaddr(INVOICE))).rejects.toThrow('busy')
+    vi.mocked(resolveForeign).mockRejectedValueOnce(new Error('refused'))
+    await expect(resolveInbound(addrToNaddr(INVOICE))).rejects.toThrow('refused')
+  })
+
+  it('is a busy server’s answer, asked again, when the list of apps was not heard: never "you may not have access"', async () => {
+    vi.mocked(resolveForeign).mockResolvedValueOnce(null)
+    await expect(resolveInbound(addrToNaddr(INVOICE))).rejects.toThrow(RelayBusyError)
   })
 })

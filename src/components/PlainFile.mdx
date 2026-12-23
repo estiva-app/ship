@@ -21,10 +21,11 @@ its `/o/…` link (`App`) or its word's link (`HandoffPage`).
 ## How
 
 ```tsx
-<PlainFile file={object} />
+<PlainFile file={object} nameOf={directory.nameOf} />
 ```
 
 ## What it owns
 
 - The line's words, the same in every app: "No app here opens this file."
+- That it is archived or deleted, by whom and when, with no Restore or Unarchive.
 - No action and no link: the removed app's site is not offered.
