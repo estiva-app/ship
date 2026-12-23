@@ -61,13 +61,11 @@ import { createEstivaId, type Renewal, type ShellReason, type StoredToken } from
 import { waitingOn } from '@estiva-app/platform'
 import { forgetHeldSends, leavingToSignIn } from '@estiva-app/ui'
 import { ID_CONFIG } from '../config'
-import { forgetHeldTyping, holdTyping, holdTypingFor } from './heldTyping'
+import { draftsBelongTo } from '@estiva-app/conversation'
+import { forgetTyped } from './forgetTyped'
+import { holdTyping, holdTypingFor } from './heldTyping'
+import { KEY_PREFIX, SIGNED_OUT_KEY, TOKEN_KEY } from './sessionKey'
 
-/** Where the package keeps the session: `<keyPrefix>.token`, in `localStorage`, shared by every tab. */
-const KEY_PREFIX = 'ship.estiva-id'
-const TOKEN_KEY = `${KEY_PREFIX}.token`
-/** When a tab last signed out, so another tab can tell a sign-out from a refused renewal: both clear the token. */
-const SIGNED_OUT_KEY = `${KEY_PREFIX}.signed-out`
 
 function signedOutJustNow(): boolean {
   try {
@@ -289,6 +287,7 @@ export function followOtherTabs(): () => void {
   if (!client || typeof window === 'undefined') return () => {}
   const person = client.storedToken()?.pubkey
   holdTypingFor(person)
+  if (person) draftsBelongTo(window.localStorage, person)
   const follow = (event: StorageEvent) => {
     if (event.storageArea !== window.localStorage || (event.key !== TOKEN_KEY && event.key !== null)) return
     const token = client.storedToken()
@@ -356,7 +355,7 @@ export async function beginSignIn(options: { silent?: boolean } = {}): Promise<v
  * person straight back in. The cookie can only be reached by going there.
  */
 export function beginSignOut(): void {
-  forgetHeldTyping()
+  forgetTyped()
   // Before the token goes, so the other tabs read its removal as a sign-out and hold nothing.
   try {
     localStorage.setItem(SIGNED_OUT_KEY, String(Date.now()))
