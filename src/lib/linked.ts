@@ -7,6 +7,7 @@ import { knownLinkValue } from '@/api/linkCards'
 import { referenceLink } from './referenceLink'
 import { safeLink } from './handoff'
 import { thingKindOfUri } from './thingKind'
+import { isKnownSpace } from './topicLinks'
 
 /*
   What a link stands for, as the kit's link widgets draw it, built by the kit's
@@ -32,9 +33,19 @@ export function referenceTypeWord(uri: string): string | undefined {
   return undefined
 }
 
-/** What a reference names, by its icon, before anything has been read. */
+/** Whether a reference names a topic a team marks as its own, which wears # where an initiative wears ◎ (PEE-127). */
+function namesSpace(uri: string): boolean {
+  if (thingKindOfUri(uri) !== 'topic') return false
+  const { kind, pubkey, identifier } = referenceToPointer(uri)
+  return isKnownSpace(`${kind}:${pubkey}:${identifier}`)
+}
+
+/**
+ * What a reference names, by its icon, before anything has been read. A component that draws it subscribes with
+ * `useKnownSpaces`, as the topics may be read after it.
+ */
 export function linkedKindOf(uri: string): LinkedKind {
-  return thingKindOfUri(uri) ?? 'file'
+  return namesSpace(uri) ? 'space' : (thingKindOfUri(uri) ?? 'file')
 }
 
 /**
@@ -84,6 +95,7 @@ function optionsOf(context: LinkedContext = {}): LinkedFromOptions<ForeignObject
     // A row on the card is an interop child of the same object: the same rule finds where it opens.
     hrefOf: (object) => hrefOf(object),
     previewText,
+    isSpace: isKnownSpace,
     ...context,
   }
 }
@@ -96,7 +108,8 @@ export function linkedOf(object: ForeignObject, context?: LinkedContext): Linked
 /** What the reference says it is, and what the link itself says: a URL to fall back on, or deleted. */
 function unreadOf(uri: string, written: LinkWritten = {}) {
   const url = written.url && /^https?:\/\//i.test(written.url) ? written.url : undefined
-  return { kind: linkedKindOf(uri), noun: referenceTypeWord(uri) ?? 'Link', ...(url ? { url } : {}), ...(written.deleted ? { deleted: true } : written.failed ? { failed: true } : {}) }
+  const kind = linkedKindOf(uri)
+  return { kind, noun: kind === 'space' ? 'Topic' : (referenceTypeWord(uri) ?? 'Link'), ...(url ? { url } : {}), ...(written.deleted ? { deleted: true } : written.failed ? { failed: true } : {}) }
 }
 
 /** "Not available.", named by what the reference says it is; its written URL instead when it had one. */

@@ -21,7 +21,7 @@ import { useSideColumn, type Side } from '@/pages/sideColumn'
 import type { Imeta } from '@estiva-app/protocol'
 import { ArchivedNotice } from '@estiva-app/ui'
 import { archivedNoticeOf } from '@/lib/archive'
-import { knowSpacesAmong } from '@/lib/topicLinks'
+import { knowSpaces } from '@/lib/topicLinks'
 import type { TopicOfFile } from '@/api/foreign'
 import { FileTopics } from '@/components/FileTopics'
 import { IssueJournal, ProjectJournal } from '@/components/JournalList'
@@ -570,7 +570,7 @@ const issuePage = (archivedWithProject = false, withSummary = true, newWhileHidd
     const issueEntries = [JOURNAL_ENTRIES[0]!, JOURNAL_ENTRIES[2]!]
     const opened = issueEntries.find((e) => e.address === openEntry)
     // A team's # topic among the topics that list it: the read of your topics says it is a space (FileTopics' other branch).
-    if (onASpace) knowSpacesAmong([{ address: SPACE.address, space: true }])
+    if (onASpace) knowSpaces({ spaces: new Set([SPACE.address]) })
     const [status, setStatus] = useState(issue.status)
     const [assignee, setAssignee] = useState('ana')
     const [project, setProject] = useState('rel')

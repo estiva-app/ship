@@ -4,6 +4,7 @@ import { PartCard as KitPartCard, QuotedLine, thingKindOf } from '@estiva-app/ui
 import { usePart, type PartView } from '@/api/part'
 import type { ForeignObject } from '@/api/foreign'
 import { linkedOf } from '@/lib/linked'
+import { useKnownSpaces } from '@/lib/topicLinks'
 import { ShipRichText } from './ShipRichText'
 
 /**
@@ -96,7 +97,8 @@ function placeOf(link: string | undefined): { href: string; here: boolean } | un
  */
 export function PartCardView({ view, address, block, nameOf }: { view: PartView; address: string; block: string; nameOf?: (pubkey: string) => string }) {
   // What it is part of, by its icon, known from the address before anything is read.
-  const kind = thingKindOf(Number(address.split(':')[0]))
+  const isSpace = useKnownSpaces()(address)
+  const kind = isSpace ? 'space' : thingKindOf(Number(address.split(':')[0]))
   if (view.state === 'loading') {
     return (
       <div data-part="loading" data-part-address={address}>
@@ -108,7 +110,7 @@ export function PartCardView({ view, address, block, nameOf }: { view: PartView;
     return (
       <div data-part={view.state} data-part-address={address}>
         {/* The kind's word on screen: "topic" is the code's name for an initiative (Katerina, 18 November). */}
-        <KitPartCard state={view.state === 'deleted' ? 'deleted' : 'unavailable'} kind={kind} noun={kind === 'topic' ? 'Initiative' : kind[0].toUpperCase() + kind.slice(1)} />
+        <KitPartCard state={view.state === 'deleted' ? 'deleted' : 'unavailable'} kind={kind} noun={isSpace ? 'Topic' : kind === 'topic' ? 'Initiative' : kind[0].toUpperCase() + kind.slice(1)} />
       </div>
     )
   }
@@ -116,7 +118,7 @@ export function PartCardView({ view, address, block, nameOf }: { view: PartView;
   const place = placeOf(view.link)
   // The title alone, and its key under it ("A part of ABC-2"): the tile already says what it is (Katerina, 30 Oct).
   const { title, key, href } = linkedOf(view.object)
-  const frame = { kind: thingKindOf(view.object.kind, view.object.namedType), heading: title, partKey: key, href: place?.href }
+  const frame = { kind: isSpace ? ('space' as const) : thingKindOf(view.object.kind, view.object.namedType), heading: title, partKey: key, href: place?.href }
 
   if (view.state !== 'resolved') {
     return (
