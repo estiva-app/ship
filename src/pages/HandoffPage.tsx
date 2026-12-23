@@ -4,6 +4,7 @@ import { Link, NoAccessNotice } from '@estiva-app/ui'
 import { IconLink } from '@tabler/icons-react'
 import { useHandoff } from '@/api/handoff'
 import { beginSignIn, signedIn, signInAvailable } from '@/auth/estivaId'
+import { PlainFile } from '@/components/PlainFile'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ForeignObject } from '@/components/ui/ForeignObject'
 import { SkeletonList } from '@/components/ui/Skeleton'
@@ -63,7 +64,7 @@ export function HandoffPage({ word, fileRef, query }: { word: string; fileRef: s
     return <EmptyState icon={<IconLink size={16} stroke={1.5} />} message="Nothing found at this link. It may be in a team you cannot see." />
   }
   if (handoff.state === 'unclaimed') {
-    return <EmptyState icon={<IconLink size={16} stroke={1.5} />} message="No app here can open this yet. Ask whoever sent the link where it lives." />
+    return <EmptyState icon={<IconLink size={16} stroke={1.5} />} message="No app here opens this file." />
   }
 
   const { object, app, openUrl } = handoff
@@ -74,6 +75,7 @@ export function HandoffPage({ word, fileRef, query }: { word: string; fileRef: s
     const where = app ?? object.appName
     return <NoAccessNotice what={object.noun ?? (where ? `file in ${where}` : 'file')} />
   }
+  if (object.unclaimed) return <PlainFile file={object} />
   return (
     <div data-surface="handoff" className="flex flex-1 flex-col items-center justify-center px-6 py-5">
       <div className="flex w-full max-w-prose flex-col gap-3">

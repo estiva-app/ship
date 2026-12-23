@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { linksAsReferences, toRenderTree, valueOfReference, valuesIn, type Embed, type PartPointer } from '@estiva-app/protocol'
 import { RichText } from '@estiva-app/ui'
 import type { ForeignObject } from '@/api/foreign'
-import { knownLinkValue } from '@/api/linkCards'
+import { links } from '@/api/linkCards'
 import { placeLines, ROW_BLOCK, urlNames, type RowLine } from '@estiva-app/conversation'
 import { MAX_PARTS_PER_MESSAGE } from '@/api/part'
 import { linksIn } from '@estiva-app/interop'
@@ -25,6 +25,7 @@ export function MessageText({
   body,
   embeds,
   parts: partTags,
+  tags,
   urgent,
   resolved,
   nameOf,
@@ -39,6 +40,8 @@ export function MessageText({
   embeds?: readonly Embed[]
   /** Its `part` tags (SPEC §13.6.1). */
   parts?: readonly PartPointer[]
+  /** The message's own tags: a removed app's link keeps its chip by the file its `a` tag records (fb6e45f8). */
+  tags?: readonly (readonly string[])[]
   urgent?: readonly string[]
   /** The conversation's one lookup of every reference, `undefined` while asked (RIC-10). */
   resolved?: Record<string, ForeignObject | null | undefined>
@@ -55,7 +58,7 @@ export function MessageText({
   ownFile?: readonly string[]
 }) {
   // What each app link names by §7.7; a link to one block names its file, so it is that file's chip, the block live under the message (WBM-11).
-  const claimed = linkResolverFor(body, knownLinkValue)
+  const claimed = linkResolverFor(body, links.knownIn(tags ?? []))
   // A block of another object, live (SPEC §13.6.1, COM-2), while the latest words still name its file: by a `nostr:`
   // reference, or by a link whose path ends in its `d`, as Peek draws it — answered or not, since only a message's
   // first eight links are asked about. An edit carries no `part`, and taking the link out takes the block.

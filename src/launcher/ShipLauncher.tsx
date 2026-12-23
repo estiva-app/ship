@@ -102,6 +102,8 @@ export function openFile(
   void resolveForeign(address)
     .catch(() => null)
     .then((file) => {
+      // No app here opens it: its plain page, which says so (fb6e45f8).
+      if (file?.unclaimed) return go({ name: 'inbound', naddr: addrToNaddr(address) })
       const away = file?.openUrl
       if (away && /^https:/.test(away) && isSiblingHost(away, here)) leave(away)
       else cannot()

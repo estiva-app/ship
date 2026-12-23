@@ -21,7 +21,13 @@ const UNREAD = `https://ship.estiva.app/issue/secret-${'0'.repeat(8)}-0000-4000-
 const REFERENCE = `nostr:${addrToNaddr(ADDRESS, [])}`
 
 const answers = vi.hoisted(() => new Map<string, string>())
-vi.mock(import('@/api/linkCards'), async (importOriginal) => ({ ...(await importOriginal()), knownLinkValue: (url: string) => answers.get(url) }))
+vi.mock(import('@/api/linkCards'), async (importOriginal) => {
+  const real = await importOriginal()
+  const knownLinkValue = (url: string) => answers.get(url)
+  // What the reader has answered, else the file the message's own `a` tag records (interop's `knownIn`).
+  const knownIn = (tags: readonly (readonly string[])[]) => (url: string) => knownLinkValue(url) ?? tags.find((t) => t[0] === 'a' && url.endsWith(t[1]!.split(':')[2]!))?.[1]
+  return { ...real, knownLinkValue, links: { ...real.links, knownIn } }
+})
 vi.mock(import('@/api/part'), async (importOriginal) => ({
   ...(await importOriginal()),
   usePart: (): PartView => ({ state: 'resolved', object, link: LINK, block: { type: 'paragraph', id: 'p1', content: [{ type: 'text', text: 'Ship on Friday' }] } as never }),
@@ -42,6 +48,22 @@ const rows = (c: HTMLElement) => [...c.querySelectorAll('[data-link-row]')].map(
 beforeEach(() => {
   answers.clear()
   answers.set(LINK, ADDRESS)
+})
+
+describe('a link to a file whose app the workspace removed (fb6e45f8)', () => {
+  const OLD = `https://leaf.estiva.app/document/plan-the-launch-${D}`
+  const removed = { ...(object as object), unclaimed: true, openUrl: undefined, naddr: addrToNaddr(ADDRESS, []) } as unknown as typeof object
+  const draw = (tags?: string[][]) => render(<MessageText body={`see ${OLD} here`} tags={tags} resolved={{ [REFERENCE]: removed }} />).container
+
+  it('is still the file’s chip in a message that records the file, and opens its page in Ship', () => {
+    const c = draw([['a', ADDRESS]])
+    expect(c.querySelector('[data-message-text]')?.textContent).toBe('see Plan the launch here')
+    expect(c.querySelector('[data-message-text] a')?.getAttribute('href')).toBe(`/o/${addrToNaddr(ADDRESS, [])}`)
+  })
+
+  it('is a plain address in a message that records no file', () => {
+    expect(draw([]).querySelector('[data-message-text]')?.textContent).toBe(`see ${OLD} here`)
+  })
 })
 
 describe('a link to one block reads as its file', () => {

@@ -1,0 +1,30 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Pages/PlainFile" />
+
+# PlainFile
+
+The page of a file no app the workspace added opens: its icon, title and type, and one line that says so.
+
+**Seen in** *Pages*: a link to a file whose app the workspace took off its list, or one of a type no app describes, at
+its `/o/…` link (`App`) or its word's link (`HandoffPage`).
+
+## When
+
+- **A file that was read and that no added app opens** (interop's `unclaimed`).
+
+## When not
+
+- **A file another added app opens**: `HandoffPage` draws its card, with the way into that app.
+- **A file that could not be read**: the page says it can't be opened. Nothing here says a file exists.
+
+## How
+
+```tsx
+<PlainFile file={object} />
+```
+
+## What it owns
+
+- The line's words, the same in every app: "No app here opens this file."
+- No action and no link: the removed app's site is not offered.

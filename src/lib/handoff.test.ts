@@ -43,15 +43,16 @@ describe('lookupFor — what a path on Ship names (RFC 0.5 §7.7)', () => {
   })
 
   it('learns the word from the manifests, not from Ship', () => {
-    // The same path with no manifest declaring `topic` is not a topic link.
-    expect(lookupFor('topic', D, [SHIP])?.kinds).not.toContain(30840)
+    // Declared, `topic` is one kind; with no manifest declaring it, it is any file's (rule 4).
+    expect(lookupFor('topic', D, MANIFESTS)?.kinds).toEqual([30840])
+    expect(lookupFor('topic', D, [SHIP])?.kinds.sort()).toEqual([30840, 30842, 30850, 30851, 30852])
   })
 
-  it('looks a word nobody declares up under every declared `<d>` kind, never bare (rule 4)', () => {
+  it('looks a word nobody declares up under every declared `<d>` kind and every file kind, so a removed app’s file is found, never bare (rule 4)', () => {
     const lookup = lookupFor('note', `x-${D}`, MANIFESTS)
     expect(lookup?.by).toBe('d')
     expect(lookup?.identifier).toBe(D)
-    expect(lookup?.kinds.sort()).toEqual([30840, 30850, 30851, 39000])
+    expect(lookup?.kinds.sort()).toEqual([30840, 30842, 30850, 30851, 30852, 39000])
   })
 
   it('does not count a thread shape’s kind: its path `<d>` is the topic’s', () => {
@@ -62,8 +63,8 @@ describe('lookupFor — what a path on Ship names (RFC 0.5 §7.7)', () => {
     expect(lookupFor('topic', 'no-identity-here', MANIFESTS)).toBe(null)
   })
 
-  it('names nothing when no manifest is on the relay', () => {
-    expect(lookupFor('note', D, [])).toBe(null)
+  it('looks under every file kind when no app is added', () => {
+    expect(lookupFor('note', D, [])?.kinds.sort()).toEqual([30840, 30842, 30850, 30851, 30852])
   })
 })
 

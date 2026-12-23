@@ -5,7 +5,7 @@ import type { AgentOf } from '@estiva-app/ui'
 import { referencesIn, toRenderTree } from '@estiva-app/protocol'
 import type { ForeignObject as ForeignObjectData } from '@/api/foreign'
 import { byReference, useForeignObjects } from '@/api/useForeignObjects'
-import { useLinkValues } from '@/api/linkCards'
+import { links, useAskLinks } from '@/api/linkCards'
 import { referenceOfValue } from '@/components/conversations/shared'
 import { linksNamingCards } from '@/lib/linksNamingCards'
 import { useReactions } from '@/api'
@@ -158,17 +158,18 @@ export function useThreadReferences(threads: readonly ThreadData[]): {
   /*
     An app link reads as the chip of what it names (OPT-18), and a link on words
     can carry a card (SPEC §13.6.2, OPT-17): what each link names is asked once
-    (`useLinkValues`), and the objects named are resolved with the rest, under
+    (`useAskLinks`), and the objects named are resolved with the rest, under
     the reference their value spells. A link no manifest claims is answered
     from the manifests alone, so an ordinary link costs no query.
   */
-  const links = useMemo(() => [...new Set(messages.flatMap((message) => [...linksNamingCards(message.body)]))], [messages])
-  const linked = useLinkValues(links)
-  const linkedKey = [...new Set(linked.values())].join('\n')
+  const written = useMemo(() => messages.map((message) => ({ urls: [...linksNamingCards(message.body)], tags: message.event?.tags ?? [] })), [messages])
+  useAskLinks(useMemo(() => [...new Set(written.flatMap(({ urls }) => urls))], [written]))
+  // By each message's own tags too, so a removed app's link still names its file (fb6e45f8).
+  const linkedKey = [...new Set(written.flatMap(({ urls, tags }) => urls.flatMap((url) => links.knownIn(tags)(url) ?? [])))].join('\n')
   const references = useMemo(() => {
-    const written = referencesInMessages(messages)
+    const pointers = referencesInMessages(messages)
     const extra = linkedKey ? linkedKey.split('\n').flatMap((value) => referenceOfValue(value) ?? []) : []
-    return [...new Set([...written, ...extra])]
+    return [...new Set([...pointers, ...extra])]
   }, [messages, linkedKey])
   const objects = useForeignObjects(references)
   return { resolved: byReference(references, objects), resolving: objects === undefined }

@@ -53,6 +53,8 @@ export function referenceLink(object: ForeignObject | null | undefined): Referen
     const title = object.slots.title
     return { place: 'here', href: topicHref(object.address, title && !title.isPubkey ? title.value : undefined) }
   }
+  // No app the workspace added opens it (fb6e45f8): its plain page here, never the host its link was written on.
+  if (object.unclaimed) return object.naddr ? { place: 'here', href: href({ name: 'inbound', naddr: object.naddr }) } : null
   // Another app's manifest wrote it, so only an `https:` link is followed.
   const link = safeLink(object.openUrl)
   return link ? { place: 'app', href: link } : null

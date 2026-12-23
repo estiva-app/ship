@@ -333,6 +333,17 @@ describe("A topic's page in Ship", () => {
     expect(within(row).getByText('Topic')).toBeTruthy()
   })
 
+  it('still lists a document whose app the workspace removed, opening its plain page here in this tab (fb6e45f8)', async () => {
+    held.push(manifest('ship', 'ship.estiva.app', ['30850', '30851']), manifest('peek', 'peek.estiva.app', ['30840']))
+    held.push(leafDocument('doc1', 'Testing widgets'), topic(D, 'Widgets'), lists(D, 'doc1'))
+    const { state, archives } = ship([], [])
+    render(<Page d={D} state={state} folders={[]} archives={archives} />)
+
+    const link = await screen.findByRole('link', { name: /Testing widgets/ })
+    expect(link.getAttribute('href')).toMatch(/^\/o\/naddr1/)
+    expect(link.getAttribute('target')).toBeNull()
+  })
+
   it('keeps archived work in a shut Archived fold at the end, and when all of it is archived says so and opens it (A4)', async () => {
     held.push(manifest('peek', 'peek.estiva.app', ['30840']), issueRoot('live'), issueRoot('gone'))
     held.push(topic(D, 'Mixed'), lists(D, 'live'), lists(D, 'gone'))

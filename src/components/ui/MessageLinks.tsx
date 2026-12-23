@@ -30,9 +30,9 @@ import { useReportFailure } from '@/lib/failureReports'
   change.
 */
 
-/** A file's link state, opening at the block a link to one block was written for (§13.6.1). */
-function openingAt(link: LinkState, written: string | undefined): LinkState {
-  const block = link.state === 'ready' ? writtenLink(written, link.linked.href) : undefined
+/** A file's link state, opening at the block a link to one block was written for (§13.6.1); a file no app here opens opens its page here, whatever host its link names (fb6e45f8). */
+function openingAt(link: LinkState, written: string | undefined, file: ForeignObject | null | undefined): LinkState {
+  const block = link.state === 'ready' && !file?.unclaimed ? writtenLink(written, link.linked.href) : undefined
   return block && link.state === 'ready' ? { ...link, linked: { ...link.linked, href: block.href } } : link
 }
 
@@ -61,7 +61,7 @@ export function MessageChip({
   const deleted = useDeleted(uri, isAbsent(uri, object))
   useKnownSpaces()
   if (/^nostr:npub1/i.test(uri)) return <Reference uri={uri} nameOf={nameOf} urgent={urgent} />
-  return <LinkChip link={openingAt(linkStateOf(uri, deleted ? null : object, undefined, { url: opensAt, deleted }), opensAt)} preview={preview} />
+  return <LinkChip link={openingAt(linkStateOf(uri, deleted ? null : object, undefined, { url: opensAt, deleted }), opensAt, object)} preview={preview} />
 }
 
 /** A line that is only a link to a file or a message: that file's row, where the line was. */
@@ -83,7 +83,7 @@ export function MessageRow({
   useKnownSpaces()
   return (
     <div data-link-row>
-      <LinkRow link={unreadable ? notAvailable(uri, { url: opensAt }) : openingAt(linkStateOf(uri, deleted ? null : object, { conversation }, { url: opensAt, deleted }), opensAt)} />
+      <LinkRow link={unreadable ? notAvailable(uri, { url: opensAt }) : openingAt(linkStateOf(uri, deleted ? null : object, { conversation }, { url: opensAt, deleted }), opensAt, object)} />
     </div>
   )
 }
@@ -247,7 +247,7 @@ function CardBox({
     // it is not an answer, so it says "Couldn't load", never "You can't open" (Decided 2026-11-03, ALO-4).
     link = notAvailable(uri, { url: opensAt, failed: true })
   } else {
-    link = openingAt(linkStateOf(uri, deleted ? null : object, { directory, onAct, conversation }, { url: opensAt, deleted }), opensAt)
+    link = openingAt(linkStateOf(uri, deleted ? null : object, { directory, onAct, conversation }, { url: opensAt, deleted }), opensAt, object)
   }
 
   return (

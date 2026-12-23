@@ -84,7 +84,8 @@ import { ID_CONFIG, RELAY_URL } from './config'
 import { beginSignIn, beginSignOut, noteSignOut, signInAvailable, signedIn } from './auth/estivaId'
 import { forgetKeyAnswered, useSignerSilent } from './auth/deviceKeys'
 import { clearDeviceCopy } from './nostr/deviceCopy'
-import { type FolderSummary } from '@estiva-app/interop'
+import { type FolderSummary, type ForeignObject } from '@estiva-app/interop'
+import { PlainFile } from '@/components/PlainFile'
 import { loadLinkWords } from '@/api/fileLinks'
 import { fileIdOfAddress } from '@/lib/fileLinks'
 import { naddrToAddr } from '@estiva-app/protocol'
@@ -351,7 +352,7 @@ function Shell() {
               {/* Waiting out the person's minute (busy) is still loading: the page's shape, not a blank page (SHI-61). */}
               <DrawnFromCopy.Provider value={!!fromCopy}>
                 <TeamsYouAreIn.Provider value={teamsYouAreIn}>
-                  <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />
+                  {inbound.plain ? <PlainFile file={inbound.plain} /> : <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />}
                 </TeamsYouAreIn.Provider>
               </DrawnFromCopy.Provider>
             </ErrorBoundary>
@@ -562,7 +563,9 @@ function useCanonicalPath(route: Route) {
  * right surface, or on the issue list with a reason. `replace`, not `go`:
  * Back should not bounce off a route that immediately redirects again.
  */
-function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole: boolean): { failed?: string; retry: () => void } {
+function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole: boolean): { failed?: string; plain?: ForeignObject; retry: () => void } {
+  // A file no app here opens, with the link it is for: its page is this route's own (fb6e45f8).
+  const [plain, setPlain] = useState<{ naddr: string; file: ForeignObject } | null>(null)
   const [pendingEntry, setPendingEntry] = useState<{ naddr: string; about: string; d: string; todo?: true }>()
   /* Bumped to ask a busy relay again. Tied to the link it is for, so another
      link starts at 0 without a reset that would run the read twice. */
@@ -602,6 +605,7 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
           say('Couldn’t open the page this signal is on.', 'error', 'not-resolved')
           return replace(HOME)
         }
+        if (found.kind === 'plain') return setPlain({ naddr, file: found.file })
         // The resolved object's `d`, whole: an id a file can have, or no page (LIN-4).
         const d = fileIdOfAddress(found.addr)
         if (!d) {
@@ -658,7 +662,7 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
     }
     dispatchEvent(new HashChangeEvent('hashchange'))
   }, [pendingEntry, naddr, state, whole, say])
-  return { failed, retry }
+  return { failed, ...(plain && plain.naddr === naddr ? { plain: plain.file } : {}), retry }
 }
 
 /** The banner of a read that gave up: "Try again" beside it when asking again may help, so not for a wrong clock or a spent minute. */

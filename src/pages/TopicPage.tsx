@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FolderSummary, ForeignObject } from '@estiva-app/interop'
-import { archivedLine, thingKindOf } from '@estiva-app/ui'
+import { archivedLine } from '@estiva-app/ui'
 import { me, type DirectoryView, type WorkspaceState } from '@/api'
 import { reloadTopics, rereadTopics, useTopicDocuments, useTopicPlace, useTopics, useYourTopics } from '@/api/topics'
 import { addToTopic, joinTopic, leaveTopic } from '@/api/writes'
@@ -9,6 +9,7 @@ import { ThreadList } from '@/components/conversations/ThreadList'
 import { archivedNoticeOf, type Archives } from '@/lib/archive'
 import { safeLink } from '@/lib/handoff'
 import { projectTabs } from '@/lib/projects'
+import { typeOf } from '@/lib/typeOf'
 import { useTabTitle } from '@/lib/tabTitle'
 import { editedLabel } from '@/lib/time'
 import { isSiblingHost, topicHref } from '@/lib/topicLinks'
@@ -22,10 +23,11 @@ import { placedIn } from '@/lib/placement'
 import { BoxReadersContext, useBoxReaders } from '@/components/conversations/readers'
 
 
-/** What another app's file is, as Leaf's rows say it: its app's own noun for it ("Board"), else its kind. */
-function typeOf(file: ForeignObject): string {
-  const noun = file.noun ?? thingKindOf(file.kind, file.namedType)
-  return noun.charAt(0).toUpperCase() + noun.slice(1)
+/** Where a listed file opens: its own app, or, when no app here opens it, its plain page in Ship (fb6e45f8). */
+function opensAt(file: ForeignObject): Pick<TopicDocument, 'href' | 'here'> {
+  if (file.unclaimed) return file.naddr ? { href: href({ name: 'inbound', naddr: file.naddr }), here: true } : {}
+  const link = safeLink(file.openUrl)
+  return link ? { href: link } : {}
 }
 
 /**
@@ -106,13 +108,12 @@ export function TopicPage({
     // An archived document or page is left out, as Leaf's own lists leave it.
     const documentOf = (object: ForeignObject): TopicDocument[] => {
       if (!object.address || object.archived) return []
-      const href = safeLink(object.openUrl)
       const children = (object.children ?? []).flatMap(documentOf)
       return [
         {
           address: object.address,
           title: object.slots.title?.value || 'Untitled document',
-          ...(href ? { href } : {}),
+          ...opensAt(object),
           ...(object.changedBy && object.changedAt ? { edited: editedLabel(nameOf(object.changedBy), object.changedAt) } : {}),
           ...(object.changedBy ? { editor: personOf(object.changedBy) } : {}),
           ...(children.length ? { children } : {}),
@@ -133,12 +134,11 @@ export function TopicPage({
       .filter((object): object is ForeignObject & { address: string } => object.kind !== DOCUMENT_KIND && !!object.address && !object.archived)
       .sort((a, b) => (order.get(a.address) ?? 0) - (order.get(b.address) ?? 0))
       .map((object) => {
-        const href = safeLink(object.openUrl)
         return {
           address: object.address,
           title: object.slots.title?.value || 'Untitled',
           type: typeOf(object),
-          ...(href ? { href } : {}),
+          ...opensAt(object),
           ...(object.changedBy && object.changedAt ? { edited: editedLabel(nameOf(object.changedBy), object.changedAt) } : {}),
           ...(object.changedBy ? { editor: personOf(object.changedBy) } : {}),
         }

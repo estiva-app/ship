@@ -35,6 +35,16 @@ describe('HandoffPage', () => {
     expect(screen.getByText('Peek')).toBeInTheDocument()
   })
 
+  it('a file no app here opens shows its title and type and says so, with no way out of Ship (fb6e45f8)', () => {
+    answer = { state: 'found', object: { ...TOPIC, kind: 30842, noun: 'document', openUrl: undefined, unclaimed: true } }
+    render(<HandoffPage word="document" fileRef="x-d" />)
+    expect(screen.getByText('Who will extract the conversation package')).toBeInTheDocument()
+    expect(screen.getByText('Document')).toBeInTheDocument()
+    expect(screen.getByText('No app here opens this file.')).toBeInTheDocument()
+    expect(screen.queryAllByRole('link')).toHaveLength(0)
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+  })
+
   it('says only "You can’t open this topic" for a file the reader can’t open: no title, no Open link', () => {
     // Decided 2026-11-03 (ALO-4): the page a link opens says only that; the app would say the same.
     answer = { state: 'found', object: { ...TOPIC, noun: 'topic', unreachable: true }, app: 'Peek', openUrl: TOPIC.openUrl }

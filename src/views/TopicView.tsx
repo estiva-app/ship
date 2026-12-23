@@ -25,6 +25,8 @@ export interface TopicDocument {
   /** Another app's file: what it is, in its app's words ("Board"), on the line under its name. */
   type?: string
   href?: string
+  /** Its page is Ship's own, not another app's: no app here opens it, and it opens in this tab (fb6e45f8). */
+  here?: boolean
   /** "Katerina, 2h ago". */
   edited?: string
   /** Who edited it last, as a face in the People column, when Ship knows them. */
@@ -123,7 +125,7 @@ const workRow = (row: TopicWork): WorkItem => ({
 const documentRow = (document: TopicDocument): WorkItem => ({
   address: document.address,
   title: document.title,
-  ...(document.href ? { href: document.href, external: true } : {}),
+  ...(document.href ? { href: document.href, ...(document.here ? {} : { external: true }) } : {}),
   ...(document.editor ? { person: document.editor } : {}),
   ...(document.edited ? { edited: document.edited } : {}),
   ...(document.children?.length ? { rows: document.children.map(documentRow) } : {}),
