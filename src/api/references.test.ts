@@ -28,7 +28,7 @@ vi.mock('./foreign', async () => ({
 }))
 
 import { REFERENCE_COPY, fileSections, referenceCaptions, referenceSections, subscribeReferences, useReferencePage, type MessageScope } from './references'
-import { resetTopicsForTests } from './topics'
+import { prefetchTopics, resetTopicsForTests } from './topics'
 import { short } from './people'
 
 const QA2 = '3bb30d683788016b85c83604dd5660e4e172e95d46d4e3ebab623ff5847b1f71'
@@ -125,6 +125,37 @@ describe("`[` offers every topic you can open (PEE-118, PEE-119)", () => {
     closeAgain()
   })
 
+  it('none once you are no longer a member, whichever of the reads this tab holds is asked again and refused', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const later = () => vi.setSystemTime(Date.now() + 6 * 60_000)
+    relay.topics = [bugs('Bugs')]
+    const close = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual(['Bugs']))
+    close()
+    // The list's own later read, then the Topics page's after it: the tab holds both.
+    const [inList, onPage] = [bugs('Bugs in the list'), bugs('Bugs on the page')]
+    relay.topics = [inList]
+    later()
+    const closeSecond = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual(['Bugs in the list']))
+    relay.topics = [onPage]
+    await prefetchTopics()
+    await waitFor(() => expect(offered('bugs')).toEqual(['Bugs on the page']))
+    closeSecond()
+
+    // Rows can still be built from either answer.
+    relay.topics = [inList, onPage]
+    relay.refused = 'query failed: relay_membership_required'
+    later()
+    const closeThird = subscribeReferences(() => {})
+    await waitFor(() => expect(offered('bugs')).toEqual([]))
+    // Everything the refused reads tell their listeners has been told, and the rows it would build are built.
+    await prefetchTopics()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(offered('bugs')).toEqual([])
+    closeThird()
+  })
+
   it("one somebody else made, by its name, with the # when it is a team's; never an archived one", async () => {
     const topic = (d: string, title: string, space: boolean, archived?: object) => ({ address: `30840:${STRANGER}:${d}`, space, object: { title, archived } })
     relay.topics = [topic('bugs', 'Bugs', true), topic('launch', 'Bug bash', false), topic('old', 'Bugs of 2025', true, { at: 1 })]
@@ -144,5 +175,25 @@ describe("`[` offers every topic you can open (PEE-118, PEE-119)", () => {
     // With nothing typed, the list stays this Folder's files and the ones you read lately.
     expect(fileSections('')[0].items).toEqual([])
     close()
+  })
+})
+
+describe("`[` leads with the files of the page you are on", () => {
+  afterEach(() => {
+    relay.topics = []
+  })
+
+  it('and no longer with the ones of the page you left', async () => {
+    relay.topics = [{ address: `30840:${STRANGER}:plan`, space: false, object: { title: 'Plan of project one' } }]
+    const folder = [relay.topics[0].object] as unknown as Parameters<typeof useReferencePage>[0]['folder']
+    const readState = {}
+    const page = renderHook((props: Parameters<typeof useReferencePage>[0]) => useReferencePage(props), {
+      initialProps: { address: `30850:${STRANGER}:one`, folder, readState },
+    })
+    const offered = () => fileSections('')[0].items.map((item) => item.label)
+    await waitFor(() => expect(offered()).toEqual(['Plan of project one']))
+    page.rerender({ address: `30850:${STRANGER}:two`, folder: undefined, readState })
+    expect(offered()).toEqual([])
+    page.unmount()
   })
 })

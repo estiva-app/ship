@@ -13,7 +13,8 @@
  *   then the files you read recently (your read markers), then, once you type,
  *   every topic and initiative you can open, by its title, and relay search
  *   (PEE-118). The page you are on is
- *   offered once its name is typed.
+ *   offered once its name is typed. These rules are the package's
+ *   `referenceFiles`, the same in every app (PEE-126).
  *
  * The editor asks synchronously on every keystroke, so the tiers are held here
  * and kept fresh by the page ({@link useReferencePage}); a search or tier
@@ -23,13 +24,13 @@
  */
 import { createElement, useEffect } from 'react'
 import { IconHash } from '@tabler/icons-react'
-import type { TopicsRead } from '@estiva-app/interop'
 import {
   FILE_TIER,
   MESSAGE_TIER,
   messageCandidate as messageRow,
   openingWords,
   rankReferences,
+  referenceFiles,
   referenceSearch,
   referenceSectionsOf,
   type ReferenceCandidate,
@@ -37,7 +38,7 @@ import {
 import { decodeNevent } from '@estiva-app/protocol'
 import type { CaptionedItem, ReferenceTriggerOptions } from '@estiva-app/ui/editor'
 import type { MessageData, ThreadData } from '@/components/ConversationThread'
-import { isKnownSpace } from '@/lib/topicLinks'
+import { spaces } from '@/lib/topicLinks'
 import { KIND } from '@/nostr/kinds'
 import { fileCandidatesOf, searchFiles, type ForeignObject } from './foreign'
 import { knownLinkValue, links, linksChanged } from './linkCards'
@@ -71,58 +72,30 @@ const ADDRESS_RE = /^\d+:[0-9a-f]{64}:.+$/
 const CHAT_KIND = 9
 const EVENT_ID = /^[0-9a-f]{64}$/
 
-let folderFiles: ReferenceCandidate[] = []
-let recentFiles: ReferenceCandidate[] = []
-let openFile: string | null = null
-/** The file you are in is left out until its name is typed: its messages are listed already (Miky, 3 Oct and 22 Dec, PEE-119). */
-const leftOut = (typed: string): string[] => (openFile && !typed.trim() ? [openFile] : [])
 let parentThreads: readonly ThreadData[] = []
-const listeners = new Set<() => void>()
-const notify = () => listeners.forEach((listener) => listener())
 
 const search = referenceSearch({ search: searchFiles })
 
-/** Every topic and initiative you can open, whoever made it, and the read they are from (PEE-118). */
-let topicFiles: ReferenceCandidate[] = []
-let topicsFrom: TopicsRead | undefined
-
-/** Builds their rows from the read the tab holds, once per read; none are left once access has ended. */
-function offerTopics(): void {
-  const read = everyTopic.now()
-  if (read ? read === topicsFrom : !topicFiles.length) return
-  topicsFrom = read
-  if (!read) {
-    topicFiles = []
-    notify()
-    return
-  }
-  const open = read.topics.map((topic) => topic.object).filter((file) => !file.archived)
-  // The search tier: offered once something is typed, as relay search's own answers are.
-  fileCandidatesOf(open, FILE_TIER.search)
-    .then((rows) => {
-      if (topicsFrom !== read) return
-      topicFiles = rows
-      notify()
-    })
-    .catch(() => {
-      if (topicsFrom === read) topicsFrom = undefined
-    })
-}
+/** The Files `[` offers: which, in what order, and which wear the #. */
+const files = referenceFiles({
+  search,
+  spaces,
+  ownKinds: [KIND.PROJECT, KIND.ISSUE],
+  topics: {
+    ...everyTopic,
+    // The search tier: offered once something is typed, as relay search's own answers are.
+    rows: (read) => fileCandidatesOf(read.topics.map((topic) => topic.object).filter((file) => !file.archived), FILE_TIER.search),
+  },
+})
 
 /** Called while `[`'s list is open; told when a tier, a search answer or a link's answer changes. */
 export function subscribeReferences(listener: () => void): () => void {
-  listeners.add(listener)
-  const unsubscribe = search.subscribe(listener)
+  const unsubscribe = files.subscribe(listener)
   // A link's answer changes how a message's caption reads it.
   const unlink = linksChanged(listener)
-  const untopics = everyTopic.subscribe(offerTopics)
-  everyTopic.ask()
-  offerTopics()
   return () => {
-    listeners.delete(listener)
     unsubscribe()
     unlink()
-    untopics()
   }
 }
 
@@ -159,7 +132,7 @@ function itemOf(candidate: ReferenceCandidate): CaptionedItem {
     description: candidate.caption || undefined,
     summary: candidate.summary,
     // A team's topic draws the #, as everywhere else; an initiative its own icon (Katerina, 19 Dec).
-    ...(isKnownSpace(candidate.id) ? { icon: createElement(IconHash, { size: 16, stroke: 1.5, 'aria-hidden': true }) } : {}),
+    ...(candidate.space ? { icon: createElement(IconHash, { size: 16, stroke: 1.5, 'aria-hidden': true }) } : {}),
   }
 }
 
@@ -181,13 +154,8 @@ export function messageScope(pageThreads: readonly ThreadData[], thread?: string
 /** The two sections `[` draws for what was typed, from where the box is. */
 export function referenceSections(scope: MessageScope, query: string, nameOf?: (pubkey: string) => string): ReferenceSection[] {
   const parent = scope.parent === 'page-parent' ? parentThreads : scope.parent
-  const ranked = rankReferences({
+  const ranked = files.ranked(query, {
     messages: [...messagesOf(scope.here, MESSAGE_TIER.here, nameOf), ...messagesOf(parent, MESSAGE_TIER.parent, nameOf)],
-    // Search before the topics held: its answer has the title a topic was renamed to since.
-    files: [...folderFiles, ...recentFiles, ...search.hits(query), ...topicFiles],
-    query,
-    ownKinds: [KIND.PROJECT, KIND.ISSUE],
-    exclude: leftOut(query),
   })
   // Files, then Messages: the package's order, the same in every app.
   return referenceSectionsOf(ranked).map(({ name, items }) => ({ label: REFERENCE_COPY[name], items: items.map(itemOf) }))
@@ -199,15 +167,7 @@ export function referenceSections(scope: MessageScope, query: string, nameOf?: (
  * then what the relay finds by title.
  */
 export function fileSections(query: string): ReferenceSection[] {
-  const ranked = rankReferences({
-    messages: [],
-    // Search before the topics held: its answer has the title a topic was renamed to since.
-    files: [...folderFiles, ...recentFiles, ...search.hits(query), ...topicFiles],
-    query,
-    ownKinds: [KIND.PROJECT, KIND.ISSUE],
-    exclude: leftOut(query),
-  })
-  return [{ label: REFERENCE_COPY.files, items: ranked.files.map(itemOf) }]
+  return [{ label: REFERENCE_COPY.files, items: files.ranked(query).files.map(itemOf) }]
 }
 
 /** Files from every app for what was typed, ranked as `[` ranks them: ⌘K's file search (KIN-6). Asks the relay once typing pauses. */
@@ -240,7 +200,7 @@ export function referenceCaptions(scope: MessageScope, nameOf?: (pubkey: string)
       return message ? { label: message.author.name ?? 'Someone', snippet: captionOf(message.body, nameOf) } : undefined
     }
     // A project picked once the relay keeps projects in order is its Ship link by id, not a `nostr:` reference (ALO-8).
-    const file = [...folderFiles, ...recentFiles].find((candidate) => {
+    const file = files.held().find((candidate) => {
       const picked = candidate.uri.toLowerCase()
       return picked === `nostr:${bare}` || picked === uri.toLowerCase()
     })
@@ -267,10 +227,10 @@ export function useReferencePage({
   readState: Record<string, number>
 }) {
   useEffect(() => {
-    openFile = address ?? null
+    files.setOpenFile(address ?? null)
     parentThreads = parent ?? []
     return () => {
-      openFile = null
+      files.setOpenFile(null)
       parentThreads = []
     }
   }, [address, parent])
@@ -281,9 +241,7 @@ export function useReferencePage({
     let live = true
     fileCandidatesOf(folder, FILE_TIER.folder)
       .then((rows) => {
-        if (!live) return
-        folderFiles = rows
-        notify()
+        if (live) files.hold('folder', rows)
       })
       .catch(() => {})
     return () => {
@@ -291,10 +249,7 @@ export function useReferencePage({
     }
   }, [folder])
   useEffect(
-    () => () => {
-      folderFiles = []
-      notify()
-    },
+    () => () => files.hold('folder', []),
     [address],
   )
 
@@ -310,17 +265,14 @@ export function useReferencePage({
 
   useEffect(() => {
     if (!key) {
-      recentFiles = []
-      notify()
+      files.hold('recent', [])
       return
     }
     let live = true
     const at = new Map(recent)
     fileCandidatesOf({ addresses: [...at.keys()], at }, FILE_TIER.recent)
       .then((rows) => {
-        if (!live) return
-        recentFiles = rows
-        notify()
+        if (live) files.hold('recent', rows)
       })
       .catch(() => {})
     return () => {
