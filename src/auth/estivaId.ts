@@ -62,7 +62,7 @@ import { waitingOn } from '@estiva-app/platform'
 import { forgetHeldSends, leavingToSignIn } from '@estiva-app/ui'
 import { ID_CONFIG } from '../config'
 import { draftsBelongTo } from '@estiva-app/conversation'
-import { forgetKept } from './forgetKept'
+import { forgetIfSignedOutSince, forgetKept } from './forgetKept'
 import { forgetTyped } from './forgetTyped'
 import { holdTyping, holdTypingFor } from './heldTyping'
 import { KEY_PREFIX, SIGNED_OUT_KEY, TOKEN_KEY } from './sessionKey'
@@ -245,8 +245,11 @@ export function startRenewal(): { cancel: () => void } | null {
 let ended: ShellReason | null = null
 const endedListeners = new Set<() => void>()
 
-function endSession(reason: ShellReason): void {
+function endSession(given: ShellReason): void {
   if (ended) return
+  // A sign-in ended by a sign-out only the note told of: that clears here, and holds nothing either.
+  if (given === 'session_expired') forgetIfSignedOutSince()
+  const reason = given === 'session_expired' && signedOutSinceLoad() ? 'no_session' : given
   // Before the screen takes the page's place, while what was typed is still there to read; not for a sign-out.
   if (reason === 'session_expired') holdTyping()
   ended = reason
@@ -366,6 +369,11 @@ export async function beginSignIn(options: { silent?: boolean } = {}): Promise<v
   await client?.beginSignIn(`${window.location.pathname}${window.location.search}${window.location.hash}`, options)
 }
 
+/** The first step of Sign out, before anything is cleared: a tab closed on the way has signed the person out all the same. */
+export function noteSignOut(): void {
+  if (ID_CONFIG) leaveSignOutNote(ID_CONFIG.base)
+}
+
 /**
  * Leave for Estiva ID to end the session *there* (PEEK-122).
  *
@@ -375,7 +383,6 @@ export async function beginSignIn(options: { silent?: boolean } = {}): Promise<v
  */
 export function beginSignOut(): void {
   forgetTyped()
-  if (ID_CONFIG) leaveSignOutNote(ID_CONFIG.base)
   forgetKept()
   client?.beginSignOut()
 }

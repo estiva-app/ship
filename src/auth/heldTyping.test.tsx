@@ -312,6 +312,23 @@ it('keeps nothing on the device when a tab the browser put to sleep hears of the
   page.stop()
 })
 
+it('keeps nothing on the device when the sign-in ends after a sign-out with no network, which only the note told of', async () => {
+  signIn()
+  const page = await load()
+  render(
+    <page.SessionGate>
+      <IssuesHarness p={page} />
+    </page.SessionGate>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'New issue' }))
+  fireEvent.change(screen.getByRole('textbox', { name: /Title/ }), { target: { value: 'Private plans' } })
+  onTestFinished(() => void (document.cookie = 'estiva_signed_out=; Max-Age=0; Path=/'))
+  document.cookie = `estiva_signed_out=${Date.now()}.unheard; Path=/`
+  await signInEnds(page.id)
+  expect(JSON.stringify({ ...localStorage })).not.toContain('Private plans')
+  page.stop()
+})
+
 it('keeps what was typed here when the sign-in ends in another tab, whose renewal Estiva ID refused', async () => {
   signIn()
   let page = await load()
