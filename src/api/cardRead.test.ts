@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { addedApps } from '@/test/addedApps'
 
 /*
   ALO-23: what a card draws is read once for every component drawing it, as the file is now. The relay is the seam,
@@ -40,7 +41,7 @@ const event = (partial: Partial<TestEvent> & { kind: number }): TestEvent => ({
   ...partial,
 })
 
-const world = [
+const world: TestEvent[] = [
   event({
     kind: 31990,
     tags: [['d', 'some-app'], ['k', String(KIND)]],
@@ -49,6 +50,7 @@ const world = [
   event({ kind: KIND, tags: [['d', 'p1'], ['title', 'The first project'], ['lead', LEAD]] }),
   event({ kind: KIND, tags: [['d', 'p2'], ['title', 'The second project']] }),
   event({ kind: 0, pubkey: LEAD, content: JSON.stringify({ name: 'Ada' }) }),
+  addedApps(AUTHOR, 'c'.repeat(64)),
 ]
 
 const answer = async (filters: Record<string, unknown>[]) =>

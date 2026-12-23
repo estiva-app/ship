@@ -1,4 +1,5 @@
 import { relayAnswer, timesAnswer } from '@/test/listRead'
+import { addedApps } from '@/test/addedApps'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MUTED_D_TAG, serializeMutedBlob } from '@estiva-app/conversation'
@@ -163,6 +164,7 @@ const page = (folder?: string, folders = TEAMS) => <TopicsPage folders={folders}
 
 beforeEach(() => {
   held.length = 0
+  held.push(addedApps(OWNER))
   wire.sent.length = 0
   refuseKinds.clear()
   asked.length = 0

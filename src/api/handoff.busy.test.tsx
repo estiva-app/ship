@@ -7,19 +7,29 @@
  * still says the link could not be read, at once.
  */
 import { act, renderHook } from '@testing-library/react'
+import { withAddedApps } from '@/test/addedApps'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RelayBusyError } from '@estiva-app/protocol'
 
 const query = vi.fn()
 const resolveForeign = vi.fn()
 vi.mock('./store', () => ({ relay: { query: (filters: unknown) => query(filters) } }))
-vi.mock('./foreign', () => ({ resolveForeign: (reference: string, options?: unknown) => resolveForeign(reference, options) }))
+vi.mock('./foreign', async () => {
+  const { readAllManifests } = await import('@estiva-app/interop')
+  return {
+    resolveForeign: (reference: string, options?: unknown) => resolveForeign(reference, options),
+    readManifests: () => readAllManifests(query as never),
+  }
+})
 
 const { useHandoff, forgetDeclaredManifestsForTests } = await import('./handoff')
 
 const D = '2a48e88d-d999-4ebf-a1de-1668880a8cdc'
 const PK = 'f'.repeat(64)
 const LEAF = {
+  id: 'leaf',
+  pubkey: 'b'.repeat(64),
+  created_at: 1,
   kind: 31990,
   content: JSON.stringify({ name: 'Leaf' }),
   tags: [
@@ -31,7 +41,7 @@ const DOC = { kind: 30842, pubkey: PK, id: 'e1', created_at: 1 }
 
 /** The relay answering: the manifests for a 31990 read, the document for anything else. */
 async function answers(filters: { kinds?: number[] }[]) {
-  return filters[0]!.kinds?.includes(31990) ? [LEAF] : [DOC]
+  return filters[0]!.kinds?.includes(31990) ? withAddedApps([LEAF]) : [DOC]
 }
 async function busy(): Promise<never> {
   throw new RelayBusyError(503)

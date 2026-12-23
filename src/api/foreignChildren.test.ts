@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 
 /*
   What a project's card asks the relay for its issues (e52a0229). In its own file: `foreign.ts` keeps which app draws a
@@ -44,7 +45,7 @@ const drawnBy = event(
 const issues = ['Oldest', 'Middle', 'Newest'].map((title, i) => event(ISSUE, [['d', `i${i}`], ['title', title], ['a', BOARD]]))
 // The oldest issue's rename: its first record is past the limit, so its change must not bring it back.
 const renamed = event(CHANGE, [['a', `${ISSUE}:${WRITER}:i0`], ['field', 'title'], ['value', 'Oldest, renamed']])
-const world = [drawnBy, event(PROJECT, [['d', 'board'], ['title', 'A board']]), ...issues]
+const world = [...withAddedApps([drawnBy]), event(PROJECT, [['d', 'board'], ['title', 'A board']]), ...issues]
 
 const lists = (calls: unknown[][]) => calls.flatMap(([filters]) => filters as Record<string, unknown>[]).filter(isIssueList)
 const isIssueList = (filter: Record<string, unknown>) => !!filter['#a'] && (filter.kinds as number[]).includes(ISSUE)

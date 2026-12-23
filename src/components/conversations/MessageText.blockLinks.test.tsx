@@ -6,6 +6,7 @@
  * it, the file's row. A link nothing answered stays the URL as written.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { withAddedApps } from '@/test/addedApps'
 import { render } from '@testing-library/react'
 import { addrToNaddr } from '@estiva-app/protocol'
 import type { PartView } from '@/api/part'
@@ -102,7 +103,7 @@ describe('Ship’s own file written on another Estiva app’s host opens Ship’
   const manifest = (app: string, host: string) => ({ kind: 31990, pubkey: 'c'.repeat(64), id: app, created_at: 1, content: '{}', sig: '', tags: [['d', `estiva-${app}`], ['web', `https://${host}/o/<bech32>`, 'naddr'], ['urls', `https://${host}/issue/<slug>-<d>`, '30851']] })
 
   beforeEach(async () => {
-    vi.spyOn(relay, 'query').mockResolvedValue([manifest('ship', 'ship.estiva.app'), manifest('leaf', 'leaf.estiva.app')] as never)
+    vi.spyOn(relay, 'query').mockResolvedValue(withAddedApps([manifest('ship', 'ship.estiva.app'), manifest('leaf', 'leaf.estiva.app')]) as never)
     // The link reader reads the manifests, and with them the hosts, when it is first asked about a link.
     await links.answerOf(LEAF_ISSUE)
     answers.set(LEAF_ISSUE, ISSUE)
