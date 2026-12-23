@@ -18,7 +18,7 @@ import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import { leavingToSignIn } from '@estiva-app/ui'
 import { AuthShell } from './AuthShell'
 import { enterFromShell } from './boot'
-import { sessionEnded, subscribeSessionEnded } from './estivaId'
+import { comeBack, sessionEnded, subscribeSessionEnded } from './estivaId'
 import { checkKeyWhileSignedOut, keyOpensInFrame, tapFrameUrl, useLockedKeyUrl } from './deviceKeys'
 import { savedScreen } from '../lib/savedScreen'
 
@@ -30,9 +30,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
   return <SignedOutShell reason={reason} />
 }
 
-/** The sign-in screen once the sign-in has ended. On Safari, a sign-out of Estiva ID also wipes the key in Ship's frame. */
+/**
+ * The sign-in screen once the sign-in has ended. Ship goes back by itself once its person signs in again in any app
+ * (PEEKS-32). On Safari, a sign-out of Estiva ID also wipes the key in Ship's frame.
+ */
 export function SignedOutShell({ reason }: { reason: NonNullable<ReturnType<typeof sessionEnded>> }) {
-  useEffect(() => checkKeyWhileSignedOut(), [])
+  useEffect(() => checkKeyWhileSignedOut(comeBack(reason)), [reason])
   return <AuthShell state={{ phase: 'authenticating', reason }} onContinue={() => void enterFromShell()} />
 }
 
