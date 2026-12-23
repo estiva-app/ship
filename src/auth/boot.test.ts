@@ -342,6 +342,22 @@ describe('coming back with a code', () => {
     expect(localStorage.getItem('ship.estiva-id.token')).toBeNull()
   })
 
+  it('asks for the passkey on the page it was on, and keeps nothing, when Ship went back by itself and met somebody else (PEEKS-32)', async () => {
+    setLocation('')
+    await (await freshBootWithNav()).bootAuth()
+    const state = sessionStorage.getItem('ship.estiva-id.state')!
+    sessionStorage.setItem('ship.estiva-id.returnTo', '/project/abc')
+    sessionStorage.setItem('ship.estiva-id.returnAs', 'a1'.repeat(32))
+
+    reply({ access_token: 'at', pubkey: 'b3'.repeat(32), expires_in: 3600 })
+    setLocation(`?code=abc&state=${state}`)
+    const result = await (await freshBootWithNav()).bootAuth()
+
+    expect(result).toEqual({ kind: 'shell', state: { phase: 'authenticating', reason: 'session_expired' } })
+    expect(window.location.pathname).toBe('/project/abc')
+    expect(localStorage.getItem('ship.estiva-id.token')).toBeNull()
+  })
+
   it('refuses a code whose state did not come from this tab, without asking /token', async () => {
     setLocation('')
     await (await freshBootWithNav()).bootAuth()
