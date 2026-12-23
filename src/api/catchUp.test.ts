@@ -99,8 +99,8 @@ async function pageLoad(storage: ReturnType<typeof memorySnapshotStorage>) {
   const { catchUpFromCopy, noteAnswered } = await import('./catchUp')
   const relay = new ListReadRelay(RELAY, secretKeySigner('1'.repeat(64)))
   openDeviceCopy(RELAY, ME)
-  relay.onAnswer = (filters, events) => {
-    keepRelayAnswer(filters, events)
+  relay.onAnswer = (filters, events, askedAt) => {
+    keepRelayAnswer(filters, events, askedAt)
     noteAnswered(RELAY, ME, filters)
   }
   relay.onWhole = keepWholeList
@@ -203,6 +203,34 @@ describe('a reopen of Ship catches up from the copy (SPD-6)', () => {
     await relay.queryAll([windowed])
 
     expect(asked.flat()).toContainEqual({ ...windowed, limit: 1000 })
+  })
+
+  it('does not bring back an issue that went while the list was still being paged: the copy says nothing of it', async () => {
+    const [stays, goes] = [event(30851, [['d', 'stays'], ['h', TEAM]], NOW - 100), event(30851, [['d', 'goes'], ['h', TEAM]], NOW - 200)]
+    onRelay.push(roster(NOW - 30_000, ME), stays, goes)
+    const relay = await pageLoad(memorySnapshotStorage())
+    const { keepWholeList, readFromCopy } = await import('../nostr/deviceCopy')
+    const { Store } = await import('../nostr/store')
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const relayAnswers = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.body?.includes('"until"')) await held
+      return relayAnswers(url, init as never)
+    })
+    const store = new Store(relay, secretKeySigner('1'.repeat(64)), async () => 0, { whole: keepWholeList })
+    const walk = (store as unknown as { listEvery(kind: number): Promise<unknown[]> }).listEvery(30851)
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    const list = { kinds: [30851], fields: 'newest' }
+    deleted.add(goes.id)
+    await relay.query([list])
+    await vi.advanceTimersByTimeAsync(1_000)
+    release()
+    await walk
+    await settle()
+
+    expect((await readFromCopy([list]))?.map((e) => e.id) ?? []).not.toContain(goes.id)
   })
 
   it('shows nothing of a team the person was removed from while Ship was closed, on the first answer', async () => {

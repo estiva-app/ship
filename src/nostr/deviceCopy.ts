@@ -153,11 +153,16 @@ export const copyIsOpen = (held: EventSnapshot): boolean => copy.isOpen(held)
 /** What the copy holds for these filters, or `null` when it has never seen the relay answer them, or nobody is signed in. */
 export const readFromCopy = (filters: Record<string, unknown>[]): Promise<SignedEvent[] | null> => copy.read(filters)
 
-/** Keep the relay's answer to one `POST /query`: what it sent, and what it no longer has. */
-export const keepRelayAnswer = (filters: Record<string, unknown>[], events: SignedEvent[]): void => copy.keep(filters, events)
+/**
+ * Keep the relay's answer to one `POST /query`: what it sent, and what it no longer has.
+ * `askedAt` is when it was asked (`askClock`): an older answer never undoes a newer one.
+ */
+export const keepRelayAnswer = (filters: Record<string, unknown>[], events: SignedEvent[], askedAt?: number): void =>
+  copy.keep(filters, events, askedAt)
 
 /** A list read paged to its end (`Store.listEvery`): the copy then answers it whole, as the copy pass asks it (SPD-5). */
-export const keepWholeList = (filter: Record<string, unknown>, events: SignedEvent[]): void => copy.keepWholeList(filter, events)
+export const keepWholeList = (filter: Record<string, unknown>, events: SignedEvent[], askedAt?: number): void =>
+  copy.keepWholeList(filter, events, askedAt)
 
 /** The sign-in ended (signed out here or in another tab, refused, or never there): every copy on this device goes. */
 export const clearDeviceCopy = (ms?: number): Promise<void> => copy.clear(ms)
