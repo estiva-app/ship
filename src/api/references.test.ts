@@ -177,3 +177,23 @@ describe("`[` offers every topic you can open (PEE-118, PEE-119)", () => {
     close()
   })
 })
+
+describe("`[` leads with the files of the page you are on", () => {
+  afterEach(() => {
+    relay.topics = []
+  })
+
+  it('and no longer with the ones of the page you left', async () => {
+    relay.topics = [{ address: `30840:${STRANGER}:plan`, space: false, object: { title: 'Plan of project one' } }]
+    const folder = [relay.topics[0].object] as unknown as Parameters<typeof useReferencePage>[0]['folder']
+    const readState = {}
+    const page = renderHook((props: Parameters<typeof useReferencePage>[0]) => useReferencePage(props), {
+      initialProps: { address: `30850:${STRANGER}:one`, folder, readState },
+    })
+    const offered = () => fileSections('')[0].items.map((item) => item.label)
+    await waitFor(() => expect(offered()).toEqual(['Plan of project one']))
+    page.rerender({ address: `30850:${STRANGER}:two`, folder: undefined, readState })
+    expect(offered()).toEqual([])
+    page.unmount()
+  })
+})
