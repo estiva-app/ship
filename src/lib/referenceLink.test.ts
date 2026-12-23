@@ -61,6 +61,11 @@ describe('referenceLink', () => {
     expect(referenceLink(object({ kind: 30852 }))).toBeNull()
   })
 
+  it('a file no app here opens leads to its plain page in Ship, never to a removed app’s site (fb6e45f8)', () => {
+    const file = object({ kind: 30842, address: `30842:${AUTHOR}:${D}`, naddr: 'naddr1doc', unclaimed: true, openUrl: 'https://leaf.estiva.app/o/naddr1doc' })
+    expect(referenceLink(file)).toEqual({ place: 'here', href: '/o/naddr1doc' })
+  })
+
   it("leads nowhere when another app's manifest gave a link that is not https", () => {
     expect(referenceLink(object({ kind: 9, openUrl: 'search-ms:query=nevent1msg' }))).toBeNull()
     expect(referenceLink(object({ kind: 39000, openUrl: 'http://peek.estiva.app/o/naddr1topic' }))).toBeNull()

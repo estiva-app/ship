@@ -12,7 +12,8 @@
  */
 import type { ThreadsWanted, WorkspaceEvents } from '../nostr/store'
 import type { Directory } from '../nostr/profiles'
-import { ARTIFACT_TYPE, RelayBusyError, addrToNaddr, naddrToAddr } from '@estiva-app/protocol'
+import type { ForeignObject } from '@estiva-app/interop'
+import { ARTIFACT_TYPE, FILE_KINDS, RelayBusyError, addrToNaddr, naddrToAddr } from '@estiva-app/protocol'
 
 export type { Change, Issue, Project } from '../nostr/files'
 export type { Conversation, Message } from '../nostr/conversations'
@@ -115,9 +116,9 @@ export {
 export { clockProblem } from './clock'
 import { copyStore, signer, store } from './store'
 import { NotInCopy } from '../nostr/copyRelay'
-import { artifactInLeaf, firstLoad, highlightOnItsPage, loadQuery } from './foreign'
+import { artifactInLeaf, firstLoad, highlightOnItsPage, loadQuery, resolveForeign } from './foreign'
 import { openFile } from '@estiva-app/interop'
-import { HIGHLIGHT_KIND } from './useJournal'
+import { HIGHLIGHT_KIND, HIGHLIGHT_TYPE } from './useJournal'
 import { KIND } from '../nostr/kinds'
 import { foldThreads, personOfFrom, type EditFold, type PersonOf, type Reaction, type Resolution, type RootState } from '@estiva-app/conversation'
 import type { Imeta, SignedEvent } from '@estiva-app/protocol'
@@ -289,6 +290,9 @@ export const me: string = signer.pubkey
  * against the relay — the only way to learn which Folder it is in, and the
  * honest access check — and returns the address and kind, or `null` when the
  * object is unreadable from here. A malformed pointer throws.
+ *
+ * `plain` is a file no app the workspace added opens (fb6e45f8): its page here
+ * shows its title and type and says so.
  */
 export async function resolveInbound(
   naddr: string,
@@ -296,12 +300,21 @@ export async function resolveInbound(
   | { addr: string; kind: 'project' | 'issue' }
   | { addr: string; kind: 'entry'; about: string; todo?: true }
   | { addr: string; kind: 'elsewhere'; url?: string }
+  | { addr: string; kind: 'plain'; file: ForeignObject }
   | null
 > {
   const linked = naddrToAddr(naddr)
   const found = await store.resolveObject(linked)
   if (!found) return null
   if (linked.startsWith('30850:')) return { addr: linked, kind: 'project' }
+  const type = found.event.tags.find((t) => t[0] === 'k')?.[1]
+  if (!linked.startsWith(`${KIND.ISSUE}:`) && type !== HIGHLIGHT_TYPE && type !== ARTIFACT_TYPE) {
+    // A read that failed throws, and is asked again; it is never "no app opens it".
+    const file = await resolveForeign(linked, { full: true })
+    // Readable, and no reading of it: the list of apps was not heard, which is asked again as a busy server is.
+    if (!file && FILE_KINDS.includes(Number(linked.split(':')[0]))) throw new RelayBusyError(503)
+    return file?.unclaimed ? { addr: linked, kind: 'plain', file } : null
+  }
   /*
     A link names any form the file has had and opens what it is now (§6.15, ATO-4): a To-do's link, once it became
     an issue, opens the issue; the issue's, once it was turned back, the To-do. One read of its id across the form

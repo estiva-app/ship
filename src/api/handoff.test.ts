@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { withAddedApps } from '@/test/addedApps'
-import { addrToNaddr } from '@estiva-app/protocol'
+import { addrToNaddr, RelayBusyError } from '@estiva-app/protocol'
 
 const query = vi.fn()
 const resolveForeign = vi.fn()
@@ -120,9 +120,18 @@ describe('resolveHandoff', () => {
     expect(resolveForeign).not.toHaveBeenCalled()
   })
 
-  it('tells a file no app opens apart from a missing one', async () => {
+  it('is a busy server’s answer, asked again, for a file that is there while the list of apps was not heard: never "no app opens it"', async () => {
     relayWith([{ kind: 30842, pubkey: PK, id: 'e1', created_at: 1 }])
     resolveForeign.mockResolvedValue(null)
-    expect(await resolveHandoff('document', D)).toEqual({ state: 'unclaimed' })
+    await expect(resolveHandoff('document', D)).rejects.toThrow(RelayBusyError)
+  })
+
+  it('opens an issue that began as a To-do under a word nobody declares: one author’s file, as it is now (§6.15)', async () => {
+    const form = (kind: number, pubkey: string, created_at: number) => ({ kind, pubkey, id: `${kind}${pubkey}`.slice(0, 64), created_at, content: '', tags: [['d', D]] })
+    relayWith([form(30851, PK, 2), form(30852, PK, 1)])
+    expect(await resolveHandoff('note', D)).toEqual({ state: 'own', kind: 30851, d: D })
+    // Somebody else's record of the same `d` still makes it nobody's.
+    relayWith([form(30851, PK, 2), form(30852, 'b'.repeat(64), 1)])
+    expect(await resolveHandoff('note', D)).toEqual({ state: 'missing' })
   })
 })

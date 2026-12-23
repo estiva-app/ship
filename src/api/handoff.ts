@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import type { SignedEvent } from '@estiva-app/protocol'
-import { KIND_BARE_FILE } from '@estiva-app/interop'
+import { FILE_KINDS, RelayBusyError, type SignedEvent } from '@estiva-app/protocol'
+import { KIND_BARE_FILE, openFile, type QueryFn } from '@estiva-app/interop'
+import { KIND } from '@/nostr/kinds'
 import { appNameOf, lookupFor, manifestOfLink, safeLink, samePathOn } from '@/lib/handoff'
 import { isOwnKind } from '@/lib/ownKinds'
 import { isRelayBusy } from '@/lib/relayBudget'
@@ -12,7 +13,7 @@ import { readPastLimit } from './waitedRead'
  * Another app's file, opened on Ship's host — the relay half of PRO-22.
  *
  * `lookupFor` says what the path names; this asks the relay for it and says
- * one of four things, which the page never collapses:
+ * one of three things, which the page never collapses:
  *
  * - **`own`** — the file is Ship's after all: a word nobody declares that
  *   found a project or an issue (§7.7 rule 4), or a topic, which has its page
@@ -20,10 +21,14 @@ import { readPastLimit } from './waitedRead'
  *   route for it, the way a stale slug is refreshed.
  * - **`found`** — another app's file, resolved through the projection layer
  *   exactly as a reference in a comment is, so its title, its app and the
- *   link that opens it there come from that app's manifest (`web`).
- * - **`unclaimed`** — the file is on the relay and no app says how to open it.
+ *   link that opens it there come from that app's manifest (`web`). When no
+ *   added app opens it, the object says so itself (`unclaimed`).
  * - **`missing`** — nothing answered. A gated Folder returns the same nothing
  *   as an absent file, so the page says both.
+ *
+ * A file that is there and has no reading throws as a busy server does, so it
+ * is asked again: the list of apps was not heard, which says nothing about who
+ * opens it.
  */
 export type Handoff =
   | { state: 'own'; kind: number; d: string }
@@ -32,7 +37,6 @@ export type Handoff =
    * the manifest whose `web` template built it (`manifestOfLink`).
    */
   | { state: 'found'; object: ForeignObject; app?: string; openUrl?: string }
-  | { state: 'unclaimed' }
   | { state: 'missing' }
 
 /**
@@ -65,26 +69,43 @@ export function forgetDeclaredManifestsForTests(): void {
   manifests = null
 }
 
+const PROJECT_KIND: number = KIND.PROJECT
+
+/**
+ * The address of the one file these records of a `d` are, or null when they name no one file: two authors hold it, or
+ * kinds a file never changes between. One author's file that changed its form (a To-do that became an issue) holds its
+ * `d` under both kinds, and is what it is now (§6.15).
+ */
+async function oneFileOf(found: readonly SignedEvent[], d: string, read: QueryFn): Promise<string | null> {
+  const [first] = found
+  if (!first || found.some((held) => held.pubkey !== first.pubkey)) return null
+  if (found.every((held) => held.kind === first.kind)) return `${first.kind}:${first.pubkey}:${d}`
+  if (found.some((held) => !FILE_KINDS.includes(held.kind) || held.kind === PROJECT_KIND)) return null
+  return (await openFile(read, { kind: first.kind, pubkey: first.pubkey, d }, { text: false }))?.address ?? null
+}
+
 export async function resolveHandoff(word: string, ref: string, query?: string): Promise<Handoff> {
   const all = await declaredManifests()
   const lookup = lookupFor(word, ref, all)
   if (!lookup || (lookup.by === 'd' && lookup.kinds.length === 0)) return { state: 'missing' }
-  // Asks for two: a `d` two authors (or two kinds) hold names nothing (§13.1, OPT-19), as Leaf's `addressOfPath`
-  // reads it — taking the newest would hand the page to a member who published the same `(kind, d)` later (LTX-6
-  // security review).
-  const filter = lookup.by === 'd' ? { kinds: lookup.kinds, '#d': [lookup.identifier], limit: 2 } : { ids: [lookup.identifier], limit: 1 }
-  const found = await relay.query([filter] as never)
-  if (new Set(found.map((held) => `${held.kind}:${held.pubkey}`)).size > 1) return { state: 'missing' }
-  const [event] = found
-  if (!event) return { state: 'missing' }
-  if (lookup.by === 'd' && isOwnKind(event.kind)) return { state: 'own', kind: event.kind, d: lookup.identifier }
+  // Asks for one more than one author can hold: a `d` two authors hold names nothing (§13.1, OPT-19), as Leaf's
+  // `addressOfPath` reads it — taking the newest would hand the page to a member who published the same `(kind, d)`
+  // later (LTX-6 security review).
+  const filter =
+    lookup.by === 'd' ? { kinds: lookup.kinds, '#d': [lookup.identifier], limit: lookup.kinds.length + 1 } : { ids: [lookup.identifier], limit: 1 }
+  const read: QueryFn = (filters) => relay.query(filters as never)
+  const found = await read([filter])
+  const reference = lookup.by === 'd' ? await oneFileOf(found, lookup.identifier, read) : found[0]?.id
+  if (!reference) return { state: 'missing' }
+  const kind = lookup.by === 'd' ? Number(reference.split(':')[0]) : found[0]!.kind
+  if (lookup.by === 'd' && isOwnKind(kind)) return { state: 'own', kind, d: lookup.identifier }
   // A topic has its page here too (SHIPS-4), unless the link names one message in it, which only Peek shows.
-  if (lookup.by === 'd' && event.kind === KIND_BARE_FILE && !new URLSearchParams(query ?? '').has('thread')) {
-    return { state: 'own', kind: event.kind, d: lookup.identifier }
+  if (lookup.by === 'd' && kind === KIND_BARE_FILE && !new URLSearchParams(query ?? '').has('thread')) {
+    return { state: 'own', kind, d: lookup.identifier }
   }
   // In full, not as a card: the page an outside link opens draws a deleted file too, which the card's read leaves out (ALO-23).
-  const object = await resolveForeign(lookup.by === 'd' ? `${event.kind}:${event.pubkey}:${lookup.identifier}` : event.id, { full: true })
-  if (!object) return { state: 'unclaimed' }
+  const object = await resolveForeign(reference, { full: true })
+  if (!object) throw lookup.by === 'd' ? new RelayBusyError(503) : new Error('No app here says how to show a message')
   const projected = safeLink(object.openUrl)
   const owner = projected ? manifestOfLink(projected, all) : undefined
   const app = owner ? appNameOf(owner) : undefined

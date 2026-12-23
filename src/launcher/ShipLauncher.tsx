@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { IconCornerDownLeft, IconMessagePlus, IconPlus } from '@tabler/icons-react'
 import {
   CommandLauncher,
@@ -17,6 +17,7 @@ import { addrToNaddr, ARTIFACT_TYPE, encodeNpub, KIND as WIRE } from '@estiva-ap
 import { LinkCard, thingKindOf } from '@estiva-app/ui'
 import { KIND } from '@/nostr/kinds'
 import { applyCreation, creatableUnder, resolveForeign, shipMaySign } from '@/api/foreign'
+import { declaredManifests } from '@/api/handoff'
 import { fileHits, fileSections, REFERENCE_COPY, subscribeFileHits, subscribeReferences } from '@/api/references'
 import { DescriptionLink } from '@/components/editing/descriptionLinks'
 import { useMentionPeople } from '@/components/editing/mentionables'
@@ -26,6 +27,7 @@ import { useReportFailure } from '@/lib/failureReports'
 import { dOf } from '@/lib/fileLinks'
 import { linkStateOf } from '@/lib/linked'
 import { isSiblingHost, isTopicAddress, topicHref, useKnownSpaces } from '@/lib/topicLinks'
+import { handledKinds } from '@/lib/typeWords'
 import { go, navigateTo, useRoute } from '@/router'
 import { askForm, formHere } from './forms'
 import { blockOfPart, cursorBlockAtOpen, draftComment, insertIntoDescription, openFileNow, PASSAGE, showPart } from './openFile'
@@ -63,17 +65,37 @@ const IDLE = { state: { kind: 'idle' } as const, hits: [] as LauncherFileHit[] }
 
 const kindOf = (address: string) => Number(address.split(':')[0])
 
+/**
+ * Whether an app the workspace added opens a kind, from the manifests the tab already reads: a removed app's file opens
+ * here, on its plain page, so its row names no other app (fb6e45f8). Until they are read, and when none came, yes.
+ */
+function useOpenedKinds(asked: boolean): (kind: number) => boolean {
+  const [kinds, setKinds] = useState<ReadonlySet<number>>()
+  useEffect(() => {
+    if (!asked || kinds) return
+    let live = true
+    void declaredManifests()
+      .then((found) => live && found.length > 0 && setKinds(new Set(found.flatMap(handledKinds))))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [asked, kinds])
+  return (kind) => !kinds || kinds.has(kind)
+}
+
 /** What `[` finds, as the box's file search: files from every app by the words of their fields. */
 function useShipFileSearch(query: string): ReturnType<LauncherHost['useFileSearch']> {
   const [, answered] = useReducer((n: number) => n + 1, 0)
   useEffect(() => subscribeFileHits(answered), [])
   const typed = query.trim()
+  const opens = useOpenedKinds(typed.length >= 2)
   if (typed.length < 2) return IDLE
   const hits = fileHits(typed).map(({ id, title, summary, caption, namedType }) => {
     // A Leaf page opens in Leaf, and so does an Artifact, whose whole page Leaf draws: its row says so before the
     // person leaves Ship (6d75ae75).
     const inLeaf = kindOf(id) === WIRE.DOCUMENT || namedType === ARTIFACT_TYPE
-    const away = inLeaf ? 'Opens in Leaf' : undefined
+    const away = inLeaf && opens(WIRE.DOCUMENT) ? 'Opens in Leaf' : undefined
     const where = [caption, away].filter(Boolean).join(' · ')
     return { id, title, ...(summary ? { summary } : {}), ...(where ? { caption: where } : {}) }
   })
@@ -102,6 +124,8 @@ export function openFile(
   void resolveForeign(address)
     .catch(() => null)
     .then((file) => {
+      // No app here opens it: its plain page, which says so (fb6e45f8).
+      if (file?.unclaimed) return go({ name: 'inbound', naddr: addrToNaddr(address) })
       const away = file?.openUrl
       if (away && /^https:/.test(away) && isSiblingHost(away, here)) leave(away)
       else cannot()

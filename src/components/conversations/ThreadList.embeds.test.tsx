@@ -48,6 +48,8 @@ vi.mock('@/api/linkCards', async () => {
   ])
   return {
     knownLinkValue: (asked: string) => named.get(asked),
+    links: { knownIn: () => (asked: string) => named.get(asked) },
+    useAskLinks: () => 0,
     // The message box's chips ask too (OPT-19).
     askLinkValues: () => Promise.resolve(),
     knownBlockOf: () => undefined,

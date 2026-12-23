@@ -4,6 +4,7 @@ import { Link, NoAccessNotice } from '@estiva-app/ui'
 import { IconLink } from '@tabler/icons-react'
 import { useHandoff } from '@/api/handoff'
 import { beginSignIn, signedIn, signInAvailable } from '@/auth/estivaId'
+import { PlainFile } from '@/components/PlainFile'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ForeignObject } from '@/components/ui/ForeignObject'
 import { SkeletonList } from '@/components/ui/Skeleton'
@@ -22,7 +23,7 @@ import { useReportFailure } from '@/lib/failureReports'
  * there. Never a 404 and never the issue list, because the link named a real
  * file.
  */
-export function HandoffPage({ word, fileRef, query }: { word: string; fileRef: string; query?: string }) {
+export function HandoffPage({ word, fileRef, query, nameOf = (pubkey) => `${pubkey.slice(0, 8)}…` }: { word: string; fileRef: string; query?: string; /** The workspace's people by key: who archived or deleted a file. */ nameOf?: (pubkey: string) => string }) {
   const handoff = useHandoff(word, fileRef, query)
   useReportFailure(handoff === 'failed' || handoff === 'busy' ? 'not-loaded' : undefined)
 
@@ -62,9 +63,6 @@ export function HandoffPage({ word, fileRef, query }: { word: string; fileRef: s
   if (handoff.state === 'missing') {
     return <EmptyState icon={<IconLink size={16} stroke={1.5} />} message="Nothing found at this link. It may be in a team you cannot see." />
   }
-  if (handoff.state === 'unclaimed') {
-    return <EmptyState icon={<IconLink size={16} stroke={1.5} />} message="No app here can open this yet. Ask whoever sent the link where it lives." />
-  }
 
   const { object, app, openUrl } = handoff
   // A file the reader can't open: the page says only that, with no title and no Open link — its app would say the same
@@ -74,6 +72,7 @@ export function HandoffPage({ word, fileRef, query }: { word: string; fileRef: s
     const where = app ?? object.appName
     return <NoAccessNotice what={object.noun ?? (where ? `file in ${where}` : 'file')} />
   }
+  if (object.unclaimed) return <PlainFile file={object} nameOf={nameOf} />
   return (
     <div data-surface="handoff" className="flex flex-1 flex-col items-center justify-center px-6 py-5">
       <div className="flex w-full max-w-prose flex-col gap-3">

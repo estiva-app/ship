@@ -181,6 +181,7 @@ function cardProps(props: ShipMessageProps, writes: ReturnType<typeof useMessage
           body={message.body}
           embeds={message.embeds}
           parts={message.parts}
+          tags={message.event?.tags}
           urgent={message.urgent}
           resolved={resolved}
           nameOf={nameOf}

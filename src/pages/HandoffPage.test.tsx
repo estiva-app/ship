@@ -35,6 +35,29 @@ describe('HandoffPage', () => {
     expect(screen.getByText('Peek')).toBeInTheDocument()
   })
 
+  it('a file no app here opens shows its title and type and says so, with no way out of Ship (fb6e45f8)', () => {
+    answer = { state: 'found', object: { ...TOPIC, kind: 30842, noun: 'document', openUrl: undefined, unclaimed: true } }
+    render(<HandoffPage word="document" fileRef="x-d" />)
+    expect(screen.getByText('Who will extract the conversation package')).toBeInTheDocument()
+    expect(screen.getByText('Document')).toBeInTheDocument()
+    expect(screen.getByText('No app here opens this file.')).toBeInTheDocument()
+    expect(screen.queryAllByRole('link')).toHaveLength(0)
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+  })
+
+  it('says a file no app here opens was deleted, or archived, by whom, with no way back offered', () => {
+    const plain = { ...TOPIC, kind: 30842, noun: 'document', openUrl: undefined, unclaimed: true as const }
+    const nameOf = () => 'Ana Duarte'
+    answer = { state: 'found', object: { ...plain, deleted: { by: 'a'.repeat(64), at: 1_760_000_000 } } }
+    const { unmount } = render(<HandoffPage word="document" fileRef="x-d" nameOf={nameOf} />)
+    expect(screen.getByText(/Deleted/).closest('div')!.textContent).toContain('Ana Duarte')
+    unmount()
+    answer = { state: 'found', object: { ...plain, archived: { by: 'a'.repeat(64), at: 1_760_000_000 } } }
+    render(<HandoffPage word="document" fileRef="x-d" nameOf={nameOf} />)
+    expect(screen.getByText(/Archived/).closest('div')!.textContent).toContain('Ana Duarte')
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+  })
+
   it('says only "You can’t open this topic" for a file the reader can’t open: no title, no Open link', () => {
     // Decided 2026-11-03 (ALO-4): the page a link opens says only that; the app would say the same.
     answer = { state: 'found', object: { ...TOPIC, noun: 'topic', unreachable: true }, app: 'Peek', openUrl: TOPIC.openUrl }

@@ -1,4 +1,5 @@
 import { eventIdFromRef, identifierFromRef, matchObjectUrl, urlPatternsOf } from '@estiva-app/interop'
+import { FILE_KINDS } from '@estiva-app/protocol'
 import { fileShapesOf, handledKinds, type Manifest } from './typeWords'
 
 /**
@@ -17,8 +18,9 @@ import { fileShapesOf, handledKinds, type Manifest } from './typeWords'
  * `<d>`/`<id>` placeholders read exactly as every other consumer reads them.
  *
  * **A word nobody declares is not a dead end** (rule 4): the `d` is looked for
- * under every kind any manifest declares a `<d>` shape for. Never a bare `#d`
- * — a Folder's `39000` and its `30890` share one uuid (§7.4).
+ * under every kind any manifest declares a `<d>` shape for, and every file
+ * kind, so a removed app's link still finds its file (fb6e45f8). Never a bare
+ * `#d` — a Folder's `39000` and its `30890` share one uuid (§7.4).
  *
  * The query is dropped. A thread link (`/topic/<slug>-<d>?thread=<id>`) names
  * a comment *inside* a topic, and what is handed off is the topic, the file.
@@ -55,7 +57,7 @@ export function lookupFor(word: string, ref: string, manifests: readonly Manifes
   const d = identifierFromRef(ref)
   if (d) {
     const kinds = manifests.flatMap((manifest) => fileShapesOf(manifest).filter((s) => s.pattern.split('?')[0].includes('<d>')).map((s) => s.kind))
-    return kinds.length ? { by: 'd', identifier: d, kinds: [...new Set(kinds)] } : null
+    return { by: 'd', identifier: d, kinds: [...new Set([...kinds, ...FILE_KINDS])] }
   }
   const id = eventIdFromRef(ref)
   return id ? { by: 'id', identifier: id, kinds: [] } : null

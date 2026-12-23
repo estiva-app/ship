@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { addrToNaddr } from '@estiva-app/protocol'
+import { addrToNaddr, RelayBusyError } from '@estiva-app/protocol'
 
 /*
   6d75ae75: a link to a 30852 opens what it is. An Artifact is a page Leaf draws whole, so Ship's link to one (a `[`
@@ -11,7 +11,7 @@ const LEAF_URL = 'https://leaf.estiva.app/o/naddr1art'
 let root: { tags: string[][] } = { tags: [] }
 
 vi.mock('./store', () => ({
-  store: { resolveObject: async () => ({}) },
+  store: { resolveObject: async () => ({ event: root, folder: 'team' }) },
   copyStore: {},
   signer: { pubkey: OWNER },
 }))
@@ -20,6 +20,7 @@ vi.mock('./foreign', async (original) => ({
   loadQuery: () => async () => [],
   artifactInLeaf: vi.fn(async () => LEAF_URL),
   highlightOnItsPage: vi.fn(async () => undefined),
+  resolveForeign: vi.fn(async () => null),
 }))
 vi.mock('@estiva-app/interop', async (original) => ({
   ...(await original<typeof import('@estiva-app/interop')>()),
@@ -27,7 +28,7 @@ vi.mock('@estiva-app/interop', async (original) => ({
 }))
 
 const { resolveInbound } = await import('./index')
-const { artifactInLeaf } = await import('./foreign')
+const { artifactInLeaf, resolveForeign } = await import('./foreign')
 
 beforeEach(() => {
   root = { tags: [['d', 'art1'], ['k', 'osnova.artifact'], ['set', 'title', 'Probe review'], ['h', 'team']] }
@@ -46,5 +47,30 @@ describe('a link to an Artifact opens it in Leaf (6d75ae75)', () => {
   it('still sends a highlight marked on no page and in no project nowhere, as before', async () => {
     root = { tags: [['d', 'art1'], ['k', 'osnova.highlight'], ['h', 'team']] }
     expect(await resolveInbound(addrToNaddr(ARTIFACT))).toBeNull()
+  })
+})
+
+describe('a link to a file no app the workspace added opens (fb6e45f8)', () => {
+  const INVOICE = `30852:${OWNER}:inv1`
+  const plain = { unclaimed: true, kind: 30852, address: INVOICE, noun: 'invoice', slots: { title: { value: 'March' } } } as never
+  beforeEach(() => {
+    root = { tags: [['d', 'inv1'], ['k', 'acme.invoice'], ['h', 'team']] }
+  })
+
+  it('opens its plain page here, whether its type is a named one or a document whose app was removed', async () => {
+    vi.mocked(resolveForeign).mockResolvedValue(plain)
+    expect(await resolveInbound(addrToNaddr(INVOICE))).toEqual({ addr: INVOICE, kind: 'plain', file: plain })
+    root = { tags: [['d', 'doc1'], ['h', 'team']] }
+    expect(await resolveInbound(addrToNaddr(`30842:${OWNER}:doc1`))).toMatchObject({ kind: 'plain' })
+  })
+
+  it('whose read failed is asked again, never drawn as a file no app opens', async () => {
+    vi.mocked(resolveForeign).mockRejectedValueOnce(new Error('refused'))
+    await expect(resolveInbound(addrToNaddr(INVOICE))).rejects.toThrow('refused')
+  })
+
+  it('is a busy server’s answer, asked again, when the list of apps was not heard: never "you may not have access"', async () => {
+    vi.mocked(resolveForeign).mockResolvedValueOnce(null)
+    await expect(resolveInbound(addrToNaddr(INVOICE))).rejects.toThrow(RelayBusyError)
   })
 })
