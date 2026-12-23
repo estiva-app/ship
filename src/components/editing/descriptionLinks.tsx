@@ -126,7 +126,7 @@ export function DescriptionReading({ value, format, resolveLink, resolved, nameO
         }}
         renderBlock={(block) => {
           const row = block.type === ROW_BLOCK ? placed.rowOf(block) : undefined
-          return row ? <div data-block-id={block.id}>{line(row)}</div> : drawAttachment(block)
+          return row ? <div data-block-id={block.id}>{line(row)}</div> : drawAttachment(block, { wide: true })
         }}
       />
     </Links.Provider>
@@ -145,7 +145,7 @@ function DescriptionCard({ uri, object, href }: { uri: string; object: ForeignOb
 }
 
 /**
- * A file in the description, as a message's attachment draws it. It opens and
+ * A file in the description, as a message's attachment draws it, but a picture at the text's whole width (LFB-36). It opens and
  * downloads only for a reader: a writer's text saves and closes when it loses
  * focus, and the card's link and Download button take it (measured 2026-09-15).
  */
@@ -154,5 +154,5 @@ export function DescriptionFile({ attrs }: AttachmentViewProps) {
   // The attributes are whoever saved last's: a block the protocol will not name as a file is not drawn as one (§13.3).
   const file = imetaFromAttrs(attrs)
   if (!file) return <span>{typeof attrs.filename === 'string' ? attrs.filename : 'attachment'}</span>
-  return <Attachment file={file} opens={readOnly} />
+  return <Attachment file={file} opens={readOnly} wide />
 }

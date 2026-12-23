@@ -37,6 +37,7 @@ import { blobObjectUrl } from '@/api/blobs'
 export function Attachment({
   file,
   opens = true,
+  wide = false,
   className,
 }: {
   file: Imeta
@@ -46,6 +47,8 @@ export function Attachment({
    * Download committed and left the editor). There a file is content being edited, drawn and never opened.
    */
   opens?: boolean
+  /** A picture at its column's whole width, from the original once it nears the screen: a description's (LFB-36), as Leaf's page. */
+  wide?: boolean
   className?: string
 }) {
   const isImage = file.m.startsWith('image/')
@@ -71,6 +74,8 @@ export function Attachment({
       remoteFullSrc={isImage ? file.url : undefined}
       fetchImage={blobObjectUrl}
       download={opens}
+      wide={wide}
+      dim={file.dim}
       className={className}
     />
   )

@@ -9,6 +9,8 @@ vi.mock('@/api/blobs', () => ({
 }))
 
 import { LiveDescription } from './LiveDescription'
+import { blobObjectUrl } from '@/api/blobs'
+import { DescriptionReading } from './descriptionLinks'
 
 /* jsdom implements neither `getClientRects` nor `getBoundingClientRect` on text
    nodes, and ProseMirror calls them on every document change. Nor
@@ -307,5 +309,24 @@ describe('a description being typed while its page re-renders', () => {
     rerender(<LiveDescription value="a description" format="marker" onCommit={() => true} resolved={{}} />)
     rerender(<LiveDescription value="a description" format="marker" onCommit={onCommit} resolved={{}} />)
     expect(onCommit).not.toHaveBeenCalled()
+  })
+})
+
+describe('a picture in a description', () => {
+  const stored = JSON.stringify({
+    type: 'doc',
+    content: [{ type: 'attachment', id: 'b1', attrs: { ...META, url: `https://relay.example/media/${SHA}.png`, thumb: `https://relay.example/media/${SHA}.thumb.jpg`, dim: '1600x900' } }],
+  })
+
+  it.each([
+    ['in the editor', () => editing({ value: stored, format: 'blocks' }).container],
+    // The moment before the editor arrives: small there, the picture would grow and push the words below it down.
+    ['before the editor arrives', () => render(<DescriptionReading value={stored} format="blocks" resolved={{}} resolveLink={() => undefined} readOnly />).container],
+  ])('%s, is drawn from the picture itself at its own shape, not as the small thumbnail of a message (LFB-36)', async (_where, draw) => {
+    vi.mocked(blobObjectUrl).mockImplementation(async (url: string) => `blob:${url}`)
+    const container = draw()
+    await waitFor(() => expect(container.querySelector('[data-attachment] img')?.getAttribute('src')).toBe(`blob:https://relay.example/media/${SHA}.png`))
+    // Its size holds its place while it loads, so the words below do not move.
+    expect(container.querySelector('[data-attachment] img')?.getAttribute('width')).toBe('1600')
   })
 })

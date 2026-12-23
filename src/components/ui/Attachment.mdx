@@ -44,7 +44,8 @@ import { Attachment, Attachments } from '@/components/ui/Attachment'
 - **The signed fetch.** `blobObjectUrl` signs a `kind:24242` and hands back an
   object URL, which is the one thing only this app knows.
 - **Which URL is which**: the relay's thumbnail in a conversation, the original
-  only when somebody opens it.
+  only when somebody opens it. In a description a picture is `wide`, the text's
+  whole width, so there the original also loads once it is near the screen.
 - **The alt text rule.** The sender's words where they wrote some, the filename
   otherwise, and never empty — an empty alt tells a screen reader the image is
   decorative, and an attachment somebody deliberately posted is the opposite.
