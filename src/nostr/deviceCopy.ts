@@ -29,7 +29,7 @@ import {
 } from '@estiva-app/platform'
 import type { SignedEvent } from '@estiva-app/protocol'
 import type { ThreadsWanted } from './store'
-import { clearScreenPictures } from '../lib/screenPicture'
+import { savedScreen } from '../lib/savedScreen'
 import { caughtUpAt } from './reopen'
 
 /**
@@ -88,8 +88,8 @@ function readScreens(): { scope: string; screens: Record<string, ThreadsWanted> 
 }
 
 function forgetScreens(): void {
-  // The screens as they were last seen belong to the same person, and go with the copy (src/lib/screenPicture.ts).
-  clearScreenPictures()
+  // The screens as they were last seen belong to the same person, and go with the copy (src/lib/savedScreen.ts).
+  savedScreen.clear()
   try {
     localStorage.removeItem(SCREENS_KEY)
   } catch {
