@@ -1,6 +1,6 @@
 import { eventIdFromRef, identifierFromRef, matchObjectUrl, urlPatternsOf } from '@estiva-app/interop'
 import { FILE_KINDS } from '@estiva-app/protocol'
-import { fileShapesOf, handledKinds, type Manifest } from './typeWords'
+import { fileShapesOf, type Manifest } from './typeWords'
 
 /**
  * What `/<word>/<ref>` on Ship's host names — RFC 0.5 §7.7, PRO-22.
@@ -49,7 +49,7 @@ export function lookupFor(word: string, ref: string, manifests: readonly Manifes
       if (!hit || hit.within) continue
       if (found && (found.by !== hit.by || found.identifier !== hit.identifier)) continue
       found ??= { by: hit.by, identifier: hit.identifier, kinds: [] }
-      if (hit.by === 'd') found.kinds.push(...(hit.kinds ?? (hit.kind !== undefined ? [hit.kind] : handledKinds(manifest))))
+      if (hit.by === 'd') found.kinds.push(...(hit.kinds ?? (hit.kind !== undefined ? [hit.kind] : (hit.asks ?? []))))
     }
   }
   if (found) return { ...found, kinds: [...new Set(found.kinds)] }
