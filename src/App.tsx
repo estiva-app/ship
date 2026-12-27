@@ -53,7 +53,7 @@ function usePreloadedLauncher() {
 import { AppProvider, ErrorBoundary } from '@estiva-app/ui'
 import { CrashOnPurpose, ScreenSteps, errorReporter } from '@/lib/errorReports'
 import { useReportFailure } from '@/lib/failureReports'
-import { createFolder, me, peopleIn, projectStatus, resolveInbound, settleClaims, useDirectory, useWorkspace, type DirectoryView, type FolderState, type WorkspaceState, installReadStateFlush } from '@/api'
+import { createFolder, me, peopleIn, projectStatus, resolveInbound, noteRefs, settleClaims, useDirectory, useWorkspace, type DirectoryView, type FolderState, type WorkspaceState, installReadStateFlush } from '@/api'
 import { AppShell } from '@/components/AppShell'
 import { Banner } from '@/components/Banner'
 import { ToastProvider, useToast, type ToastOptions } from '@/components/ui/Toast'
@@ -205,6 +205,11 @@ function Shell() {
      the tab goes away. `visibilitychange` is the one mobile browsers reliably
      fire when a tab is backgrounded or killed (CRO-8). */
   useEffect(() => installReadStateFlush(), [])
+
+  // A number this tab has seen is never given again, though its issue is deleted or turned back meanwhile (SHI-101).
+  useEffect(() => {
+    if (state) noteRefs(state.issues)
+  }, [state])
 
   // A key or ref this tab just claimed — on any page — that an earlier claim
   // holds moves to the next free one (SPEC §6.1, SHI-4). A no-op until this tab

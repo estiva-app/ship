@@ -97,6 +97,7 @@ export {
   reply,
   assignMissingRefs,
   settleClaims,
+  noteRefs,
   setIssueField,
   moveIssue,
   setMembership,

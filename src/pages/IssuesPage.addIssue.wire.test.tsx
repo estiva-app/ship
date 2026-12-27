@@ -170,3 +170,19 @@ it("closes once the issue's own team is read again, not the whole workspace", as
   expect(published.filter((e) => e.kind === 30851)).toHaveLength(1)
   expect(refresh.mock.calls).toEqual([[[TEAM]]])
 })
+
+// Last: the tab keeps every number it has seen, so BIL-20 stays taken for any test after this one.
+it('a new issue never takes the number of an issue removed by somebody else after the dialog opened', async () => {
+  const highest = { ...STATE.issues[0]!, addr: `30851:${AUTHOR}:${D_TODO}`, id: D_TODO, ref: 'BIL-20' }
+  const workspace = (state: WorkspaceState) => ({ state, partial: false, error: null, clock: null, loading: false, busy: false, refresh, wantThreads: () => {}, live: false, fromCopy: false })
+  vi.mocked(useWorkspace).mockReturnValue(workspace({ ...STATE, issues: [...STATE.issues, highest] }))
+  history.replaceState(null, '', '/issues')
+  const { rerender } = render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Add issue' }))
+  await waitFor(() => expect(timesOfIssues().length).toBeGreaterThan(0))
+  // Turned back into a To-do elsewhere: it leaves the workspace, and is not among the deleted ones it hears.
+  vi.mocked(useWorkspace).mockReturnValue(workspace({ ...STATE }))
+  rerender(<App />)
+  create(within(screen.getByRole('dialog', { name: /New issue/ })))
+  expect(await refSent()).toBe('BIL-21')
+})

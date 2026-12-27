@@ -1586,8 +1586,9 @@ export class Store {
   /**
    * Every deleted issue this reader can read, with each one's changes (SPEC
    * §6.5, "Finding a team's deleted files"): the times read of issues, page by
-   * page until its `until` cursor stops, then one read by `ids` of the changes
-   * of each row that names `deleted`, and their first records. Decided on the
+   * page until its `until` cursor stops, and beside each next page a read by
+   * `ids` of the changes of each row that names `deleted`, and their first
+   * records. Decided on the
    * signed events, never on the rows. For the Archived tab and for numbering
    * (§6.1: deleted issues count), never on a load. From the same rows, every
    * change of each file that changed type (a row naming `form`), by its id:
