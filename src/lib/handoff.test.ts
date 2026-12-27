@@ -89,3 +89,17 @@ describe('lookupFor — a path read as several kinds', () => {
     expect(lookupFor('issue', `plan-${D}`, [WIKI])?.kinds.sort()).toEqual([30023, 30851])
   })
 })
+
+describe('lookupFor — an app whose link names no kind and whose type is a word (78a136db)', () => {
+  const CRM = {
+    tags: [
+      ['k', 'acme.customer'],
+      ['web', 'https://crm.example/o/<bech32>', 'naddr'],
+      ['urls', 'https://crm.example/customer/<slug>-<d>'],
+    ],
+  }
+
+  it('looks its path up under the kind a named type is stored as', () => {
+    expect(lookupFor('customer', `jane-${D}`, [SHIP, CRM])).toEqual({ by: 'd', identifier: D, kinds: [30852] })
+  })
+})

@@ -35,7 +35,7 @@ export function typeWordOf(pattern: string): string | null {
   return word && !word.includes('<') ? word : null
 }
 
-/** The kinds a manifest says it handles (`k`), for a shape that names none. */
+/** The kinds a manifest handles by number (`k`), for ⌘K's "Opens in". A type named by a word is not among them: a shape's `handles` has those. */
 export function handledKinds(manifest: Manifest): number[] {
   return manifest.tags.filter((t) => t[0] === 'k').map((t) => Number(t[1])).filter(Number.isInteger)
 }
@@ -55,7 +55,7 @@ export function fileShapesOf(manifest: Manifest): FileShape[] {
     const [path, query = ''] = p.pattern.split('?')
     const word = typeWordOf(p.pattern)
     if (!word || !/<(d|id)>/.test(path) || /<[a-z]+>/.test(query)) return []
-    return (p.kind !== undefined ? [p.kind] : handledKinds(manifest)).map((kind) => ({ word, kind, pattern: p.pattern }))
+    return (p.kind !== undefined ? [p.kind] : (p.handles ?? [])).map((kind) => ({ word, kind, pattern: p.pattern }))
   })
 }
 
