@@ -468,6 +468,23 @@ function chunk<T>(values: readonly T[], size: number): T[][] {
   return runs
 }
 
+/** Whether a times row is a file that changed type at some time (§6.15). */
+const changedType = (row: FileTimes): boolean => row.changes.some((change) => change.fields.includes(FORM_FIELD))
+
+/** A lane's page, and the issues the app holds per lane: half a page, since deleted ones it does not hold fall between them. */
+const LANE_PAGE = 500
+const HELD_PER_LANE = 250
+const MAX_LANES = 10
+
+/** Where to start reading each stretch of issues at once, newest first, from when the held ones were created. */
+function laneStarts(known: readonly number[]): number[] {
+  const newest = [...known].sort((a, b) => b - a)
+  const step = Math.max(HELD_PER_LANE, Math.ceil(newest.length / MAX_LANES))
+  const starts: number[] = []
+  for (let at = step; at < newest.length; at += step) if (newest[at] !== starts.at(-1)) starts.push(newest[at]!)
+  return starts
+}
+
 /** The id (`d`) an address `<kind>:<author>:<d>` names. */
 const idOf = (addr: string): string => addr.split(':').slice(2).join(':')
 
@@ -1593,23 +1610,42 @@ export class Store {
    * (§6.1: deleted issues count), never on a load. From the same rows, every
    * change of each file that changed type (a row naming `form`), by its id:
    * the refs such a file holds stay taken (§6.15), so numbering counts them.
+   *
+   * `known`: when the issues the page already holds were created, in seconds.
+   * They say where the pages roughly fall, so the pages are asked for at once
+   * instead of each after the one before.
    */
-  async deletedIssueEvents(): Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }> {
+  async deletedIssueEvents(known: readonly number[] = []): Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }> {
     const parts: Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }>[] = []
     const seen = new Set<string>()
-    let until: number | undefined
-    for (;;) {
-      const page = await this.relay.queryTimes([{ fields: 'times', kinds: [KIND.ISSUE], limit: RELAY_PAGE_CEILING, ...(until !== undefined ? { until } : {}) }])
-      // Each page's files are read while the next page is asked for, so the wait is the pages' alone (SHI-101).
-      const part = this.goneOf(page.filter((row) => !seen.has(row.a)))
-      // Its failure is thrown below; until then a later page may fail first.
-      part.catch(() => undefined)
-      parts.push(part)
-      for (const row of page) seen.add(row.a)
-      const oldest = Math.min(...page.map((row) => row.created_at))
-      if (page.length === 0 || oldest === until) break
-      until = oldest
+    const starts = [undefined, ...laneStarts(known)]
+    // One lane from each start down to the next, all asked at once: a wrong guess costs a page, never a row (SHI-101).
+    const lane = async (from: number | undefined, down: number | undefined) => {
+      // The newest stretch, where most deletes are, gets a full page, so it seldom waits for a second.
+      const limit = from === undefined ? RELAY_PAGE_CEILING : LANE_PAGE
+      let until = from
+      for (;;) {
+        const page = await this.relay.queryTimes([{ fields: 'times', kinds: [KIND.ISSUE], limit, ...(until !== undefined ? { until } : {}) }])
+        // Each page's files are read while the next page is asked for, so the wait is the pages' alone (SHI-101).
+        const part = this.goneOf(page.filter((row) => !seen.has(row.a)))
+        // Its failure is thrown below; until then a later page may fail first.
+        part.catch(() => undefined)
+        parts.push(part)
+        for (const row of page) seen.add(row.a)
+        // How far down the page listed. Beside its own rows it carries every file that changed type, however old
+        // (§6.15): counted here, one old To-do would move the cursor past issues the page never named.
+        const oldest = Math.min(...page.filter((row) => !changedType(row)).map((row) => row.created_at))
+        // `until` is inclusive, so the next lane answers its own start: this one is done once it reaches it.
+        if (down !== undefined && oldest <= down) return
+        if (oldest === Infinity || oldest === until) {
+          // A full page that says nothing of what is below it: numbering stops, rather than miss a deleted issue.
+          if (page.length >= limit) throw new Error('The deleted issues could not all be read')
+          return
+        }
+        until = oldest
+      }
     }
+    await Promise.all(starts.map((from, i) => lane(from, starts[i + 1])))
     const read = await Promise.all(parts)
     return { deleted: read.flatMap((part) => part.deleted), converted: read.flatMap((part) => part.converted) }
   }
@@ -1619,7 +1655,7 @@ export class Store {
     const named = new Map<string, FileTimes>()
     for (const row of rows) if (row.changes.some((change) => change.fields.includes(DELETED_FIELD))) named.set(row.a, row)
     // A file that changed type since (§6.15): its ref stays taken, though it may be a To-do now.
-    const converted = rows.filter((row) => row.changes.some((change) => change.fields.includes(FORM_FIELD))).map((row) => idOf(row.a))
+    const converted = rows.filter(changedType).map((row) => idOf(row.a))
     if (named.size === 0 && converted.length === 0) return { deleted: [], converted: [] }
     const ids = [...new Set([...named.values()].flatMap((row) => row.changes.map((change) => change.id)))]
     const ds = [...named.keys()].map(idOf)

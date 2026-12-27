@@ -777,10 +777,13 @@ interface Numbering extends Visible {
  * seen here, so it stays taken (SPEC §6.1, §6.15). A ref changed since stays counted too, which only leaves a gap.
  */
 const seenRefs = new Set<string>()
+/** When the workspace's issues were created: where the numbering read's pages roughly fall. */
+let heldSince: readonly number[] = []
 
 /** The workspace drew these issues: their refs are never given again by this tab. */
-export function noteRefs(issues: readonly Pick<Issue, 'ref'>[]): void {
+export function noteRefs(issues: readonly Pick<Issue, 'ref' | 'createdAt'>[]): void {
   for (const issue of issues) if (issue.ref) seenRefs.add(issue.ref)
+  heldSince = issues.map((issue) => issue.createdAt)
 }
 
 /** Every ref a new number must pass: the issues', the held ones, and any this tab has seen. */
@@ -830,7 +833,7 @@ function heldRefs(changes: readonly SignedEvent[]): string[] {
 
 function readNumbering(fresh = false): Promise<{ deleted: Issue[]; held: string[] }> {
   if (fresh || !numberingRead) {
-    const read = store.deletedIssueEvents().then(({ deleted, converted }) => ({
+    const read = store.deletedIssueEvents(heldSince).then(({ deleted, converted }) => ({
       deleted: readState(deleted).issues.filter((issue) => issue.deleted),
       held: heldRefs(converted),
     }))
