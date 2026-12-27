@@ -19,6 +19,7 @@ import type { CreatableKindRead, LauncherApplied, LauncherApply } from '@estiva-
 import type { AddressPointer } from '@estiva-app/protocol'
 import { failureReason } from './failureReason'
 import {
+  actionAppliesTo,
   buildActionEvents,
   createFile,
   KIND_CHANNEL_METADATA,
@@ -548,8 +549,8 @@ function baseTypeOf(address: string): string | undefined {
   }
 }
 
-/** Whether what the runtime built is exactly one `kind:1851` change of `field` on `address`, in `folder`. */
-function isFieldChange(built: readonly { kind: number; tags: string[][] }[], want: { address: string; folder: string; field: string; prev?: string }): boolean {
+/** Whether what the runtime built is exactly one `kind:1851` change of `field` on `address`, a file of this `type`, in `folder`. */
+function isFieldChange(built: readonly { kind: number; tags: string[][] }[], want: { address: string; folder: string; field: string; prev?: string; type?: string }): boolean {
   if (built.length !== 1 || built[0].kind !== KIND_CHANGE) return false
   const tags = built[0].tags
   const one = (name: string) => tags.filter((t) => t[0] === name)
@@ -560,8 +561,8 @@ function isFieldChange(built: readonly { kind: number; tags: string[][] }[], wan
   // The file's id beside its address (interop 0.73, §6.2): at most one, and the address's own.
   const id = want.address.split(':').slice(2).join(':')
   if (one('O').length > 1 || (one('O').length === 1 && one('O')[0][1] !== id)) return false
-  // The file's type (interop 0.110, §6.2): at most one, and the one its kind has; the relay refuses any other.
-  if (one('K').length > 1 || (one('K').length === 1 && one('K')[0][1] !== baseTypeOf(want.address))) return false
+  // The file's type (interop 0.110, §6.2): exactly one, the file's own; the relay refuses any other.
+  if (want.type ? one('K').length !== 1 || one('K')[0][1] !== want.type : one('K').length > 0) return false
   // A staged option's stage (interop 0.73): at most one, about the field this change sets.
   if (one('stage').length > 1 || (one('stage').length === 1 && one('stage')[0][1] !== want.field)) return false
   return one('a').length === 1 && one('a')[0][1] === want.address && one('h').length === 1 && one('h')[0][1] === want.folder && one('field').length === 1 && one('field')[0][1] === want.field && one('value').length === 1
@@ -584,15 +585,17 @@ export async function applyCardAction(args: { reference: string; actionId: strin
     return { ok: false, reason: 'That link could not be read.' }
   }
   const address = pointerToAddress(pointer)
-  const resolved = await resolveActingManifest(pointer, undefined, query, manifests)
-  if (!resolved) return { ok: false, reason: 'No app claims this file, so there is nothing to change.' }
-  const declared = resolved.manifest.actions?.find((action) => action.id === args.actionId)
-  if (!declared || declared.effect !== 'writes' || !declared.emits.field || declared.emits.listed || NOT_ON_A_CARD.has(declared.emits.field)) return { ok: false, reason: 'This can’t be changed from here.' }
-  // The file as its page reads it: its Folder, which the change is written into, and whether it or its parent is archived.
-  // No names are drawn from it, so no profiles are asked for.
+  // The file as its page reads it: its Folder, which the change is written into, its type, and whether it or its parent
+  // is archived. No names are drawn from it, so no profiles are asked for.
   const file = await resolveForeignObject(address, query, async () => ({}), 0, manifests, { archivedWith: true }).catch(() => null)
   const folder = file && !file.unreachable ? file.folder : undefined
   if (!file || !folder) return { ok: false, reason: 'That file can’t be read from here.' }
+  // A file of an app's own type: its first record says which, and the type picks the app and is said on the change (SPEC §6.1, §6.2).
+  const type = file.namedType
+  const resolved = await resolveActingManifest(pointer, undefined, query, manifests, type)
+  if (!resolved) return { ok: false, reason: 'No app claims this file, so there is nothing to change.' }
+  const declared = resolved.manifest.actions?.find((action) => action.id === args.actionId)
+  if (!declared || declared.effect !== 'writes' || !declared.emits.field || declared.emits.listed || NOT_ON_A_CARD.has(declared.emits.field)) return { ok: false, reason: 'This can’t be changed from here.' }
   // A move is the tree's control, and an archived file is read-only (Leaf's `saveCardChoice` refuses the same).
   if (file.archived || declared.emits.field === file.parentField) return { ok: false, reason: 'This can’t be changed from here.' }
   const field = declared.emits.field
@@ -608,6 +611,7 @@ export async function applyCardAction(args: { reference: string; actionId: strin
       manifest: resolved.manifest,
       kind: pointer.kind,
       address,
+      ...(type ? { type } : {}),
       objectAuthor: pointer.pubkey,
       folder,
       actionId: args.actionId,
@@ -617,7 +621,7 @@ export async function applyCardAction(args: { reference: string; actionId: strin
       createdAtMs,
     })
     if (typeof built === 'string') return built
-    return isFieldChange(built, { address, folder, field, prev }) ? built[0] : 'This can’t be changed from here.'
+    return isFieldChange(built, { address, folder, field, prev, type: type ?? baseTypeOf(address) }) ? built[0] : 'This can’t be changed from here.'
   }
   /*
     Every file type is kept in order (SPEC §6.2): the change names the one it follows, the field's current change as
@@ -1177,7 +1181,7 @@ export async function applyCreation(args: LauncherApply): Promise<LauncherApplie
   const { [TEXT_FIELD]: text = '', ...rest } = value
   const textOf = (manifest: typeof resolved.manifest) =>
     manifest.actions?.find(
-      (candidate) => candidate.emits.field === TEXT_FIELD && candidate.emits.kind === FILE_CHANGE && [candidate.appliesTo].flat().includes(String(kind)),
+      (candidate) => candidate.emits.field === TEXT_FIELD && candidate.emits.kind === FILE_CHANGE && actionAppliesTo(candidate, { kind }),
     )
   let textManifest = resolved.manifest
   let textAction = textOf(textManifest)
