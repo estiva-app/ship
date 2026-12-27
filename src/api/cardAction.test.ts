@@ -49,14 +49,30 @@ const projectRoot = signed({ pubkey: SHIP, created_at: 1_700_000_050, kind: 3085
 const archiving = (address: string) => signed({ pubkey: SHIP, created_at: 1_700_000_200, kind: 1851, tags: [['a', address], ['field', 'archived'], ['value', 'true'], ['h', FOLDER]], content: '' }, '3')
 let changes: SignedEvent[] = []
 
+/** A type of file no app was built for, and the app on the workspace that opens it. */
+const CRM = '7'.repeat(64)
+const CUSTOMER = `30852:${ADA}:0b7f3c1e-2a4d-4e6f-8a90-1b2c3d4e5f60`
+const change = (id: string, field: string, input: object) => ({ id, label: id, description: `${id}.`, effect: 'writes', appliesTo: 'acme.customer', emits: { kind: 1851, field }, input })
+const crmManifest = signed({
+  pubkey: CRM, created_at: 1_700_000_000, kind: 31990, tags: [['d', 'crm'], ['k', 'acme.customer']],
+  content: JSON.stringify({
+    name: 'CRM',
+    records: { changeKind: 1851, targetTag: 'a', fieldTag: 'field', valueTag: 'value', order: ['created_at', 'id'], rule: 'last-write-wins-per-field' },
+    vocabularies: { stages: [{ value: 'lead', label: 'Lead', stage: 'open' }, { value: 'won', label: 'Won', stage: 'done' }] },
+    projections: { 'acme.customer': { widget: ['card'], noun: 'customer', slots: { title: { fold: 'title' }, status: { fold: 'stage', map: 'stages' } } } },
+    actions: [change('set-stage', 'stage', { type: 'string', enum: 'stages' }), change('set-owner', 'owner', { type: 'pubkey' })],
+  }),
+}, '6')
+const customer = signed({ pubkey: ADA, created_at: 1_700_000_100, kind: 30852, tags: [['d', CUSTOMER.split(':')[2]], ['k', 'acme.customer'], ['h', FOLDER], ['set', 'title', 'Northwind']], content: '' }, '7')
+
 vi.mock('./store', () => ({
   relay: {
     query: async (filters: { kinds?: number[]; fields?: string }[]) => {
       const kinds = filters.flatMap((f) => f.kinds ?? [])
-      if (kinds.includes(31990)) return withAddedApps([manifest])
+      if (kinds.includes(31990)) return withAddedApps([manifest, crmManifest])
       // The open read (`fields`) answers the record and each field's current change.
       const opened = filters.some((f) => f.fields)
-      return [...(kinds.includes(30851) ? [root] : []), ...(kinds.includes(30850) ? [projectRoot] : []), ...(kinds.includes(1851) || opened ? changes : [])]
+      return [...(kinds.includes(30851) ? [root] : []), ...(kinds.includes(30850) ? [projectRoot] : []), ...(kinds.includes(30852) ? [customer] : []), ...(kinds.includes(1851) || opened ? changes : [])]
     },
     publish: (event: SignedEvent) => publish(event),
   },
@@ -193,6 +209,31 @@ describe('a change made from a card, where the file’s type is kept in order (A
     changes = [status]
     runtime.rewrite = (tags) => [...tags.filter((t) => t[0] !== 'prev'), ['prev', 'e'.repeat(64)]]
     expect(await applyCardAction({ reference: `nostr:${addrToNaddr(ISSUE)}`, actionId: 'set-issue-status', value: 'done' })).toMatchObject({ ok: false })
+    expect(publish).not.toHaveBeenCalled()
+  })
+})
+
+describe('a change made from the card of a type no app was built for (ANE-2)', () => {
+  it('writes its status after its first record, saying the file’s type and what the status means', async () => {
+    expect(await applyCardAction({ reference: `nostr:${addrToNaddr(CUSTOMER)}`, actionId: 'set-stage', value: 'won' })).toEqual({ ok: true })
+    expect(publish).toHaveBeenCalledTimes(1)
+    const { kind, pubkey, tags } = publish.mock.calls[0][0]
+    expect([kind, pubkey]).toEqual([1851, READER])
+    expect(tags.filter((t) => t[0] !== 'ts')).toEqual([
+      ['a', CUSTOMER], ['O', CUSTOMER.split(':')[2]], ['K', 'acme.customer'], ['field', 'stage'], ['value', 'won'], ['h', FOLDER], ['prev', customer.id], ['stage', 'stage', 'done'],
+    ])
+  })
+
+  it('names the person picked, so they are told', async () => {
+    expect(await applyCardAction({ reference: `nostr:${addrToNaddr(CUSTOMER)}`, actionId: 'set-owner', value: READER })).toEqual({ ok: true })
+    expect(publish.mock.calls[0][0].tags.filter((t) => ['K', 'field', 'value', 'p'].includes(t[0]))).toEqual([['K', 'acme.customer'], ['field', 'owner'], ['value', READER], ['p', READER]])
+  })
+
+  it('signs nothing that says another type, or none', async () => {
+    for (const rewrite of [(tags: string[][]) => tags.map((t) => (t[0] === 'K' ? ['K', 'osnova.issue'] : t)), (tags: string[][]) => tags.filter((t) => t[0] !== 'K')]) {
+      runtime.rewrite = rewrite
+      expect((await applyCardAction({ reference: `nostr:${addrToNaddr(CUSTOMER)}`, actionId: 'set-stage', value: 'won' })).ok).toBe(false)
+    }
     expect(publish).not.toHaveBeenCalled()
   })
 })
