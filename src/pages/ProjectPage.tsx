@@ -60,6 +60,7 @@ import {
   type WorkspaceState,
 } from '@/api'
 import { useRelated, withoutTopics } from '@/api/useRelated'
+import { useDeletedIssues } from '@/api/useDeletedIssues'
 import { useHistoryFold } from '@/api/useFileChanges'
 import { useChangedAt } from '@/api/useChangedAt'
 import { useFileTopics } from '@/api/useFileTopics'
@@ -647,6 +648,8 @@ export function ProjectPage({
     },
   )
   const [dialog, setDialog] = useState<'issue' | 'delete' | 'move' | 'archive' | null>(null)
+  // The numbering read starts as the dialog opens, so it runs while the title is typed, not after Create issue (SHI-101).
+  useDeletedIssues(dialog === 'issue')
   // Which milestone "+" files the next new issue into (ISSU-3); '' for none, as Add issue does. Held through an
   // ending beside the form's words, so the form put back after the passkey tap still files there.
   const newIn = useHeldChoice(project && `new-issue-in:${project.addr}`, dialog === 'issue')
