@@ -8,8 +8,11 @@ import { beforeEach, expect, it, vi } from 'vitest'
 type Row = { a: string; created_at: number; h: string; changes: { id: string; created_at: number; fields: string[] }[] }
 
 const { relay } = vi.hoisted(() => {
-  /** `rows` newest first, a page as long as the filter's `limit`; `held`: times answers waiting to be let go. */
-  const relay = { rows: [] as Row[], asked: [] as (number | undefined)[], held: undefined as (() => void)[] | undefined, events: [] as { id: string; kind: number; tags: string[][] }[] }
+  /**
+   * `rows` newest first, a page as long as the filter's `limit`; `turnedBack`: rows every page carries beside its own,
+   * however old, as the relay answers the other forms of a file (SPEC §6.15); `held`: times answers waiting to be let go.
+   */
+  const relay = { rows: [] as Row[], turnedBack: [] as Row[], asked: [] as (number | undefined)[], held: undefined as (() => void)[] | undefined, events: [] as { id: string; kind: number; tags: string[][] }[] }
   const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 })
   globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
     const filters = JSON.parse(String(init?.body ?? '[]')) as { fields?: string; until?: number; limit?: number; ids?: string[]; '#d'?: string[] }[]
@@ -17,7 +20,8 @@ const { relay } = vi.hoisted(() => {
     if (times) {
       relay.asked.push(times.until)
       if (relay.held) await new Promise<void>((go) => relay.held!.push(go))
-      return json({ times: relay.rows.filter((row) => row.created_at <= (times.until ?? Infinity)).slice(0, times.limit) })
+      const below = (rows: Row[]) => rows.filter((row) => row.created_at <= (times.until ?? Infinity))
+      return json({ times: [...below(relay.rows).slice(0, times.limit), ...below(relay.turnedBack)] })
     }
     return json(relay.events.filter((e) => filters.some((f) => f.ids?.includes(e.id) || (e.kind === 30851 && f['#d']?.includes(e.tags[0]![1]!)))))
   }) as typeof fetch
@@ -48,6 +52,7 @@ const refsRead = async () => (await readDeletedIssues()).map((issue) => issue.re
 
 beforeEach(() => {
   relay.asked = []
+  relay.turnedBack = []
   relay.held = undefined
   forgetNumbering()
 })
@@ -80,4 +85,25 @@ it('finds every deleted issue between two starts further apart than a page', asy
 it('finds every deleted issue when several share the second a stretch starts at', async () => {
   noteRefs(workspace((n) => 10_000 - Math.floor(n / 7)))
   expect(await refsRead()).toEqual(everyGone)
+})
+
+const turnedBack = (n: number, at: number): Row => ({ a: `30851:${AUTHOR}:t${n}`, created_at: at, h: 'team', changes: [{ id: hex(20_000 + n), created_at: at, fields: ['form'] }] })
+
+it('an old issue turned back into a To-do, carried by every page, hides no deleted issue', async () => {
+  noteRefs(workspace())
+  relay.turnedBack = [turnedBack(1, 7100)]
+  expect(await refsRead()).toEqual(everyGone)
+})
+
+it('nor does it when nothing says where the pages fall', async () => {
+  workspace()
+  noteRefs([])
+  relay.turnedBack = [turnedBack(1, 7100)]
+  expect(await refsRead()).toEqual(everyGone)
+})
+
+it('gives no answer, rather than part of one, when a full page does not say how far it reached', async () => {
+  workspace(() => 5000)
+  noteRefs([])
+  await expect(readDeletedIssues()).rejects.toThrow('could not all be read')
 })

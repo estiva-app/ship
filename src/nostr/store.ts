@@ -468,9 +468,13 @@ function chunk<T>(values: readonly T[], size: number): T[][] {
   return runs
 }
 
-/** Issues the page holds per lane: well under a page, since deleted ones the page does not hold fall between them. */
-const HELD_PER_LANE = 600
-const MAX_LANES = 6
+/** Whether a times row is a file that changed type at some time (§6.15). */
+const changedType = (row: FileTimes): boolean => row.changes.some((change) => change.fields.includes(FORM_FIELD))
+
+/** A lane's page, and the issues the app holds per lane: half a page, since deleted ones it does not hold fall between them. */
+const LANE_PAGE = 500
+const HELD_PER_LANE = 250
+const MAX_LANES = 10
 
 /** Where to start reading each stretch of issues at once, newest first, from when the held ones were created. */
 function laneStarts(known: readonly number[]): number[] {
@@ -1614,24 +1618,33 @@ export class Store {
   async deletedIssueEvents(known: readonly number[] = []): Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }> {
     const parts: Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }>[] = []
     const seen = new Set<string>()
+    const starts = [undefined, ...laneStarts(known)]
     // One lane from each start down to the next, all asked at once: a wrong guess costs a page, never a row (SHI-101).
     const lane = async (from: number | undefined, down: number | undefined) => {
+      // The newest stretch, where most deletes are, gets a full page, so it seldom waits for a second.
+      const limit = from === undefined ? RELAY_PAGE_CEILING : LANE_PAGE
       let until = from
       for (;;) {
-        const page = await this.relay.queryTimes([{ fields: 'times', kinds: [KIND.ISSUE], limit: RELAY_PAGE_CEILING, ...(until !== undefined ? { until } : {}) }])
+        const page = await this.relay.queryTimes([{ fields: 'times', kinds: [KIND.ISSUE], limit, ...(until !== undefined ? { until } : {}) }])
         // Each page's files are read while the next page is asked for, so the wait is the pages' alone (SHI-101).
         const part = this.goneOf(page.filter((row) => !seen.has(row.a)))
         // Its failure is thrown below; until then a later page may fail first.
         part.catch(() => undefined)
         parts.push(part)
         for (const row of page) seen.add(row.a)
-        const oldest = Math.min(...page.map((row) => row.created_at))
+        // How far down the page listed. Beside its own rows it carries every file that changed type, however old
+        // (§6.15): counted here, one old To-do would move the cursor past issues the page never named.
+        const oldest = Math.min(...page.filter((row) => !changedType(row)).map((row) => row.created_at))
         // `until` is inclusive, so the next lane answers its own start: this one is done once it reaches it.
-        if (page.length === 0 || oldest === until || (down !== undefined && oldest <= down)) return
+        if (down !== undefined && oldest <= down) return
+        if (oldest === Infinity || oldest === until) {
+          // A full page that says nothing of what is below it: numbering stops, rather than miss a deleted issue.
+          if (page.length >= limit) throw new Error('The deleted issues could not all be read')
+          return
+        }
         until = oldest
       }
     }
-    const starts = [undefined, ...laneStarts(known)]
     await Promise.all(starts.map((from, i) => lane(from, starts[i + 1])))
     const read = await Promise.all(parts)
     return { deleted: read.flatMap((part) => part.deleted), converted: read.flatMap((part) => part.converted) }
@@ -1642,7 +1655,7 @@ export class Store {
     const named = new Map<string, FileTimes>()
     for (const row of rows) if (row.changes.some((change) => change.fields.includes(DELETED_FIELD))) named.set(row.a, row)
     // A file that changed type since (§6.15): its ref stays taken, though it may be a To-do now.
-    const converted = rows.filter((row) => row.changes.some((change) => change.fields.includes(FORM_FIELD))).map((row) => idOf(row.a))
+    const converted = rows.filter(changedType).map((row) => idOf(row.a))
     if (named.size === 0 && converted.length === 0) return { deleted: [], converted: [] }
     const ids = [...new Set([...named.values()].flatMap((row) => row.changes.map((change) => change.id)))]
     const ds = [...named.keys()].map(idOf)
