@@ -468,6 +468,19 @@ function chunk<T>(values: readonly T[], size: number): T[][] {
   return runs
 }
 
+/** Issues the page holds per lane: well under a page, since deleted ones the page does not hold fall between them. */
+const HELD_PER_LANE = 600
+const MAX_LANES = 6
+
+/** Where to start reading each stretch of issues at once, newest first, from when the held ones were created. */
+function laneStarts(known: readonly number[]): number[] {
+  const newest = [...known].sort((a, b) => b - a)
+  const step = Math.max(HELD_PER_LANE, Math.ceil(newest.length / MAX_LANES))
+  const starts: number[] = []
+  for (let at = step; at < newest.length; at += step) if (newest[at] !== starts.at(-1)) starts.push(newest[at]!)
+  return starts
+}
+
 /** The id (`d`) an address `<kind>:<author>:<d>` names. */
 const idOf = (addr: string): string => addr.split(':').slice(2).join(':')
 
@@ -1593,23 +1606,33 @@ export class Store {
    * (§6.1: deleted issues count), never on a load. From the same rows, every
    * change of each file that changed type (a row naming `form`), by its id:
    * the refs such a file holds stay taken (§6.15), so numbering counts them.
+   *
+   * `known`: when the issues the page already holds were created, in seconds.
+   * They say where the pages roughly fall, so the pages are asked for at once
+   * instead of each after the one before.
    */
-  async deletedIssueEvents(): Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }> {
+  async deletedIssueEvents(known: readonly number[] = []): Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }> {
     const parts: Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }>[] = []
     const seen = new Set<string>()
-    let until: number | undefined
-    for (;;) {
-      const page = await this.relay.queryTimes([{ fields: 'times', kinds: [KIND.ISSUE], limit: RELAY_PAGE_CEILING, ...(until !== undefined ? { until } : {}) }])
-      // Each page's files are read while the next page is asked for, so the wait is the pages' alone (SHI-101).
-      const part = this.goneOf(page.filter((row) => !seen.has(row.a)))
-      // Its failure is thrown below; until then a later page may fail first.
-      part.catch(() => undefined)
-      parts.push(part)
-      for (const row of page) seen.add(row.a)
-      const oldest = Math.min(...page.map((row) => row.created_at))
-      if (page.length === 0 || oldest === until) break
-      until = oldest
+    // One lane from each start down to the next, all asked at once: a wrong guess costs a page, never a row (SHI-101).
+    const lane = async (from: number | undefined, down: number | undefined) => {
+      let until = from
+      for (;;) {
+        const page = await this.relay.queryTimes([{ fields: 'times', kinds: [KIND.ISSUE], limit: RELAY_PAGE_CEILING, ...(until !== undefined ? { until } : {}) }])
+        // Each page's files are read while the next page is asked for, so the wait is the pages' alone (SHI-101).
+        const part = this.goneOf(page.filter((row) => !seen.has(row.a)))
+        // Its failure is thrown below; until then a later page may fail first.
+        part.catch(() => undefined)
+        parts.push(part)
+        for (const row of page) seen.add(row.a)
+        const oldest = Math.min(...page.map((row) => row.created_at))
+        // `until` is inclusive, so the next lane answers its own start: this one is done once it reaches it.
+        if (page.length === 0 || oldest === until || (down !== undefined && oldest <= down)) return
+        until = oldest
+      }
     }
+    const starts = [undefined, ...laneStarts(known)]
+    await Promise.all(starts.map((from, i) => lane(from, starts[i + 1])))
     const read = await Promise.all(parts)
     return { deleted: read.flatMap((part) => part.deleted), converted: read.flatMap((part) => part.converted) }
   }
