@@ -1586,23 +1586,36 @@ export class Store {
   /**
    * Every deleted issue this reader can read, with each one's changes (SPEC
    * §6.5, "Finding a team's deleted files"): the times read of issues, page by
-   * page until its `until` cursor stops, then one read by `ids` of the changes
-   * of each row that names `deleted`, and their first records. Decided on the
+   * page until its `until` cursor stops, and beside each next page a read by
+   * `ids` of the changes of each row that names `deleted`, and their first
+   * records. Decided on the
    * signed events, never on the rows. For the Archived tab and for numbering
    * (§6.1: deleted issues count), never on a load. From the same rows, every
    * change of each file that changed type (a row naming `form`), by its id:
    * the refs such a file holds stay taken (§6.15), so numbering counts them.
    */
   async deletedIssueEvents(): Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }> {
-    const rows: FileTimes[] = []
+    const parts: Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }>[] = []
+    const seen = new Set<string>()
     let until: number | undefined
     for (;;) {
       const page = await this.relay.queryTimes([{ fields: 'times', kinds: [KIND.ISSUE], limit: RELAY_PAGE_CEILING, ...(until !== undefined ? { until } : {}) }])
-      rows.push(...page)
+      // Each page's files are read while the next page is asked for, so the wait is the pages' alone (SHI-101).
+      const part = this.goneOf(page.filter((row) => !seen.has(row.a)))
+      // Its failure is thrown below; until then a later page may fail first.
+      part.catch(() => undefined)
+      parts.push(part)
+      for (const row of page) seen.add(row.a)
       const oldest = Math.min(...page.map((row) => row.created_at))
       if (page.length === 0 || oldest === until) break
       until = oldest
     }
+    const read = await Promise.all(parts)
+    return { deleted: read.flatMap((part) => part.deleted), converted: read.flatMap((part) => part.converted) }
+  }
+
+  /** `deletedIssueEvents` for one page of rows: its deleted issues' events, and every change of its files that changed type. */
+  private async goneOf(rows: readonly FileTimes[]): Promise<{ deleted: SignedEvent[]; converted: SignedEvent[] }> {
     const named = new Map<string, FileTimes>()
     for (const row of rows) if (row.changes.some((change) => change.fields.includes(DELETED_FIELD))) named.set(row.a, row)
     // A file that changed type since (§6.15): its ref stays taken, though it may be a To-do now.

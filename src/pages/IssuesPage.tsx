@@ -61,7 +61,7 @@ export const hrefForIssue = (issue: { id: string; title?: string }) =>
  * filter (Miky, 19 Nov); a link still opens either. An archived project is
  * not offered for a new issue.
  */
-export function IssuesPage({ state, directory, teams, archives, folder, say, refresh }: { state: WorkspaceState; directory: DirectoryView; teams: FolderSummary[] | undefined; archives: Archives; folder?: string; say: Say; refresh: () => Promise<void> }) {
+export function IssuesPage({ state, directory, teams, archives, folder, say, refresh }: { state: WorkspaceState; directory: DirectoryView; teams: FolderSummary[] | undefined; archives: Archives; folder?: string; say: Say; refresh: (folders?: string[]) => Promise<void> }) {
   // Opens on your own work (Miky, 2 November).
   const [scope, setScope] = useState<IssuesScope>('mine')
   const [adding, setAdding] = useState(false)
@@ -80,6 +80,8 @@ export function IssuesPage({ state, directory, teams, archives, folder, say, ref
   }, [state, archives, folder, projects])
   // The deleted ones are read anew each time the Archived tab opens (SPEC §6.5), never on a load.
   const gone = useDeletedIssues(scope === 'archived', true)
+  // The numbering read starts as the dialog opens, so it runs while the title is typed, not after Create issue (SHI-101).
+  useDeletedIssues(adding)
   // A read that did not answer is said, not drawn as "none": someone looking for a deleted issue must not conclude it is gone.
   useEffect(() => {
     if (gone.failed) say('Deleted issues could not load. Open Archived again to retry.', 'error', 'not-loaded')
@@ -145,7 +147,8 @@ export function IssuesPage({ state, directory, teams, archives, folder, say, ref
             }
             const result = await createIssue(project, state, draft, unfinished.held())
             if (!unfinished.landed(result, say)) return false
-            await refresh()
+            // Its team alone, as on a project's page: the whole workspace held the dialog about 3 s more (SHI-101).
+            await refresh([result.folder ?? project.contentFolder])
             say('Issue created')
             return true
           }}

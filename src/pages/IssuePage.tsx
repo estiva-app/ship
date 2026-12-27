@@ -16,7 +16,7 @@ import { MEMBER_FIELD_PREFIX, fileReadMarkers, memberOfField } from '@estiva-app
 import { useRelated, withoutTopics } from '@/api/useRelated'
 import { useFileTopics } from '@/api/useFileTopics'
 import { useThreads } from '@/api/useThreads'
-import { useIssueByLink } from '@/api/useDeletedIssues'
+import { useDeletedIssues, useIssueByLink } from '@/api/useDeletedIssues'
 import { Members } from '@/components/Members'
 import { membershipActions } from './membership'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -128,6 +128,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   )
   // ⌘K's Add issue on an issue (KIN-6): a new issue in this one's project, as the project page's Add issue makes it.
   const [addingIssue, setAddingIssue] = useState(false)
+  // The numbering read starts as the dialog opens, so it runs while the title is typed, not after Create issue (SHI-101).
+  useDeletedIssues(addingIssue)
   const newIssue = useUnfinished('Issue')
   const takesIssues = !!project && !project.deleted && !archives.ofProject(project.addr)
   useFormHere('issue', useMemo(() => (takesIssues ? () => setAddingIssue(true) : undefined), [takesIssues]))

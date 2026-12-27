@@ -771,9 +771,21 @@ interface Numbering extends Visible {
   held: string[]
 }
 
-/** Every ref a new number must pass: the issues' and the held ones. */
+/**
+ * Every ref this tab has seen on an issue. The kept read of deleted and turned-back issues can be older than a removal
+ * somebody else makes while a dialog is open, and an issue turned back leaves the workspace unheard; its number was
+ * seen here, so it stays taken (SPEC §6.1, §6.15). A ref changed since stays counted too, which only leaves a gap.
+ */
+const seenRefs = new Set<string>()
+
+/** The workspace drew these issues: their refs are never given again by this tab. */
+export function noteRefs(issues: readonly Pick<Issue, 'ref'>[]): void {
+  for (const issue of issues) if (issue.ref) seenRefs.add(issue.ref)
+}
+
+/** Every ref a new number must pass: the issues', the held ones, and any this tab has seen. */
 function refsOf(numbering: Numbering): (string | undefined)[] {
-  return [...numbering.issues.map((one) => one.ref), ...numbering.held]
+  return [...numbering.issues.map((one) => one.ref), ...numbering.held, ...seenRefs]
 }
 
 /**
