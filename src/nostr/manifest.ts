@@ -378,8 +378,9 @@ export function manifestContent(): ManifestContent {
     },
 
     // ── Vocabularies, so a consumer can render and validate ───────────────
-    // Declared once and used for both. These are the same arrays the
-    // Ship UI renders from — not a copy that can drift.
+    // Declared once and used for both. Ship's UI draws which statuses there
+    // are, their order and colour from these arrays, and their words from this
+    // manifest as published (`statusWords.ts`): reword one, publish it too.
     vocabularies: {
       statuses: PROJECT_STATUSES,
       issueStatuses: ISSUE_STATUSES,

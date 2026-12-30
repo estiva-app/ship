@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { retryDelayMs } from '@estiva-app/platform'
 import { FILE_KINDS, RelayBusyError, type SignedEvent } from '@estiva-app/protocol'
 import { KIND_BARE_FILE, openFile, type QueryFn } from '@estiva-app/interop'
 import { KIND } from '@/nostr/kinds'
@@ -148,16 +149,29 @@ export function useHandoff(word: string, ref: string, query?: string): Handoff |
   const [answer, setAnswer] = useState<{ key: string; value: Handoff | 'failed' | 'busy' } | undefined>(undefined)
   const key = `${word}/${ref}?${query ?? ''}`
   const apps = useAppsVersion()
+  // The path whose answer is drawn.
+  const drawn = useRef<string>(undefined)
   useEffect(() => {
     let cancelled = false
-    readPastLimit(() => resolveHandoff(word, ref, query), () => !cancelled).then(
-      (value) => !cancelled && setAnswer({ key, value }),
-      // Read again because an app changed (ANE-4), a failure keeps the page there is.
-      (error: unknown) =>
-        !cancelled && setAnswer((was) => (was?.key === key && typeof was.value === 'object' ? was : { key, value: isRelayBusy(error) ? 'busy' : 'failed' })),
-    )
+    let again: ReturnType<typeof setTimeout> | undefined
+    const read = (failures: number): void =>
+      void readPastLimit(() => resolveHandoff(word, ref, query), () => !cancelled).then(
+        (value) => {
+          if (cancelled) return
+          drawn.current = key
+          setAnswer({ key, value })
+        },
+        (error: unknown) => {
+          if (cancelled) return
+          // Read again because an app changed (ANE-4): the page there is stays, and it is asked until it answers.
+          if (drawn.current === key) again = setTimeout(() => read(failures + 1), retryDelayMs(failures + 1, error))
+          else setAnswer({ key, value: isRelayBusy(error) ? 'busy' : 'failed' })
+        },
+      )
+    read(0)
     return () => {
       cancelled = true
+      clearTimeout(again)
     }
   }, [word, ref, query, key, apps])
   // An answer about the previous path is no answer about this one.

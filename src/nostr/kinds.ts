@@ -169,6 +169,8 @@ export interface VocabEntry {
  * manifest verbatim, so another app can render and validate Ship's
  * objects without knowing anything about Ship. Declared once, used for
  * rendering, for the status picker, and (at step 3) for cross-app validation.
+ * The words drawn are the published manifest's once it is read (`statusWords.ts`,
+ * ANE-4), so a label changed here shows only once the manifest is published too.
  */
 export const PROJECT_STATUSES: VocabEntry[] = [
   { value: 'planned', label: 'Planned', colour: 'neutral', stage: 'open' },

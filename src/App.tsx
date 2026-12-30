@@ -581,6 +581,7 @@ function useCanonicalPath(route: Route) {
 function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole: boolean): { failed?: string; plain?: ForeignObject; retry: () => void } {
   // A file no app here opens, with the link it is for: its page is this route's own (fb6e45f8).
   const [plain, setPlain] = useState<{ naddr: string; file: ForeignObject } | null>(null)
+  const plainOf = useRef<string>(undefined)
   const [pendingEntry, setPendingEntry] = useState<{ naddr: string; about: string; d: string; todo?: true }>()
   /* Bumped to ask a busy relay again. Tied to the link it is for, so another
      link starts at 0 without a reset that would run the read twice. */
@@ -628,7 +629,10 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
           say('Couldn’t open the page this signal is on.', 'error', 'not-resolved')
           return replace(HOME)
         }
-        if (found.kind === 'plain') return setPlain({ naddr, file: found.file })
+        if (found.kind === 'plain') {
+          plainOf.current = naddr
+          return setPlain({ naddr, file: found.file })
+        }
         // The resolved object's `d`, whole: an id a file can have, or no page (LIN-4).
         const d = fileIdOfAddress(found.addr)
         if (!d) {
@@ -649,7 +653,8 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
           not judged it either (PEEKS-26).
         */
         if (isRelayBusy(reason) || failedOnTheWay(reason)) {
-          setFailure({ naddr, line: loadFailure(reason) })
+          // A plain page is drawn: it is only asked again for an app that changed (ANE-4), and says nothing of this.
+          if (plainOf.current !== naddr) setFailure({ naddr, line: loadFailure(reason) })
           retry = setTimeout(() => setAttempt({ naddr, n: n + 1 }), INBOUND_BUSY_RETRY_MS)
           return
         }

@@ -47,6 +47,7 @@ vi.mock('@/api/foreign', async (importOriginal) => ({
 
 import { archiveProject, createIssue, createProject, deleteIssue, deleteProject, resolveInbound, setIssueField, startConversation, useDirectory, useWorkspace } from '@/api'
 import { fireEvent } from '@testing-library/react'
+import { sayAppsChanged } from '@/api/appsVersion'
 import App, { sidebarProps } from './App'
 
 /**
@@ -314,6 +315,31 @@ describe('App — the shell around the route', () => {
       await waitFor(() => expect(location.pathname).toBe(`/issue/${D('12')}`))
       // The relay answered, so the busy words come down: no red over a correct page (SHI-12).
       expect(screen.queryByText('Server busy. Try again in a moment.')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks a plain page’s link again when an app changes, and says nothing of a failed read over the page (ANE-4)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const file = { ref: 'r', eventId: 'e'.repeat(64), kind: 30852, widget: 'card', noun: 'customer', slots: { title: { value: 'Ana Duarte' } }, meta: [], comments: [], actions: [], unclaimed: true }
+      vi.mocked(resolveInbound).mockResolvedValue({ kind: 'plain', file } as never)
+      goTo('/o/naddr1plain')
+      render(<App />)
+      await waitFor(() => expect(screen.getByText('Ana Duarte')).toBeInTheDocument())
+      vi.mocked(resolveInbound).mockRejectedValue(new RelayBusyError(503))
+      await act(async () => {
+        sayAppsChanged()
+        await vi.advanceTimersByTimeAsync(1000)
+      })
+      expect(screen.getByText('Ana Duarte')).toBeInTheDocument()
+      expect(screen.queryByText('Server busy. Try again in a moment.')).toBeNull()
+      vi.mocked(resolveInbound).mockResolvedValue({ kind: 'plain', file: { ...file, slots: { title: { value: 'Ana Duarte, again' } } } } as never)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+      await waitFor(() => expect(screen.getByText('Ana Duarte, again')).toBeInTheDocument())
     } finally {
       vi.useRealTimers()
     }

@@ -23,6 +23,7 @@ vi.mock('./foreign', async () => {
 })
 
 const { useHandoff, forgetDeclaredManifestsForTests } = await import('./handoff')
+const { sayAppsChanged } = await import('./appsVersion')
 
 const D = '2a48e88d-d999-4ebf-a1de-1668880a8cdc'
 const PK = 'f'.repeat(64)
@@ -88,6 +89,22 @@ describe('useHandoff — a busy server is waited out (SHIPP-3)', () => {
     const asked = query.mock.calls.length
     await pass(60_000)
     expect(query).toHaveBeenCalledTimes(asked)
+  })
+
+  it('keeps the page while a read made for a changed app fails, and shows the file as it is once the relay answers (ANE-4)', async () => {
+    query.mockImplementation(answers)
+    const { result } = renderHook(() => useHandoff('document', `plan-${D}`))
+    await pass(0)
+    expect(result.current).toMatchObject({ state: 'found', object: { appName: 'Leaf' } })
+    query.mockRejectedValue(new TypeError('Failed to fetch'))
+    resolveForeign.mockRejectedValue(new TypeError('Failed to fetch'))
+    act(() => sayAppsChanged())
+    await pass(1000)
+    expect(result.current).toMatchObject({ state: 'found', object: { appName: 'Leaf' } })
+    query.mockImplementation(answers)
+    resolveForeign.mockResolvedValue({ ref: 'r', unclaimed: true })
+    await pass(60_000)
+    expect(result.current).toMatchObject({ state: 'found', object: { unclaimed: true } })
   })
 
   it('still says failed at once when the relay refuses for another reason', async () => {
