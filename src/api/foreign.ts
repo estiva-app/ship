@@ -227,6 +227,9 @@ const copyManifests = createProjectionCache()
 // why: https://github.com/estiva-app/estiva-docs/blob/main/decisions/an-app-counts-only-once-the-workspace-adds-it.md
 export const readManifests = () => readAllManifests(query, manifests)
 
+/** Every cache a card's app is read through: emptied, and handed the new manifests, when an app changes (`followApps`). */
+export const manifestCaches = [manifests, copyManifests]
+
 /** Forgets the tab's manifests, for a test that publishes its own: the cache keeps a whole sweep (interop 0.118). */
 export function forgetManifestsForTests(): void {
   manifests.clear()
@@ -349,6 +352,11 @@ function readFull(reference: string, { folderFiles }: Pick<ResolveOptions, 'fold
  * (a return to the tab, a page opened) reads the relay again.
  */
 const cardAnswers = new Map<string, Promise<ForeignObject | null>>()
+/** An app changed: a card asked from now on is not answered by a read that went out before. */
+export function dropCardReads(): void {
+  cardAnswers.clear()
+}
+
 /** The references asked in this moment, and their one read. */
 let cardBatch: { references: Set<string>; read: Promise<Map<string, Promise<ForeignObject | null>>> } | undefined
 

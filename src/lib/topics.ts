@@ -1,6 +1,7 @@
 import { byActivity, type FolderSummary, type ReadTopic, type TopicsRead } from '@estiva-app/interop'
 import { topicAsDrawn } from '@/api/foreign'
-import { ISSUE_STATUSES, progressOf, projectStatus, type Stage } from '@/nostr/kinds'
+import { progressOf, type Stage } from '@/nostr/kinds'
+import { issueStatuses, projectStatus } from '@/nostr/statusWords'
 import { href } from '@/router'
 import type { Archives } from './archive'
 import { groupedBy } from './grouped'
@@ -293,7 +294,7 @@ export function topicPageOf(topic: ReadTopic, work: TopicPageWork, archives: Arc
           kind: 'issue',
           title: issue.title,
           href: href({ name: 'issue', d: issue.id, slug: issue.title }),
-          status: { value: issue.status, label: statusLabel(issue.status, ISSUE_STATUSES) },
+          status: { value: issue.status, label: statusLabel(issue.status, issueStatuses()) },
           ...(parent ? { project: parent.title } : {}),
           ...(issue.assignee ? { assignee: issue.assignee } : {}),
           ...(issue.author && issue.createdAt !== undefined ? { edited: lastEditOf({ author: issue.author, createdAt: issue.createdAt, fields: issue.fields ?? {} }) } : {}),

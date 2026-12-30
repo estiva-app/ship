@@ -14,7 +14,7 @@ import { editedLabel } from '@/lib/time'
 import { splitByKind } from '@/lib/ownKinds'
 import { projectTabs } from '@/lib/projects'
 import { lastEditOf, topicsByTab } from '@/lib/topics'
-import { ISSUE_STATUSES } from '@/nostr/kinds'
+import { issueStatuses } from '@/nostr/statusWords'
 import { href } from '@/router'
 import { reloadFolders } from '@/api/useFolders'
 import { NewFolderDialog } from '@/components/NewFolderDialog'
@@ -192,7 +192,7 @@ export function FolderPage({ id, folders, directory, state = null, archives, say
                 address,
                 title: issue.title,
                 href: href({ name: 'issue', d: issue.id, slug: issue.title }),
-                status: { value: issue.status, label: statusLabel(issue.status, ISSUE_STATUSES) },
+                status: { value: issue.status, label: statusLabel(issue.status, issueStatuses()) },
                 ...(issue.assignee && personOf ? { person: personOf(issue.assignee) } : {}),
                 // Who changed it last and when, in Ship's words ("Ana, 1h ago"), as an initiative's rows say it.
                 ...(edit ? { at: edit.at, edited: editedLabel(nameOf(edit.by), edit.at) } : {}),

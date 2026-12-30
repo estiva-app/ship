@@ -52,6 +52,8 @@ vi.mock('@/api/foreign', async (importOriginal) => ({
 
 import { useDirectory, useWorkspace } from '@/api'
 import App from '@/App'
+import { MANIFEST_ADDRESS } from '@/nostr/manifest-address'
+import { takeStatusWords } from '@/nostr/statusWords'
 import { HELD_PICK_MS } from './useHeldPick'
 
 const stateWith = (issueStatus: string, projectStatus = 'planned'): WorkspaceState =>
@@ -119,6 +121,51 @@ describe('an issue’s title drawn from the copy', () => {
     workspace(stateWith('todo'), false)
     view.rerender(<App />)
     expect(await main.findByRole('textbox', { name: 'Title' })).toBeInTheDocument()
+  })
+})
+
+describe('a status Ship’s own manifest words anew while the issue is open (ANE-4)', () => {
+  const manifest = (value: string, label: string) => {
+    const [kind, pubkey, d] = MANIFEST_ADDRESS.split(':')
+    return { id: label, sig: 's', kind: Number(kind), pubkey, created_at: 1, tags: [['d', d]], content: JSON.stringify({ vocabularies: { statuses: [{ value, label }], issueStatuses: [{ value, label }] } }) }
+  }
+  afterEach(() => act(() => takeStatusWords([])))
+
+  it('says the new word on the page and in the open picker, which stays open', async () => {
+    const user = userEvent.setup()
+    workspace(stateWith('cancelled'), false)
+    goTo(`/issue/invoice-totals-${D_ISSUE}`)
+    render(<App />)
+    const status = within(screen.getByRole('main')).getByRole('combobox', { name: 'Status' })
+    expect(status).toHaveTextContent('Cancelled')
+    await user.click(status)
+    expect(await screen.findByRole('option', { name: 'Cancelled' })).toBeInTheDocument()
+    act(() => takeStatusWords([manifest('cancelled', 'Canceled')]))
+    expect(screen.getByRole('option', { name: 'Canceled' })).toBeInTheDocument()
+    expect(status).toHaveTextContent('Canceled')
+  })
+
+  it('says it in the lists of issues and projects, made from the workspace before', async () => {
+    const user = userEvent.setup()
+    workspace(stateWith('todo'), false)
+    goTo('/issues')
+    render(<App />)
+    const main = screen.getByRole('main')
+    await user.click(within(main).getByRole('tab', { name: /All/ }))
+    expect(main).toHaveTextContent('Todo')
+    act(() => takeStatusWords([manifest('todo', 'Up next')]))
+    expect(main).toHaveTextContent('Up next')
+    expect(main).not.toHaveTextContent('Todo')
+    // The projects' rows are held for as long as the workspace is the same.
+    const state = stateWith('todo', 'in_progress')
+    workspace({ ...state, projects: state.projects.map((project) => ({ ...project, stage: 'started' })) }, false)
+    act(() => goTo('/projects'))
+    const projects = screen.getByRole('main')
+    await user.click(await within(projects).findByRole('tab', { name: /All/ }))
+    expect(projects).toHaveTextContent('In Progress')
+    act(() => takeStatusWords([manifest('in_progress', 'Underway')]))
+    expect(projects).toHaveTextContent('Underway')
+    expect(projects).not.toHaveTextContent('In Progress')
   })
 })
 

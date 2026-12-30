@@ -202,6 +202,9 @@ npm run manifest   # publish the NIP-89 manifest and check it is satisfiable (li
 npm run smoke      # drive the UI in chromium against an in-memory relay
 ```
 
+Changing a status's word takes both a deploy and `npm run manifest` straight after it: Ship, like every other app, draws the
+word its published manifest gives.
+
 `npm run smoke` needs chromium's system libraries, which Playwright does not
 bundle:
 

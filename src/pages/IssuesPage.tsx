@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useFormHere } from '@/launcher/forms'
 import { useUnfinished } from './creating'
-import { ISSUE_STATUSES, conversationsAbout, createIssue, me, setIssueDeleted, type DirectoryView, type FolderState, type WorkspaceState } from '@/api'
+import { issueStatuses, conversationsAbout, createIssue, me, setIssueDeleted, type DirectoryView, type FolderState, type WorkspaceState } from '@/api'
 import { useDeletedIssues } from '@/api/useDeletedIssues'
 import { act } from './act'
 import { day } from '@/lib/time'
@@ -122,7 +122,7 @@ export function IssuesPage({ state, directory, teams, archives, folder, say, ref
 
   return (
     <>
-      <IssuesView title={title} {...(team ? { team } : {})} issues={rows} statuses={ISSUE_STATUSES} mine={mine} scope={scope} onScope={(next) => {
+      <IssuesView title={title} {...(team ? { team } : {})} issues={rows} statuses={issueStatuses()} mine={mine} scope={scope} onScope={(next) => {
         if (next !== scope) openedInPlace()
         setScope(next)
       }} hrefFor={hrefForIssue} onAddIssue={() => setAdding(true)} archived={archivedRows} deleted={deleted} deletedLoading={scope === 'archived' && !gone.deleted} />

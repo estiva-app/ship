@@ -1,12 +1,12 @@
 import { useEffect } from 'react'
 import { KIND_BARE_FILE } from '@estiva-app/interop'
-import { Link, NoAccessNotice } from '@estiva-app/ui'
+import { NoAccessNotice } from '@estiva-app/ui'
 import { IconLink } from '@tabler/icons-react'
 import { useHandoff } from '@/api/handoff'
 import { beginSignIn, signedIn, signInAvailable } from '@/auth/estivaId'
+import { OpenedElsewhere } from '@/components/OpenedElsewhere'
 import { PlainFile } from '@/components/PlainFile'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { ForeignObject } from '@/components/ui/ForeignObject'
 import { SkeletonList } from '@/components/ui/Skeleton'
 import { KIND } from '@/nostr/kinds'
 import { replace } from '@/router'
@@ -73,17 +73,5 @@ export function HandoffPage({ word, fileRef, query, nameOf = (pubkey) => `${pubk
     return <NoAccessNotice what={object.noun ?? (where ? `file in ${where}` : 'file')} />
   }
   if (object.unclaimed) return <PlainFile file={object} nameOf={nameOf} />
-  return (
-    <div data-surface="handoff" className="flex flex-1 flex-col items-center justify-center px-6 py-5">
-      <div className="flex w-full max-w-prose flex-col gap-3">
-        {/* The kit's card, labelled by the file's type ("Topic", PRO-24); a type with no name is called by the app the link goes to. */}
-        <ForeignObject object={{ ...object, appName: app ?? object.appName }} />
-        {openUrl && (
-          <Link href={openUrl} variant="underlined">
-            {app ? `Open in ${app}` : 'Open'}
-          </Link>
-        )}
-      </div>
-    </div>
-  )
+  return <OpenedElsewhere file={object} {...(app ? { app } : {})} {...(openUrl ? { openUrl } : {})} />
 }

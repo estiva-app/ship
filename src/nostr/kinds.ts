@@ -169,6 +169,8 @@ export interface VocabEntry {
  * manifest verbatim, so another app can render and validate Ship's
  * objects without knowing anything about Ship. Declared once, used for
  * rendering, for the status picker, and (at step 3) for cross-app validation.
+ * The words drawn are the published manifest's once it is read (`statusWords.ts`,
+ * ANE-4), so a label changed here shows only once the manifest is published too.
  */
 export const PROJECT_STATUSES: VocabEntry[] = [
   { value: 'planned', label: 'Planned', colour: 'neutral', stage: 'open' },
@@ -230,12 +232,7 @@ export function lookupStatus(vocab: VocabEntry[], value: string): VocabEntry {
 }
 
 /** Words an older writer left on projects, read as the status they meant: 16 `active` and 6 `done` on production, 3 Nov (SHIPS-7). */
-const PROJECT_STATUS_ALIASES: Record<string, string> = { active: 'in_progress', done: 'completed' }
-
-/** A project's status as the vocabulary has it, an older writer's word read as the one it meant. */
-export function projectStatus(value: string): VocabEntry {
-  return lookupStatus(PROJECT_STATUSES, PROJECT_STATUS_ALIASES[value] ?? value)
-}
+export const PROJECT_STATUS_ALIASES: Record<string, string> = { active: 'in_progress', done: 'completed' }
 
 /**
  * Done of all, as Ship counts progress everywhere: by what each status means, so a company that renames Done still

@@ -86,7 +86,12 @@ import { forgetKeyAnswered, useSignerSilent } from './auth/deviceKeys'
 import { clearDeviceCopy } from './nostr/deviceCopy'
 import { type FolderSummary, type ForeignObject } from '@estiva-app/interop'
 import { PlainFile } from '@/components/PlainFile'
+import { OpenedElsewhere } from '@/components/OpenedElsewhere'
+import { safeLink } from '@/lib/handoff'
+import { useAppsVersion } from '@/api/appsVersion'
 import { loadLinkWords } from '@/api/fileLinks'
+import { followApps } from '@/api/followApps'
+import { useStatusWords } from '@/nostr/statusWords'
 import { fileIdOfAddress } from '@/lib/fileLinks'
 import { naddrToAddr } from '@estiva-app/protocol'
 import type { Opened } from '@/api/useWorkspace'
@@ -129,7 +134,10 @@ export default function App() {
 
 function Shell() {
   const route = useRoute()
-  const { state, partial, error, clock, loading, busy, refresh, wantThreads, fromCopy } = useWorkspace(openedBy(route))
+  const { state: read, partial, error, clock, loading, busy, refresh, wantThreads, fromCopy } = useWorkspace(openedBy(route))
+  // A status worded anew (ANE-4): every list made from the workspace is made again with the new word.
+  const words = useStatusWords()
+  const state = useMemo(() => (read && words ? { ...read } : read), [read, words])
   const signerSilent = useSignerSilent()
   const stillLoading = useAnyStillLoading()
   // The two banners drawn here rather than said: the workspace could not be read (PROD-5).
@@ -226,6 +234,10 @@ function Shell() {
   useEffect(() => {
     if (state && !partial) void loadLinkWords()
   }, [state, partial])
+
+  // The apps are followed from the same moment, so the read above is the one it starts from.
+  const drawn = !!state && !partial
+  useEffect(() => (drawn ? followApps() : undefined), [drawn])
 
   const [navOpen, setNavOpen] = useSidebarFold()
 
@@ -357,7 +369,7 @@ function Shell() {
               {/* Waiting out the person's minute (busy) is still loading: the page's shape, not a blank page (SHI-61). */}
               <DrawnFromCopy.Provider value={!!fromCopy}>
                 <TeamsYouAreIn.Provider value={teamsYouAreIn}>
-                  {inbound.plain ? <PlainFile file={inbound.plain} nameOf={directory.nameOf} /> : <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />}
+                  {inbound.plain ? inbound.plain.unclaimed ? <PlainFile file={inbound.plain} nameOf={directory.nameOf} /> : <OpenedElsewhere file={inbound.plain} openUrl={safeLink(inbound.plain.openUrl)} /> : <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />}
                 </TeamsYouAreIn.Provider>
               </DrawnFromCopy.Provider>
             </ErrorBoundary>
@@ -571,6 +583,7 @@ function useCanonicalPath(route: Route) {
 function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole: boolean): { failed?: string; plain?: ForeignObject; retry: () => void } {
   // A file no app here opens, with the link it is for: its page is this route's own (fb6e45f8).
   const [plain, setPlain] = useState<{ naddr: string; file: ForeignObject } | null>(null)
+  const plainOf = useRef<string>(undefined)
   const [pendingEntry, setPendingEntry] = useState<{ naddr: string; about: string; d: string; todo?: true }>()
   /* Bumped to ask a busy relay again. Tied to the link it is for, so another
      link starts at 0 without a reset that would run the read twice. */
@@ -586,6 +599,14 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
     setFailure(null)
     setAttempt((was) => ({ naddr, n: (was?.naddr === naddr ? was.n : 0) + 1 }))
   }, [naddr])
+  // An app was added or removed (ANE-4): who opens this file is asked again, its plain page staying until that answers.
+  const apps = useAppsVersion()
+  const seenApps = useRef(apps)
+  useEffect(() => {
+    if (seenApps.current === apps) return
+    seenApps.current = apps
+    retry()
+  }, [apps, retry])
   useEffect(() => {
     if (naddr === null) return
     // A topic has its page here (SHIPS-4): it reads the topic itself, and says when the reader cannot.
@@ -598,7 +619,9 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
         if (cancelled) return
         // The relay answered: the line is no longer true (SHI-12 — no red over a correct page).
         setFailure(null)
-        if (!found) {
+        // Its plain page is open and an app was added that opens it (ANE-4): the page says which app, and stays.
+        if (found?.kind === 'claimed' && plainOf.current === naddr) return setPlain({ naddr, file: found.file })
+        if (!found || found.kind === 'claimed') {
           say('Could not resolve that reference — you may not have access to its team.', 'error', 'not-resolved')
           return replace(HOME)
         }
@@ -610,7 +633,10 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
           say('Couldn’t open the page this signal is on.', 'error', 'not-resolved')
           return replace(HOME)
         }
-        if (found.kind === 'plain') return setPlain({ naddr, file: found.file })
+        if (found.kind === 'plain') {
+          plainOf.current = naddr
+          return setPlain({ naddr, file: found.file })
+        }
         // The resolved object's `d`, whole: an id a file can have, or no page (LIN-4).
         const d = fileIdOfAddress(found.addr)
         if (!d) {
@@ -630,8 +656,10 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
           issue list with a false reason. A read that failed on the way has
           not judged it either (PEEKS-26).
         */
-        if (isRelayBusy(reason) || failedOnTheWay(reason)) {
-          setFailure({ naddr, line: loadFailure(reason) })
+        // A plain page is drawn: it is only asked again for an app that changed (ANE-4), so it stays and says nothing of this.
+        const drawn = plainOf.current === naddr
+        if (drawn || isRelayBusy(reason) || failedOnTheWay(reason)) {
+          if (!drawn) setFailure({ naddr, line: loadFailure(reason) })
           retry = setTimeout(() => setAttempt({ naddr, n: n + 1 }), INBOUND_BUSY_RETRY_MS)
           return
         }

@@ -1,6 +1,7 @@
 import type { FolderState } from '@/api'
 import type { Person } from '@/api/useDirectory'
-import { progressOf, projectStatus } from '@/nostr/kinds'
+import { progressOf } from '@/nostr/kinds'
+import { projectStatus } from '@/nostr/statusWords'
 import { href, type ProjectsTab } from '@/router'
 import type { Archives } from './archive'
 import { placedIn } from './placement'

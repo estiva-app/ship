@@ -8,6 +8,7 @@ import { foldersNow, heldFolders } from './useFolders'
 import { useLandedReadState } from './readStateSync'
 import { readMuted } from './useFeedJudges'
 import { nip44 } from './nip44'
+import { useReadForApps } from './appsVersion'
 import { copyFirst, useCopyFirst } from './copyFirst'
 import { relay, signer, times } from './store'
 import { failedOnTheWay, isRateLimited, isRelayBusy } from '@/lib/relayBudget'
@@ -303,16 +304,26 @@ export function ensureTopics(): Promise<unknown> {
 export function useTopicDocuments(key: string): { documents: ForeignObject[] | 'failed' | 'busy' | undefined; retry: () => void } {
   const [answer, setAnswer] = useState<{ key: string; value: ForeignObject[] | 'failed' | 'busy' }>()
   const [attempt, setAttempt] = useState(0)
+  const { again, answered, failed } = useReadForApps()
   useEffect(() => {
     let live = true
     readPastLimit(() => readTopicDocuments(key ? key.split(' ') : []), () => live).then(
-      (value) => live && setAnswer({ key, value }),
-      (error: unknown) => live && setAnswer({ key, value: isRelayBusy(error) ? 'busy' : 'failed' }),
+      (value) => {
+        if (!live) return
+        answered()
+        setAnswer({ key, value })
+      },
+      (error: unknown) => {
+        if (!live) return
+        failed(error)
+        // Read again because an app changed (ANE-4): what is drawn stays until that read answers.
+        setAnswer((was) => (was?.key === key && Array.isArray(was.value) ? was : { key, value: isRelayBusy(error) ? 'busy' : 'failed' }))
+      },
     )
     return () => {
       live = false
     }
-  }, [key, attempt])
+  }, [key, attempt, again, answered, failed])
   const documents = answer?.key === key ? answer.value : undefined
   return { documents, retry: () => setAttempt((n) => n + 1) }
 }

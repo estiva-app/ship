@@ -1,7 +1,8 @@
 import type { DirectoryView, FolderState } from '@/api'
 import { MEMBER_FIELD_PREFIX, memberOfField } from '@estiva-app/conversation'
 import type { HistoryEntry } from '@/components/History'
-import { ISSUE_STATUSES, lookupStatus, type VocabEntry } from '@/nostr/kinds'
+import { lookupStatus, type VocabEntry } from '@/nostr/kinds'
+import { issueStatuses } from '@/nostr/statusWords'
 import { ago } from '@/lib/time'
 import { authorOf } from '@/lib/authorShown'
 import type { SignedEvent } from '@estiva-app/protocol'
@@ -54,7 +55,7 @@ const ECHO = /^(?:(?:Status|Ref|Key) → .*|Move to .*|Rename|Summary|Descriptio
  */
 const MAPPED_BY_A_CONVERT = new Set(['title', 'summary', 'status', 'ref'])
 
-export function historyFor(addr: string, state: FolderState, directory: DirectoryView, statuses: VocabEntry[] = ISSUE_STATUSES): HistoryEntry[] {
+export function historyFor(addr: string, state: FolderState, directory: DirectoryView, statuses: VocabEntry[] = issueStatuses()): HistoryEntry[] {
   const before = new Map<string, string>()
   // A change setting several fields is several lines with one note: it goes on the first, which reads last, under them all.
   const noted = new Set<string>()
