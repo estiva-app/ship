@@ -86,7 +86,10 @@ import { forgetKeyAnswered, useSignerSilent } from './auth/deviceKeys'
 import { clearDeviceCopy } from './nostr/deviceCopy'
 import { type FolderSummary, type ForeignObject } from '@estiva-app/interop'
 import { PlainFile } from '@/components/PlainFile'
+import { useAppsVersion } from '@/api/appsVersion'
 import { loadLinkWords } from '@/api/fileLinks'
+import { followApps } from '@/api/followApps'
+import { useStatusWords } from '@/nostr/statusWords'
 import { fileIdOfAddress } from '@/lib/fileLinks'
 import { naddrToAddr } from '@estiva-app/protocol'
 import type { Opened } from '@/api/useWorkspace'
@@ -129,7 +132,10 @@ export default function App() {
 
 function Shell() {
   const route = useRoute()
-  const { state, partial, error, clock, loading, busy, refresh, wantThreads, fromCopy } = useWorkspace(openedBy(route))
+  const { state: read, partial, error, clock, loading, busy, refresh, wantThreads, fromCopy } = useWorkspace(openedBy(route))
+  // A status worded anew (ANE-4): every list made from the workspace is made again with the new word.
+  const words = useStatusWords()
+  const state = useMemo(() => (read && words ? { ...read } : read), [read, words])
   const signerSilent = useSignerSilent()
   const stillLoading = useAnyStillLoading()
   // The two banners drawn here rather than said: the workspace could not be read (PROD-5).
@@ -226,6 +232,10 @@ function Shell() {
   useEffect(() => {
     if (state && !partial) void loadLinkWords()
   }, [state, partial])
+
+  // The apps are followed from the same moment, so the read above is the one it starts from.
+  const drawn = !!state && !partial
+  useEffect(() => (drawn ? followApps() : undefined), [drawn])
 
   const [navOpen, setNavOpen] = useSidebarFold()
 
@@ -586,6 +596,14 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
     setFailure(null)
     setAttempt((was) => ({ naddr, n: (was?.naddr === naddr ? was.n : 0) + 1 }))
   }, [naddr])
+  // An app was added or removed (ANE-4): who opens this file is asked again, its plain page staying until that answers.
+  const apps = useAppsVersion()
+  const seenApps = useRef(apps)
+  useEffect(() => {
+    if (seenApps.current === apps) return
+    seenApps.current = apps
+    retry()
+  }, [apps, retry])
   useEffect(() => {
     if (naddr === null) return
     // A topic has its page here (SHIPS-4): it reads the topic itself, and says when the reader cannot.

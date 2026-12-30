@@ -17,6 +17,7 @@ import { addrToNaddr, ARTIFACT_TYPE, encodeNpub, KIND as WIRE } from '@estiva-ap
 import { LinkCard, thingKindOf } from '@estiva-app/ui'
 import { KIND } from '@/nostr/kinds'
 import { applyCreation, creatableUnder, resolveForeign, shipMaySign } from '@/api/foreign'
+import { useAppsVersion } from '@/api/appsVersion'
 import { declaredManifests } from '@/api/handoff'
 import { fileHits, fileSections, REFERENCE_COPY, subscribeFileHits, subscribeReferences } from '@/api/references'
 import { DescriptionLink } from '@/components/editing/descriptionLinks'
@@ -71,8 +72,9 @@ const kindOf = (address: string) => Number(address.split(':')[0])
  */
 function useOpenedKinds(asked: boolean): (kind: number) => boolean {
   const [kinds, setKinds] = useState<ReadonlySet<number>>()
+  const apps = useAppsVersion()
   useEffect(() => {
-    if (!asked || kinds) return
+    if (!asked) return
     let live = true
     void declaredManifests()
       .then((found) => live && found.length > 0 && setKinds(new Set(found.flatMap(handledKinds))))
@@ -80,7 +82,7 @@ function useOpenedKinds(asked: boolean): (kind: number) => boolean {
     return () => {
       live = false
     }
-  }, [asked, kinds])
+  }, [asked, apps])
   return (kind) => !kinds || kinds.has(kind)
 }
 

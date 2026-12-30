@@ -3,6 +3,7 @@ import { cardsFromCopy, copyCardOnceLive, resolveForeign, type ForeignObject } f
 import { DrawnFromCopy, TeamsYouAreIn } from '@/pages/useHeldPick'
 import { useRefresh } from '@/lib/useRefresh'
 import { heardTeams, onHeard } from '@/api/heard'
+import { appsVersion, onAppsChanged } from '@/api/appsVersion'
 
 /** A resolve that threw — not an answer, unlike `null`. */
 const FAILED: unique symbol = Symbol('failed')
@@ -65,6 +66,8 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   const drawnNow = (r: string) => (answers.current.has(r) ? answers.current.get(r) : held.current.get(r))
   // The set drawn now, for an answer that lands after its own resolve gave way to a newer set.
   const latest = useRef(references)
+  // Drawn as an app said it before it changed (ANE-4): the tick asks again until each has answered.
+  const outdated = useRef(new Set<string>())
 
   // The joined string rather than the array: a new array every render would
   // re-resolve on every keystroke in the editor above.
@@ -95,6 +98,7 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
     for (const r of asking) newestAsk.current.set(r, seq)
     const newest = (r: string) => newestAsk.current.get(r) === seq
     let landed = false
+    const appsNow = appsVersion()
     // A reference with no answer yet draws as the copy on the device last saw it, until the relay's answer below
     // replaces it (8f26f67d): on a reopen, a conversation's chips and cards are there with the rest of the screen.
     // Only while the screen itself is drawn from the copy, before the relay's first whole read: after that, lost
@@ -146,8 +150,10 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
       found.forEach((f, i) => {
         const r = asking[i]
         if (!newest(r)) return
-        if (f !== FAILED) failedNow.delete(r)
-        else if (!answers.current.has(r)) failedNow.add(r)
+        if (f !== FAILED) {
+          failedNow.delete(r)
+          if (appsNow === appsVersion()) outdated.current.delete(r)
+        } else if (!answers.current.has(r)) failedNow.add(r)
         answers.current.set(r, f === FAILED ? (answers.current.get(r) ?? null) : f)
         held.current.delete(r)
       })
@@ -213,7 +219,7 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
   useRefresh(() => {
     const everything = wasHidden.current
     wasHidden.current = false
-    const ticked = everything ? latest.current : latest.current.filter((r) => !heardTeams(r))
+    const ticked = everything ? latest.current : latest.current.filter((r) => outdated.current.has(r) || !heardTeams(r))
     if (ticked.length) setAsk({ only: ticked })
   })
   useEffect(
@@ -221,6 +227,14 @@ export function useForeignObjects(references: readonly string[]): (ForeignObject
       onHeard((touches) => {
         const changed = latest.current.filter(touches)
         if (changed.length) setAsk({ only: changed })
+      }),
+    [],
+  )
+  useEffect(
+    () =>
+      onAppsChanged(() => {
+        outdated.current = new Set(latest.current)
+        if (latest.current.length) setAsk({ only: latest.current })
       }),
     [],
   )

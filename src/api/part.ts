@@ -57,6 +57,9 @@ async function urlShapes() {
 /** The Open link per address, title and block: it changes only on a rename, so it is built once. */
 const links = new Map<string, Promise<string | undefined>>()
 
+/** An app changed (ANE-4): each is built again from the shapes it declares now. */
+export const forgetBlockLinks = (): void => links.clear()
+
 function blockLinkOf(address: string, title: string | undefined, block: string): Promise<string | undefined> {
   // Inside a private team, no title (PRI-5, SPEC §7.7); kept apart, as a team's listing can arrive after the first ask.
   const inside = isInside(address)

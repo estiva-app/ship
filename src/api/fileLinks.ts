@@ -1,4 +1,4 @@
-import { fileUrlOf, type FileLinkWords } from '@estiva-app/interop'
+import { fileUrlOf, type FileLinkWords, type LinkManifest } from '@estiva-app/interop'
 import { linkWordsOf } from '@/lib/fileLinks'
 import { isInside } from '@/lib/insideLinks'
 import { declaredManifests, forgetDeclaredManifestsForTests } from './handoff'
@@ -23,6 +23,8 @@ export function loadLinkWords(): Promise<FileLinkWords> {
   loading ??= declaredManifests().then(
     (manifests) => {
       if (manifests.length > 0) return (words = linkWordsOf(manifests))
+      // No app is left is an answer too, once it was heard (`linkWordsChanged`).
+      if (words) return words
       loading = null
       return NONE
     },
@@ -32,6 +34,12 @@ export function loadLinkWords(): Promise<FileLinkWords> {
     },
   )
   return loading
+}
+
+/** The apps changed: the next link is written with the words they have now. */
+export function linkWordsChanged(manifests: readonly LinkManifest[]): void {
+  words = linkWordsOf(manifests)
+  loading = Promise.resolve(words)
 }
 
 /** The words held now, or null before a read has answered: Copy link writes at once when they are held. */

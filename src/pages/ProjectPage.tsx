@@ -16,8 +16,8 @@ import { DrawnFromCopy, TeamsYouAreIn, useHeldPick } from './useHeldPick'
 import { useUnfinished } from './creating'
 import { useFormHere } from '@/launcher/forms'
 import {
-  ISSUE_STATUSES,
-  PROJECT_STATUSES,
+  issueStatuses,
+  projectStatuses,
   progressOf,
   projectStatus,
   unlistedFirst,
@@ -1470,7 +1470,7 @@ export function ProjectPage({
         issues={issues}
         {...(plan ? { plan } : {})}
         {...(archive || outsideReason ? {} : { onAddIssueIn: (milestone: string) => (newIn.set(milestone), setDialog('issue')) })}
-        issueStatuses={ISSUE_STATUSES}
+        issueStatuses={issueStatuses()}
         hrefFor={hrefForIssue}
         related={shownRelated}
         topics={<FileTopicsOf topics={topics} say={say} />}
@@ -1520,7 +1520,7 @@ export function ProjectPage({
         activity={activity.items}
         activityTruncated={activity.truncated}
         // Its own changes, as an issue's, in the project's words (pages/history.ts).
-        history={historyFor(project.addr, ownChanges, directory, PROJECT_STATUSES)}
+        history={historyFor(project.addr, ownChanges, directory, projectStatuses())}
         historyFold={historyFold}
         /* A reply in Activity goes to the thread's own Folder, never this
            project's — CON-9. Refused when the thread's root carries no `h`,
@@ -1590,7 +1590,7 @@ export function ProjectPage({
           // An older writer's `active` or `done` reads as the status it meant, as on Projects (SHIPS-7).
           status: picks.valueOf('status', projectStatus(project.status).value),
           // Each with its colour, so the picker draws the status's shape (ONE-6, step 4b).
-          statuses: unlistedFirst(picks.valueOf('status', projectStatus(project.status).value), PROJECT_STATUSES),
+          statuses: unlistedFirst(picks.valueOf('status', projectStatus(project.status).value), projectStatuses()),
           onStatusChange: (value) => picks.pick('status', value, projectStatus(project.status).value),
           lead: picks.valueOf('lead', project.lead ?? ''),
           // A lead is a person, never an agent (NOA-6); one already set as lead is still drawn, and not offered again.

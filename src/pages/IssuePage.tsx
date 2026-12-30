@@ -10,7 +10,7 @@ import { PageSkeleton } from '@/components/PageSkeleton'
 import { day } from '@/lib/time'
 import { authorOf } from '@/lib/authorShown'
 import { ARCHIVE_WORDS, archivedLine, archivedNoticeOf, lockedReason, ownArchive, type Archives } from '@/lib/archive'
-import { ISSUE_STATUSES, lookupStatus, unlistedFirst, addMentioned, archiveIssue, commentsOn, commentsOnForms, deleteIssue, deleteMessage, editMessage, noteFileText, reply, setIssueDeleted, setIssueField, moveIssue, startConversation, type DirectoryView, type FolderState, type WorkspaceState, threadContext, useMergedReadState, useFeedJudges, unreadByThread } from '@/api'
+import { issueStatuses, lookupStatus, unlistedFirst, addMentioned, archiveIssue, commentsOn, commentsOnForms, deleteIssue, deleteMessage, editMessage, noteFileText, reply, setIssueDeleted, setIssueField, moveIssue, startConversation, type DirectoryView, type FolderState, type WorkspaceState, threadContext, useMergedReadState, useFeedJudges, unreadByThread } from '@/api'
 import { me, useMentionsElsewhere } from '@/api'
 import { MEMBER_FIELD_PREFIX, fileReadMarkers, memberOfField } from '@estiva-app/conversation'
 import { useRelated, withoutTopics } from '@/api/useRelated'
@@ -90,7 +90,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
     (field) => (field === 'status' ? issue?.status : field === 'assignee' ? issue?.assignee : field === 'milestone' ? milestone : issue?.projectAddr) ?? '',
     (field, value) =>
       field === 'status'
-        ? lookupStatus(ISSUE_STATUSES, value).label
+        ? lookupStatus(issueStatuses(), value).label
         : field === 'assignee'
           ? value
             ? directory.nameOf(value)
@@ -230,7 +230,8 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
   const historyRead = useHistoryFold(byFields ? issue?.addr : undefined)
   const everyChange = historyRead.changes
   const ownChanges = useMemo(() => (issue && byFields ? withChangesOf(issue, state, everyChange ?? undefined) : state), [issue, byFields, state, everyChange])
-  const history = useMemo(() => (issue ? historyFor(issue.addr, ownChanges, directory) : []), [issue, ownChanges, directory])
+  const statuses = issueStatuses()
+  const history = useMemo(() => (issue ? historyFor(issue.addr, ownChanges, directory, statuses) : []), [issue, ownChanges, directory, statuses])
   const people = useMemo(() => pickerPeople(state, directory), [state, directory])
   const projects = useMemo(
     // No move into an archived project, a new child under it (SPEC §6.5); its own stays listed, and moving out stays offered.
@@ -511,7 +512,7 @@ export function IssuePage({ state, directory, teams, archives, d, say, refresh }
         fields={{
           status: picks.valueOf('status', issue.status),
           // Each with its colour, so the picker draws the status's shape (ONE-6, step 4b).
-          statuses: unlistedFirst(picks.valueOf('status', issue.status), ISSUE_STATUSES),
+          statuses: unlistedFirst(picks.valueOf('status', issue.status), issueStatuses()),
           onStatusChange: (value) => picks.pick('status', value, issue.status),
           assignee: picks.valueOf('assignee', issue.assignee ?? ''),
           people,

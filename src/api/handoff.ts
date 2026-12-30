@@ -5,6 +5,7 @@ import { KIND } from '@/nostr/kinds'
 import { appNameOf, lookupFor, manifestOfLink, safeLink, samePathOn } from '@/lib/handoff'
 import { isOwnKind } from '@/lib/ownKinds'
 import { isRelayBusy } from '@/lib/relayBudget'
+import { useAppsVersion } from './appsVersion'
 import { readManifests, resolveForeign, type ForeignObject } from './foreign'
 import { relay } from './store'
 import { readPastLimit } from './waitedRead'
@@ -43,25 +44,46 @@ export type Handoff =
  * The manifest of every app the workspace added, once per tab, from the
  * read Ship's cards share.
  *
- * A manifest changes when an app republishes it, which is rare and never
- * mid-visit; the hand-off is the only reader. A failed read is forgotten, and
+ * A change to them is heard while the tab is open and replaces them here
+ * (`followApps`). A failed read is forgotten, and
  * so is an empty one — a relay always holds at least Ship's own manifest, so
  * none means the read did not really answer, and keeping it would make every
  * hand-off in the tab say "Nothing found" until a reload.
  */
 let manifests: Promise<readonly SignedEvent[]> | null = null
+let hearing: ((manifests: readonly SignedEvent[]) => void) | null = null
 export function declaredManifests(): Promise<readonly SignedEvent[]> {
-  manifests ??= readManifests().then(
+  if (manifests) return manifests
+  const read: Promise<readonly SignedEvent[]> = readManifests().then(
     (found) => {
+      // An app changed while this was out: what was heard since is newer.
+      if (manifests && manifests !== read) return manifests
       if (found.length === 0) manifests = null
+      else hearing?.(found)
       return found
     },
     (error: unknown) => {
+      if (manifests && manifests !== read) return manifests
       manifests = null
       throw error
     },
   )
-  return manifests
+  manifests = read
+  return read
+}
+
+/** Tell `heard` of the manifests read, at once when they already are (`followApps`). Returns how to stop. */
+export function onManifestsRead(heard: (manifests: readonly SignedEvent[]) => void): () => void {
+  hearing = heard
+  manifests?.then((found) => hearing === heard && found.length && heard(found)).catch(() => {})
+  return () => {
+    if (hearing === heard) hearing = null
+  }
+}
+
+/** The apps changed: every reader here answers from these, also when no app is left. */
+export function takeManifests(found: readonly SignedEvent[]): void {
+  manifests = Promise.resolve(found)
 }
 
 /** Forget the manifests read, for a test that starts from a relay of its own. */
@@ -125,16 +147,19 @@ export async function resolveHandoff(word: string, ref: string, query?: string):
 export function useHandoff(word: string, ref: string, query?: string): Handoff | 'failed' | 'busy' | undefined {
   const [answer, setAnswer] = useState<{ key: string; value: Handoff | 'failed' | 'busy' } | undefined>(undefined)
   const key = `${word}/${ref}?${query ?? ''}`
+  const apps = useAppsVersion()
   useEffect(() => {
     let cancelled = false
     readPastLimit(() => resolveHandoff(word, ref, query), () => !cancelled).then(
       (value) => !cancelled && setAnswer({ key, value }),
-      (error: unknown) => !cancelled && setAnswer({ key, value: isRelayBusy(error) ? 'busy' : 'failed' }),
+      // Read again because an app changed (ANE-4), a failure keeps the page there is.
+      (error: unknown) =>
+        !cancelled && setAnswer((was) => (was?.key === key && typeof was.value === 'object' ? was : { key, value: isRelayBusy(error) ? 'busy' : 'failed' })),
     )
     return () => {
       cancelled = true
     }
-  }, [word, ref, query, key])
+  }, [word, ref, query, key, apps])
   // An answer about the previous path is no answer about this one.
   return answer?.key === key ? answer.value : undefined
 }
