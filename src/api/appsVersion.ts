@@ -1,6 +1,7 @@
 /** The workspace's apps changed while the tab was open (ANE-4): said by `followApps`, heard by whatever draws from them. */
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { retryDelayMs } from '@estiva-app/platform'
+import { failedOnTheWay, isRateLimited, isRelayBusy } from '@/lib/relayBudget'
 
 const listeners = new Set<() => void>()
 let version = 0
@@ -26,7 +27,7 @@ export function useAppsVersion(): number {
 
 /**
  * For a list read once and kept on screen: `again` is new each time the apps change, and after a while when the read
- * made for that change `failed`, so the effect that reads it runs once more. What is drawn is the reader's to keep.
+ * made for that change `failed` on the way, so the effect that reads it runs once more. What is drawn is the reader's to keep.
  */
 export function useReadForApps(): { again: string; answered: () => void; failed: (error?: unknown) => void } {
   const apps = useAppsVersion()
@@ -46,6 +47,8 @@ export function useReadForApps(): { again: string; answered: () => void; failed:
         // Nothing changed since the last answer: an ordinary refresh, which the next one makes good.
         if (read === version) return
         clearTimeout(timer)
+        // Refused, which the relay says again however often it is asked: not until the apps change once more.
+        if (error !== undefined && !failedOnTheWay(error) && !isRelayBusy(error) && !isRateLimited(error instanceof Error ? error.message : String(error))) return void (read = version)
         failures += 1
         timer = setTimeout(() => setTries((n) => n + 1), retryDelayMs(failures, error))
       },

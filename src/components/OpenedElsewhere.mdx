@@ -1,0 +1,34 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Pages/OpenedElsewhere" />
+
+# OpenedElsewhere
+
+A file another app opens, on a page of Ship's: its card, and the link that
+opens it there.
+
+**Seen in** *Pages*: another app's file opened at its word's link on Ship's host (`HandoffPage`), or at its `/o/…` link when
+its app was added while its plain page was open (`App`).
+
+## When
+
+- **A link to a file whose app draws it**: Ship cannot draw the page, so it
+  shows what the file is and where it opens.
+- **A plain page whose app was just added**: the page stays and now names the
+  app.
+
+## When not
+
+- **A file no added app opens**: `PlainFile`.
+- **A file under a comment or in a list**: the kit's card, `ForeignObject`.
+
+## How
+
+```tsx
+<OpenedElsewhere file={file} app="Peek" openUrl={safeLink(file.openUrl)} />
+```
+
+## What it owns
+
+- Which name the link says: the app the link goes to, else the file's own.
+- No link when there is none to open; the caller checks the address.

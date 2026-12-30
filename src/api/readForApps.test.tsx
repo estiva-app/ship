@@ -1,15 +1,16 @@
 /**
  * The lists Ship reads once and keeps — a topic's documents, Related, a linked team's files, the link of a signal's page
- * — follow a changed app while they are open (ANE-4), and stay drawn while the read made for it is refused.
+ * — follow a changed app while they are open (ANE-4), and stay drawn while the read made for it cannot be answered.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, renderHook } from '@testing-library/react'
 import type { ForeignObject } from './foreign'
 
-const relay = vi.hoisted(() => ({ noun: 'customer', refuse: false }))
+const relay = vi.hoisted(() => ({ noun: 'customer', refuse: '', asked: 0 }))
 const file = () => ({ ref: 'file', address: 'file', kind: 30852, noun: relay.noun, slots: { title: { value: 'Ana' } } })
 const answer = async <T,>(value: () => T): Promise<T> => {
-  if (relay.refuse) throw new Error('refused')
+  relay.asked += 1
+  if (relay.refuse) throw new TypeError(relay.refuse)
   return value()
 }
 vi.mock('./foreign', async (importOriginal) => ({
@@ -50,7 +51,7 @@ const drawn: Record<string, () => () => unknown> = {
 
 beforeEach(() => {
   vi.useFakeTimers()
-  Object.assign(relay, { noun: 'customer', refuse: false })
+  Object.assign(relay, { noun: 'customer', refuse: '', asked: 0 })
   sayAppsChanged()
 })
 afterEach(() => {
@@ -69,15 +70,27 @@ describe.each(Object.entries(drawn))('%s', (_what, open) => {
     expect(now()).toBe('client')
   })
 
-  it('stays as it was while that read is refused, and follows once it is answered', async () => {
+  it('stays as it was while that read cannot be answered, and follows once it is answered', async () => {
     const now = open()
     await settle()
-    Object.assign(relay, { noun: 'client', refuse: true })
+    Object.assign(relay, { noun: 'client', refuse: 'Failed to fetch' })
     await act(async () => sayAppsChanged())
     await settle(1_000)
     expect(now()).toBe('customer')
-    relay.refuse = false
+    relay.refuse = ''
     await settle(60_000)
     expect(now()).toBe('client')
+  })
+})
+
+describe('a read the relay refuses after an app changed', () => {
+  it('is not asked again, minute after minute', async () => {
+    const now = drawn['a file’s Related']()
+    await settle()
+    Object.assign(relay, { noun: 'client', refuse: 'restricted: not a member of this group', asked: 0 })
+    await act(async () => sayAppsChanged())
+    await settle(10 * 60_000)
+    expect(relay.asked).toBe(1)
+    expect(now()).toBe('customer')
   })
 })
