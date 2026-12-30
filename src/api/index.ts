@@ -294,7 +294,7 @@ export const me: string = signer.pubkey
  * object is unreadable from here. A malformed pointer throws.
  *
  * `plain` is a file no app the workspace added opens (fb6e45f8): its page here
- * shows its title and type and says so.
+ * shows its title and type and says so. `claimed` is one another app opens.
  */
 export async function resolveInbound(
   naddr: string,
@@ -302,7 +302,7 @@ export async function resolveInbound(
   | { addr: string; kind: 'project' | 'issue' }
   | { addr: string; kind: 'entry'; about: string; todo?: true }
   | { addr: string; kind: 'elsewhere'; url?: string }
-  | { addr: string; kind: 'plain'; file: ForeignObject }
+  | { addr: string; kind: 'plain' | 'claimed'; file: ForeignObject }
   | null
 > {
   const linked = naddrToAddr(naddr)
@@ -315,7 +315,8 @@ export async function resolveInbound(
     const file = await resolveForeign(linked, { full: true })
     // Readable, and no reading of it: the list of apps was not heard, which is asked again as a busy server is.
     if (!file && FILE_KINDS.includes(Number(linked.split(':')[0]))) throw new RelayBusyError(503)
-    return file?.unclaimed ? { addr: linked, kind: 'plain', file } : null
+    if (!file || file.unreachable) return null
+    return { addr: linked, kind: file.unclaimed ? 'plain' : 'claimed', file }
   }
   /*
     A link names any form the file has had and opens what it is now (§6.15, ATO-4): a To-do's link, once it became

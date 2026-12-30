@@ -352,6 +352,11 @@ function readFull(reference: string, { folderFiles }: Pick<ResolveOptions, 'fold
  * (a return to the tab, a page opened) reads the relay again.
  */
 const cardAnswers = new Map<string, Promise<ForeignObject | null>>()
+/** An app changed: a card asked from now on is not answered by a read that went out before. */
+export function dropCardReads(): void {
+  cardAnswers.clear()
+}
+
 /** The references asked in this moment, and their one read. */
 let cardBatch: { references: Set<string>; read: Promise<Map<string, Promise<ForeignObject | null>>> } | undefined
 
@@ -366,11 +371,6 @@ let cardBatch: { references: Set<string>; read: Promise<Map<string, Promise<Fore
  * and one in flight answers every component asking for it. The people the files name are then looked up once, from
  * the same profiles cache, because the list read names nobody. A message (an event reference) keeps its own read.
  */
-/** An app changed: a card asked from now on is not answered by a read that went out before. */
-export function dropCardReads(): void {
-  cardAnswers.clear()
-}
-
 function resolveCard(reference: string, { fresh }: Pick<ResolveOptions, 'fresh'> = {}): Promise<ForeignObject | null> {
   const held = cardAnswers.get(reference)
   if (!fresh && held) return held

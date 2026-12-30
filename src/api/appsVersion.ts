@@ -1,5 +1,6 @@
 /** The workspace's apps changed while the tab was open (ANE-4): said by `followApps`, heard by whatever draws from them. */
-import { useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { retryDelayMs } from '@estiva-app/platform'
 
 const listeners = new Set<() => void>()
 let version = 0
@@ -21,4 +22,35 @@ export const appsVersion = (): number => version
 /** The same, drawing again at each: a reason to read again what was drawn from them. */
 export function useAppsVersion(): number {
   return useSyncExternalStore(onAppsChanged, appsVersion, appsVersion)
+}
+
+/**
+ * For a list read once and kept on screen: `again` is new each time the apps change, and after a while when the read
+ * made for that change `failed`, so the effect that reads it runs once more. What is drawn is the reader's to keep.
+ */
+export function useReadForApps(): { again: string; answered: () => void; failed: (error?: unknown) => void } {
+  const apps = useAppsVersion()
+  const [tries, setTries] = useState(0)
+  const [reads] = useState(() => {
+    let read = version
+    let failures = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    return {
+      stop: () => clearTimeout(timer),
+      answered: () => {
+        clearTimeout(timer)
+        read = version
+        failures = 0
+      },
+      failed: (error?: unknown) => {
+        // Nothing changed since the last answer: an ordinary refresh, which the next one makes good.
+        if (read === version) return
+        clearTimeout(timer)
+        failures += 1
+        timer = setTimeout(() => setTries((n) => n + 1), retryDelayMs(failures, error))
+      },
+    }
+  })
+  useEffect(() => reads.stop, [reads])
+  return { again: `${apps} ${tries}`, answered: reads.answered, failed: reads.failed }
 }

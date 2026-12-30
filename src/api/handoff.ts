@@ -165,7 +165,10 @@ export function useHandoff(word: string, ref: string, query?: string): Handoff |
           if (cancelled) return
           // Read again because an app changed (ANE-4): the page there is stays, and it is asked until it answers.
           if (drawn.current === key) again = setTimeout(() => read(failures + 1), retryDelayMs(failures + 1, error))
-          else setAnswer({ key, value: isRelayBusy(error) ? 'busy' : 'failed' })
+          else {
+            drawn.current = undefined
+            setAnswer({ key, value: isRelayBusy(error) ? 'busy' : 'failed' })
+          }
         },
       )
     read(0)

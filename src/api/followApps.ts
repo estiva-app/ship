@@ -17,6 +17,12 @@ import { forgetBlockLinks } from './part'
 import { relay } from './store'
 
 /**
+ * The first read of a page load may be the copy on the device with what is newer, which cannot see a manifest that was
+ * taken back while the tab was closed. The same question asked again is compared in full, so it is, once the open is over.
+ */
+const RECHECK_MS = 30_000
+
+/**
  * Follow the apps until the returned function is called. Once per tab, when the workspace is drawn: it reads the
  * manifests then, the read Copy link's words come from, so a word Ship's own manifest gives a status is drawn on every open.
  */
@@ -47,7 +53,9 @@ export function followApps(): () => void {
     (found) => (found.length ? undefined : follower.check()),
     () => follower.check(),
   )
+  const recheck = setTimeout(() => void follower.check(), RECHECK_MS)
   return () => {
+    clearTimeout(recheck)
     stopHearing()
     follower.stop()
   }

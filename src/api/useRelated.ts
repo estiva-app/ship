@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { readRelated, type RelatedFiles } from './foreign'
 import type { FileTopicsState } from './useFileTopics'
 import { isTopicAddress } from '@/lib/topicLinks'
+import { useReadForApps } from '@/api/appsVersion'
 import { useRefresh } from '@/lib/useRefresh'
 
 /**
@@ -38,6 +39,7 @@ export type RelatedState = RelatedFiles | 'failed' | undefined
 export function useRelated(folder: string | undefined, address: string | undefined): RelatedState {
   const [related, setRelated] = useState<RelatedState>(undefined)
   const [nonce, setNonce] = useState(0)
+  const { again, answered, failed } = useReadForApps()
 
   // The object changed: what is held belongs to the previous one, so it goes
   // before the new read lands rather than being shown under the wrong title.
@@ -53,13 +55,21 @@ export function useRelated(folder: string | undefined, address: string | undefin
     }
     let live = true
     readRelated(folder, address)
-      .then((next) => live && setRelated(next))
+      .then((next) => {
+        if (!live) return
+        answered()
+        setRelated(next)
+      })
       // A failed *refresh* keeps what was read; only a failed first read says so.
-      .catch(() => live && setRelated((held) => (held === undefined ? 'failed' : held)))
+      .catch((error: unknown) => {
+        if (!live) return
+        failed(error)
+        setRelated((held) => (held === undefined ? 'failed' : held))
+      })
     return () => {
       live = false
     }
-  }, [folder, address, nonce])
+  }, [folder, address, nonce, again, answered, failed])
 
   useRefresh(() => setNonce((n) => n + 1), { interval: false })
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@estiva-app/ui'
+import { useReadForApps } from '@/api/appsVersion'
 import { resolveForeign } from '@/api/foreign'
 import { safeLink } from '@/lib/handoff'
 import { SourceName } from '@/components/SourceName'
@@ -11,20 +12,26 @@ import { SourceName } from '@/components/SourceName'
  */
 export function PageLink({ address, title, hash }: { address: string; title: string; hash?: string }) {
   const [url, setUrl] = useState<string>()
+  const { again, answered, failed } = useReadForApps()
+  // Another page: the last one's link goes at once. Not when an app changed (ANE-4), which keeps it until the read answers.
+  useEffect(() => setUrl(undefined), [address, hash])
   useEffect(() => {
     let live = true
-    setUrl(undefined)
     resolveForeign(address)
       .then((object) => {
         const link = safeLink(object?.openUrl)
         // Lands on a passage when asked (`#highlight-<d>`, HIGH-8): the page's own link, its hash replaced.
-        if (live) setUrl(link && hash ? `${link.split('#')[0]}${hash}` : link)
+        if (!live) return
+        answered()
+        setUrl(link && hash ? `${link.split('#')[0]}${hash}` : link)
       })
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (live) failed(error)
+      })
     return () => {
       live = false
     }
-  }, [address, hash])
+  }, [address, hash, again, answered, failed])
   // An Artifact's icon before its title, as on the cards (CLAUD-7).
   const shown = <SourceName page={{ title, address }} />
   return url ? (

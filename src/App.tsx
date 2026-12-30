@@ -86,6 +86,8 @@ import { forgetKeyAnswered, useSignerSilent } from './auth/deviceKeys'
 import { clearDeviceCopy } from './nostr/deviceCopy'
 import { type FolderSummary, type ForeignObject } from '@estiva-app/interop'
 import { PlainFile } from '@/components/PlainFile'
+import { OpenedElsewhere } from '@/components/OpenedElsewhere'
+import { safeLink } from '@/lib/handoff'
 import { useAppsVersion } from '@/api/appsVersion'
 import { loadLinkWords } from '@/api/fileLinks'
 import { followApps } from '@/api/followApps'
@@ -367,7 +369,7 @@ function Shell() {
               {/* Waiting out the person's minute (busy) is still loading: the page's shape, not a blank page (SHI-61). */}
               <DrawnFromCopy.Provider value={!!fromCopy}>
                 <TeamsYouAreIn.Provider value={teamsYouAreIn}>
-                  {inbound.plain ? <PlainFile file={inbound.plain} nameOf={directory.nameOf} /> : <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />}
+                  {inbound.plain ? inbound.plain.unclaimed ? <PlainFile file={inbound.plain} nameOf={directory.nameOf} /> : <OpenedElsewhere file={inbound.plain} openUrl={safeLink(inbound.plain.openUrl)} /> : <Page route={route} state={partial && !opens(route, state) ? null : state} loading={loading || busy || partial} partial={partial} directory={directory} teams={teams} folders={folders} archives={archives} say={say} refresh={refresh} />}
                 </TeamsYouAreIn.Provider>
               </DrawnFromCopy.Provider>
             </ErrorBoundary>
@@ -617,7 +619,9 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
         if (cancelled) return
         // The relay answered: the line is no longer true (SHI-12 — no red over a correct page).
         setFailure(null)
-        if (!found) {
+        // Its plain page is open and an app was added that opens it (ANE-4): the page says which app, and stays.
+        if (found?.kind === 'claimed' && plainOf.current === naddr) return setPlain({ naddr, file: found.file })
+        if (!found || found.kind === 'claimed') {
           say('Could not resolve that reference — you may not have access to its team.', 'error', 'not-resolved')
           return replace(HOME)
         }
@@ -652,9 +656,10 @@ function useInbound(route: Route, say: Say, state: WorkspaceState | null, whole:
           issue list with a false reason. A read that failed on the way has
           not judged it either (PEEKS-26).
         */
-        if (isRelayBusy(reason) || failedOnTheWay(reason)) {
-          // A plain page is drawn: it is only asked again for an app that changed (ANE-4), and says nothing of this.
-          if (plainOf.current !== naddr) setFailure({ naddr, line: loadFailure(reason) })
+        // A plain page is drawn: it is only asked again for an app that changed (ANE-4), so it stays and says nothing of this.
+        const drawn = plainOf.current === naddr
+        if (drawn || isRelayBusy(reason) || failedOnTheWay(reason)) {
+          if (!drawn) setFailure({ naddr, line: loadFailure(reason) })
           retry = setTimeout(() => setAttempt({ naddr, n: n + 1 }), INBOUND_BUSY_RETRY_MS)
           return
         }

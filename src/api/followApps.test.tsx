@@ -131,6 +131,18 @@ describe('an app the workspace added', () => {
     expect(ship.heldLinkWords()?.byKind[30851]).toBeUndefined()
   })
 
+  it('is gone soon after the open when it was taken back while the tab was closed, which the first read cannot see', async () => {
+    stop = ship.followApps()
+    const { result } = drawn()
+    void ship.loadLinkWords()
+    await settle(100)
+    // Nothing is heard: the change is older than what the tab listens for.
+    relay.added = false
+    await settle(60_000)
+    expect(result.current).toEqual(['plain'])
+    expect(ship.heldLinkWords()?.byKind[30851]).toBeUndefined()
+  })
+
   it('keeps its card drawn while the relay refuses the read, and changes it once the relay answers', async () => {
     stop = ship.followApps()
     const { result } = drawn()

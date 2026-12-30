@@ -320,7 +320,10 @@ describe('App — the shell around the route', () => {
     }
   })
 
-  it('asks a plain page’s link again when an app changes, and says nothing of a failed read over the page (ANE-4)', async () => {
+  it.each([
+    ['a busy relay', () => new RelayBusyError(503)],
+    ['the per-minute limit', () => new Error('rate-limited: quota exceeded')],
+  ])('asks a plain page’s link again when an app changes, and keeps the page over %s (ANE-4)', async (_why, refusal) => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const file = { ref: 'r', eventId: 'e'.repeat(64), kind: 30852, widget: 'card', noun: 'customer', slots: { title: { value: 'Ana Duarte' } }, meta: [], comments: [], actions: [], unclaimed: true }
@@ -328,7 +331,7 @@ describe('App — the shell around the route', () => {
       goTo('/o/naddr1plain')
       render(<App />)
       await waitFor(() => expect(screen.getByText('Ana Duarte')).toBeInTheDocument())
-      vi.mocked(resolveInbound).mockRejectedValue(new RelayBusyError(503))
+      vi.mocked(resolveInbound).mockRejectedValue(refusal())
       await act(async () => {
         sayAppsChanged()
         await vi.advanceTimersByTimeAsync(1000)
@@ -343,6 +346,19 @@ describe('App — the shell around the route', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('says which app opens a plain page’s file once that app is added, and stays on the page (ANE-4)', async () => {
+    const file = { ref: 'r', eventId: 'e'.repeat(64), kind: 30852, widget: 'card', noun: 'customer', slots: { title: { value: 'Ana Duarte' } }, meta: [], comments: [], actions: [], unclaimed: true }
+    vi.mocked(resolveInbound).mockResolvedValue({ kind: 'plain', file } as never)
+    goTo('/o/naddr1plain')
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('No app here opens this file.')).toBeInTheDocument())
+    vi.mocked(resolveInbound).mockResolvedValue({ kind: 'claimed', file: { ...file, unclaimed: undefined, appName: 'Acme', openUrl: 'https://acme.test/customer/ana' } } as never)
+    await act(async () => sayAppsChanged())
+    expect(await screen.findByRole('link', { name: 'Open in Acme' })).toHaveAttribute('href', 'https://acme.test/customer/ana')
+    expect(screen.queryByText('No app here opens this file.')).toBeNull()
+    expect(location.pathname).toBe('/o/naddr1plain')
   })
 
   it('keeps an inbound reference when the signer did not answer, and never calls it invalid (PEEKS-26)', async () => {

@@ -107,6 +107,21 @@ describe('useHandoff — a busy server is waited out (SHIPP-3)', () => {
     expect(result.current).toMatchObject({ state: 'found', object: { unclaimed: true } })
   })
 
+  it('says failed, not loading, on the way back to a page whose read is refused after another page failed', async () => {
+    query.mockImplementation(answers)
+    const { result, rerender } = renderHook(({ word }) => useHandoff(word, `plan-${D}`), { initialProps: { word: 'document' } })
+    await pass(0)
+    expect(result.current).toMatchObject({ state: 'found' })
+    query.mockRejectedValue(new TypeError('Failed to fetch'))
+    resolveForeign.mockRejectedValue(new TypeError('Failed to fetch'))
+    rerender({ word: 'topic' })
+    await pass(1000)
+    expect(result.current).toBe('failed')
+    rerender({ word: 'document' })
+    await pass(1000)
+    expect(result.current).toBe('failed')
+  })
+
   it('still says failed at once when the relay refuses for another reason', async () => {
     query.mockImplementation(async () => {
       throw new Error('query failed: restricted: not a channel member')

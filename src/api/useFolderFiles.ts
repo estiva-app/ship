@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { KIND_CHANNEL_METADATA } from '@estiva-app/interop'
+import { onAppsChanged, useReadForApps } from '@/api/appsVersion'
 import { resolveForeign, type ForeignObject } from '@/api/foreign'
 import { useRefresh } from '@/lib/useRefresh'
 
@@ -19,6 +20,12 @@ export const FOLDER_FILES_FRESH_MS = 30_000
  */
 const held = new Map<string, { at: number; files: Files }>()
 const reading = new Map<string, Promise<Files>>()
+
+// An app changed (ANE-4): every list is kept and none is fresh, nor is one a read that is still out brings.
+onAppsChanged(() => {
+  for (const last of held.values()) last.at = 0
+  reading.clear()
+})
 
 /** Whether a resolved object is a Folder this reader can read, so a card for it lists its files. */
 export function isReadableFolder(object: ForeignObject): boolean {
@@ -41,9 +48,10 @@ function readFolderFiles(address: string, reference: string): Promise<Files> {
   const inFlight = reading.get(address)
   if (inFlight) return inFlight
   const kept = () => held.get(address)?.files
-  const read = resolveForeign(reference, { folderFiles: true })
+  const read: Promise<Files> = resolveForeign(reference, { folderFiles: true })
     .then(
       (object) => {
+        if (reading.get(address) !== read) return kept()
         if (object?.unreachable) {
           held.set(address, { at: Date.now(), files: undefined })
           return undefined
@@ -54,7 +62,7 @@ function readFolderFiles(address: string, reference: string): Promise<Files> {
       },
       kept,
     )
-    .finally(() => reading.delete(address))
+    .finally(() => reading.get(address) === read && reading.delete(address))
   reading.set(address, read)
   return read
 }
@@ -83,18 +91,23 @@ export function useFolderFiles(reference: string, object: ForeignObject): Foreig
     return last ? { address, files: last.files } : undefined
   })
   const [focusNonce, setFocusNonce] = useState(0)
+  const { again, answered, failed } = useReadForApps()
 
   useEffect(() => {
     let cancelled = false
     void readFolderFiles(address, reference).then((files) => {
-      if (!cancelled) setAnswer({ address, files })
+      if (cancelled) return
+      // Still as it was before an app changed: that read did not answer.
+      if (held.get(address)?.at === 0) failed()
+      else answered()
+      setAnswer({ address, files })
     })
     return () => {
       cancelled = true
     }
     // The reference is only how to ask; the address is which Folder.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, focusNonce])
+  }, [address, focusNonce, again])
 
   // Focus and a tab coming back only: the timer is the refresh tick this read must stay off.
   useRefresh(() => setFocusNonce((n) => n + 1), { interval: false })
