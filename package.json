@@ -51,7 +51,7 @@
     "tailwind-merge": "^3.5.0"
   },
   "devDependencies": {
-    "@noble/curves": "1.9.2",
+    "@noble/curves": "2.5.2",
     "@noble/hashes": "1.8.0",
     "@storybook/addon-docs": "^10.5.10",
     "@storybook/react-vite": "^10.5.10",
